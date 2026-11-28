@@ -56,7 +56,10 @@ jobs:
           xcodegen generate
       - name: Pick the ${{ matrix.device }} simulator
         id: sim
-        run: echo "udid=$(scripts/pick-simulator.sh "${{ matrix.device }}")" >> "$GITHUB_OUTPUT"
+        run: |
+          # Assigned first so the step fails if the simulator isn't there (echo "$(...)" would hide it).
+          udid=$(scripts/pick-simulator.sh "${{ matrix.device }}")
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
       - name: Build and test
         run: |
           set -o pipefail

@@ -11,7 +11,9 @@ udid=$(xcrun simctl list devices available -j | jq -r --arg name "$name" '
     | .value[]
     | select(if $name == "" then (.name | startswith("iPhone")) else .name == $name end)
     | {runtime: $runtime, udid: .udid}]
-  | sort_by(.runtime | split("iOS-")[1] | split("-") | map(tonumber))
+  # Runtime ids look like "...SimRuntime.iOS-27-1" or, for iPhone Duo, "...SimRuntime.iOS-27-1-iPhone19-...":
+  # sort by the numeric version parts only.
+  | sort_by(.runtime | split("iOS-")[1] | split("-") | map(select(test("^[0-9]+$")) | tonumber))
   | last
   | .udid // empty')
 if [ -z "$udid" ]; then
