@@ -61,6 +61,8 @@ final class AdaptiveLayoutUITests: XCTestCase {
         let name = app.textFields["newCharacter.name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap()
+        // The sheet can still be sliding in on a slow simulator, so make sure the field has the keyboard.
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 3) { name.tap() }
         name.typeText("Dara")
         app.buttons["newCharacter.create"].tap()
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Dara")).firstMatch

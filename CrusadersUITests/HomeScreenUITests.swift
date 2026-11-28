@@ -61,9 +61,15 @@ final class HomeScreenUITests: XCTestCase {
         // The system file picker (only PDFs) appears; cancelling goes back to the list.
         // On the iPhone Duo simulator the picker's contents aren't visible to UI tests (only the sheet
         // around it is), so there it's closed by dragging the sheet down.
+        // On iOS 27.1 the picker's own buttons may not be visible at all, so it also counts as open
+        // once it covers the Characters list.
         let cancel = app.buttons["Cancel"]
         let sheet = app.otherElements["PopoverDismissRegion"].firstMatch
-        XCTAssertTrue(cancel.waitForExistence(timeout: 10) || sheet.exists, "the file picker should open")
+        let covered = NSPredicate { _, _ in
+            cancel.exists || sheet.exists || !importButton.isHittable
+        }
+        let opened = expectation(for: covered, evaluatedWith: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [opened], timeout: 20), .completed, "the file picker should open")
         if cancel.exists {
             cancel.tap()
         } else {
