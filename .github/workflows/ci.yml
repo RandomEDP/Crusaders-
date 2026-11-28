@@ -22,15 +22,6 @@ jobs:
       - uses: actions/checkout@v4
       - name: Select Xcode 27.1 (fails if missing)
         run: scripts/require-xcode.sh
-      - name: Show iPhone Duo API declarations in the iOS SDK (temporary check)
-        run: |
-          sdk=$(xcrun --sdk iphoneos --show-sdk-path)
-          find "$sdk/System/Library/Frameworks/SwiftUI.framework" "$sdk/System/Library/Frameworks/SwiftUICore.framework" \
-            -name 'arm64e-apple-ios.swiftinterface' 2>/dev/null | while read -r f; do
-            echo "== $f"
-            grep -nE 'visibilityPriority|struct ToolbarItemVisibilityPriority|ToolbarItemAxisBehavior|struct ArrangementView|func arrangementViewStyle|func reservedRegions|func presentationPlacement|topBarPinnedTrailing|toolbarVerticalBehavior|struct ToolbarVerticalBehavior|ToolbarOverflowMenu' "$f" | cut -c1-260 | head -80
-            grep -nA12 'struct ToolbarItemVisibilityPriority\|struct ToolbarItemAxisBehavior\|struct ToolbarVerticalBehavior' "$f" | grep -E 'static (var|let)' | cut -c1-200 | head -30
-          done
       - name: No device, screen or orientation checks in layout code
         run: scripts/check-adaptive-layout.sh
       - name: Run package tests

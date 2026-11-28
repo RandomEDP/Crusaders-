@@ -47,13 +47,11 @@ struct CharactersView: View {
                 }
                 .accessibilityIdentifier("characters.add")
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    isPickingPDF = true
-                } label: {
-                    Label("Import from D&D Beyond", systemImage: "square.and.arrow.down")
-                }
-                .accessibilityIdentifier("characters.import")
+            if #available(iOS 27.0, *) {
+                // Used now and then, so it's the first to go into the overflow menu when space runs out.
+                importItem.visibilityPriority(.low)
+            } else {
+                importItem
             }
         }
         .sheet(isPresented: $isCreating) {
@@ -65,6 +63,19 @@ struct CharactersView: View {
             case .success(let url): model.openSheetPDF(at: url)
             case .failure(let error): model.importProblem = error.localizedDescription
             }
+        }
+    }
+}
+
+extension CharactersView {
+    fileprivate var importItem: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Button {
+                isPickingPDF = true
+            } label: {
+                Label("Import from D&D Beyond", systemImage: "square.and.arrow.down")
+            }
+            .accessibilityIdentifier("characters.import")
         }
     }
 }
