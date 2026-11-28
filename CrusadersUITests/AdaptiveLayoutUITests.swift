@@ -30,7 +30,7 @@ final class AdaptiveLayoutUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText("I creep towards the")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.tapBack()
         XCTAssertTrue(party.waitForExistence(timeout: 5))
 
         party.tap()
@@ -44,7 +44,7 @@ final class AdaptiveLayoutUITests: XCTestCase {
         openTestCampaign()
         app.buttons["Combat"].tap()
         XCTAssertTrue(app.staticTexts["combat.round"].waitForExistence(timeout: 5))
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.tapBack()
 
         let row = campaignRow(named: "Test Table")
         XCTAssertTrue(row.waitForExistence(timeout: 5))

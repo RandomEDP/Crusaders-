@@ -59,9 +59,17 @@ final class HomeScreenUITests: XCTestCase {
         XCTAssertEqual(importButton.label, "Import from D&D Beyond")
         importButton.tap()
         // The system file picker (only PDFs) appears; cancelling goes back to the list.
+        // On the iPhone Duo simulator the picker's contents aren't visible to UI tests (only the sheet
+        // around it is), so there it's closed by dragging the sheet down.
         let cancel = app.buttons["Cancel"]
-        XCTAssertTrue(cancel.waitForExistence(timeout: 10))
-        cancel.tap()
+        let sheet = app.otherElements["PopoverDismissRegion"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10) || sheet.exists, "the file picker should open")
+        if cancel.exists {
+            cancel.tap()
+        } else {
+            let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.03))
+            top.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)))
+        }
         XCTAssertTrue(app.navigationBars["Characters"].waitForExistence(timeout: 5))
     }
 
@@ -99,7 +107,7 @@ final class HomeScreenUITests: XCTestCase {
         XCTAssertTrue(backstory.waitForExistence(timeout: 5))
         backstory.tap()
         backstory.typeText("Born in a storm")
-        app.navigationBars["Lore"].buttons.firstMatch.tap()
+        app.tapBack()
         XCTAssertTrue(element(showing: "Born in a storm").waitForExistence(timeout: 10))
     }
 
@@ -183,7 +191,7 @@ final class HomeScreenUITests: XCTestCase {
         let points = app.segmentedControls["newCharacter.abilityMethod"].buttons["Points"]
         scrollUntilHittable(points)
         points.tap()
-        XCTAssertTrue(element(textContaining: "27 of 27").waitForExistence(timeout: 5))
+        XCTAssertTrue(element(textContaining: "27 of 27").waitForExistence(timeout: 5), app.debugDescription)
 
         let presets = app.buttons["newCharacter.presets"]
         scrollUntilHittable(presets)
@@ -335,8 +343,7 @@ final class HomeScreenUITests: XCTestCase {
         add.tap()
 
         app.buttons["itemPicker.quantity-Increment"].tap()
-        let search = app.searchFields.firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        let search = app.searchField()
         search.tap()
         search.typeText("Longsword")
         let longsword = app.buttons["itemPicker.item.longsword"]
@@ -368,8 +375,7 @@ final class HomeScreenUITests: XCTestCase {
             let add = app.buttons["inventory.add"]
             XCTAssertTrue(add.waitForExistence(timeout: 5))
             add.tap()
-            let search = app.searchFields.firstMatch
-            XCTAssertTrue(search.waitForExistence(timeout: 5))
+            let search = app.searchField()
             search.tap()
             search.typeText(query)
             let item = app.buttons["itemPicker.item.\(id)"]
@@ -453,7 +459,7 @@ final class HomeScreenUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["No messages yet."].waitForExistence(timeout: 5))
         sendChat("Welcome to the table!")
         XCTAssertTrue(app.staticTexts["Welcome to the table!"].waitForExistence(timeout: 5))
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.tapBack()
 
         // Private chat with Sam's character: narration only Sam sees.
         let whisper = app.buttons["chat.channel.whisper-ui-test-player"]
@@ -483,7 +489,7 @@ final class HomeScreenUITests: XCTestCase {
         // On a big display (iPhone Duo opened) home is a sidebar that's always showing.
         let campaigns = app.buttons["home.campaigns"]
         for _ in 0..<4 where !(campaigns.exists && campaigns.isHittable) {
-            app.navigationBars.buttons.element(boundBy: 0).tap()
+            app.tapBack()
         }
         XCTAssertTrue(campaigns.waitForExistence(timeout: 5))
     }
