@@ -41,23 +41,29 @@ actor CloudKitChatService: ChatService {
         case .party:
             let query = CKQuery(recordType: Self.partyType,
                                 predicate: NSPredicate(format: "joinCode == %@", campaign.joinCode))
-            var records: [CKRecord] = []
-            var page = try await container.publicCloudDatabase.records(matching: query)
-            while true {
-                records += page.matchResults.compactMap { try? $0.1.get() }
-                guard let cursor = page.queryCursor else { break }
-                page = try await container.publicCloudDatabase.records(continuingMatchFrom: cursor)
+            let database = container.publicCloudDatabase
+            return try await step("load the party chat") {
+                var records: [CKRecord] = []
+                var page = try await database.records(matching: query)
+                while true {
+                    records += page.matchResults.compactMap { try? $0.1.get() }
+                    guard let cursor = page.queryCursor else { break }
+                    page = try await database.records(continuingMatchFrom: cursor)
+                }
+                return records.compactMap(Self.message(from:))
             }
-            return records.compactMap(Self.message(from:))
         case .whisper(let playerID):
             let (database, zoneID) = try await whisperZone(campaign: campaign, playerID: playerID, viewerID: viewer.id)
-            var records: [CKRecord] = []
-            var token: CKServerChangeToken?
-            while true {
-                let changes = try await database.recordZoneChanges(inZoneWith: zoneID, since: token)
-                records += changes.modificationResultsByID.values.compactMap { try? $0.get().record }
-                token = changes.changeToken
-                if !changes.moreComing { break }
+            let records = try await step("load the private chat's messages") {
+                var records: [CKRecord] = []
+                var token: CKServerChangeToken?
+                while true {
+                    let changes = try await database.recordZoneChanges(inZoneWith: zoneID, since: token)
+                    records += changes.modificationResultsByID.values.compactMap { try? $0.get().record }
+                    token = changes.changeToken
+                    if !changes.moreComing { break }
+                }
+                return records
             }
             return records.filter { $0.recordType == Self.whisperType }.compactMap(Self.message(from:))
         }
@@ -76,9 +82,11 @@ actor CloudKitChatService: ChatService {
             database = zone.0
             record = Self.record(for: message, code: campaign.joinCode, zoneID: zone.1)
         }
-        let result = try await database.modifyRecords(saving: [record], deleting: [], savePolicy: .allKeys)
-        if let saveResult = result.saveResults[record.recordID] {
-            _ = try saveResult.get()
+        try await step("send the message") {
+            let result = try await database.modifyRecords(saving: [record], deleting: [], savePolicy: .allKeys)
+            if let saveResult = result.saveResults[record.recordID] {
+                _ = try saveResult.get()
+            }
         }
     }
 
@@ -99,7 +107,10 @@ actor CloudKitChatService: ChatService {
             return (container.sharedCloudDatabase, zoneID)
         }
         // Already accepted on this iCloud account (maybe on another device)?
-        if let zone = try await container.sharedCloudDatabase.allRecordZones().first(where: { $0.zoneID.zoneName == zoneName }) {
+        let sharedZones = try await step("open your private chat (checking chats shared with you)") {
+            try await container.sharedCloudDatabase.allRecordZones()
+        }
+        if let zone = sharedZones.first(where: { $0.zoneID.zoneName == zoneName }) {
             openedZones[zoneName] = zone.zoneID
             return (container.sharedCloudDatabase, zone.zoneID)
         }
@@ -111,66 +122,107 @@ actor CloudKitChatService: ChatService {
     /// DM's phone: makes the zone and its share, adds the player, and posts the link for them.
     private func openAsDungeonMaster(zoneID: CKRecordZone.ID, campaign: Campaign, playerID: String) async throws {
         let database = container.privateCloudDatabase
-        _ = try await database.modifyRecordZones(saving: [CKRecordZone(zoneID: zoneID)], deleting: [])
+        let publicDatabase = container.publicCloudDatabase
+        let playerName = campaign.player(id: playerID)?.name ?? "this player"
+        let setUp = "set up \(playerName)'s private chat"
+
+        try await step("\(setUp) (making its zone)") {
+            _ = try await database.modifyRecordZones(saving: [CKRecordZone(zoneID: zoneID)], deleting: [])
+        }
 
         let shareID = CKRecord.ID(recordName: CKRecordNameZoneWideShare, zoneID: zoneID)
+        let existing: CKShare? = try await step("\(setUp) (checking for its share)") {
+            do {
+                return try await database.record(for: shareID) as? CKShare
+            } catch let error as CKError where error.code == .unknownItem {
+                return nil
+            }
+        }
         var share: CKShare
-        do {
-            guard let existing = try await database.record(for: shareID) as? CKShare else { throw ChatError.unavailable }
+        if let existing {
             share = existing
-        } catch let error as CKError where error.code == .unknownItem {
+        } else {
             share = CKShare(recordZoneID: zoneID)
             share.publicPermission = .none
             share[CKShare.SystemFieldKey.title] = "\(campaign.name): private chat" as CKRecordValue
         }
 
         // The player's real iCloud identity: iCloud stamps who created their CampaignPlayer record.
-        let playerRecord = try await container.publicCloudDatabase.record(
-            for: CloudKitCampaignDirectory.playerRecordID(code: campaign.joinCode, memberID: playerID)
-        )
-        guard let playerUserID = playerRecord.creatorUserRecordID else { throw ChatError.unavailable }
+        let playerRecord = try await step("\(setUp) (finding \(playerName) in the campaign)") {
+            try await publicDatabase.record(
+                for: CloudKitCampaignDirectory.playerRecordID(code: campaign.joinCode, memberID: playerID)
+            )
+        }
+        let playerUserID = try Self.shareableUserID(playerRecord.creatorUserRecordID, playerName: playerName)
 
         let alreadyAdded = share.participants.contains { $0.userIdentity.userRecordID?.recordName == playerUserID.recordName }
-        if !alreadyAdded || share.url == nil {
-            if !alreadyAdded {
-                let participant = try await participant(for: playerUserID)
-                participant.permission = .readWrite
-                share.addParticipant(participant)
+        if !alreadyAdded {
+            let participant = try await step("\(setUp) (looking up \(playerName)'s iCloud account)") {
+                try await self.participant(for: playerUserID)
             }
-            let result = try await database.modifyRecords(saving: [share], deleting: [], savePolicy: .changedKeys)
-            if let saved = try result.saveResults[share.recordID]?.get() as? CKShare {
-                share = saved
+            participant.permission = .readWrite
+            share.addParticipant(participant)
+        }
+        if !alreadyAdded || share.url == nil {
+            let toSave = share
+            share = try await step("\(setUp) (saving the share)") {
+                let result = try await database.modifyRecords(saving: [toSave], deleting: [], savePolicy: .changedKeys)
+                return try result.saveResults[toSave.recordID]?.get() as? CKShare ?? toSave
             }
         }
-        guard let url = share.url else { throw ChatError.unavailable }
+        guard let url = share.url else {
+            throw ChatError.iCloud(step: "\(setUp) (saving the share)", reason: "iCloud saved the share but gave it no link.")
+        }
 
         let invite = Self.inviteRecord(code: campaign.joinCode, playerID: playerID, shareURL: url)
-        let result = try await container.publicCloudDatabase.modifyRecords(saving: [invite], deleting: [], savePolicy: .allKeys)
-        if let saveResult = result.saveResults[invite.recordID] {
-            _ = try saveResult.get()
+        try await step("\(setUp) (posting the invite for \(playerName))") {
+            let result = try await publicDatabase.modifyRecords(saving: [invite], deleting: [], savePolicy: .allKeys)
+            if let saveResult = result.saveResults[invite.recordID] {
+                _ = try saveResult.get()
+            }
         }
+    }
+
+    /// The player's iCloud user, or a clear reason they can't be added to a share.
+    static func shareableUserID(_ creator: CKRecord.ID?, playerName: String) throws -> CKRecord.ID {
+        let step = "set up \(playerName)'s private chat"
+        guard let creator else {
+            throw ChatError.iCloud(step: step, reason: "iCloud doesn't say who \(playerName) is. Ask them to leave and rejoin the campaign.")
+        }
+        // iCloud writes this placeholder when the current user created the record: the DM and the player are the same iCloud account.
+        guard creator.recordName != CKCurrentUserDefaultName else {
+            throw ChatError.iCloud(step: step, reason: "\(playerName) joined from the same iCloud account as you. A private chat needs two different iCloud accounts.")
+        }
+        return creator
     }
 
     /// Player's phone: accepts the DM's share, after checking the invite really came from the DM.
     private func acceptInvite(campaign: Campaign, playerID: String) async throws -> CKRecordZone.ID {
         let invite: CKRecord
         let campaignRecord: CKRecord
+        let publicDatabase = container.publicCloudDatabase
         do {
-            invite = try await container.publicCloudDatabase.record(for: Self.inviteID(code: campaign.joinCode, playerID: playerID))
-            campaignRecord = try await container.publicCloudDatabase.record(for: CloudKitCampaignDirectory.campaignID(code: campaign.joinCode))
+            invite = try await publicDatabase.record(for: Self.inviteID(code: campaign.joinCode, playerID: playerID))
+            campaignRecord = try await publicDatabase.record(for: CloudKitCampaignDirectory.campaignID(code: campaign.joinCode))
         } catch let error as CKError where error.code == .unknownItem {
             throw ChatError.privateChatNotReady
+        } catch {
+            throw Self.chatError(error, step: "open your private chat (reading the DM's invite)")
         }
         guard let dmUserID = campaignRecord.creatorUserRecordID,
               invite.creatorUserRecordID?.recordName == dmUserID.recordName,
               let url = Self.shareURL(from: invite) else {
             throw ChatError.privateChatNotReady
         }
-        let metadata = try await shareMetadata(for: url)
+        let metadata = try await step("open your private chat (reading the DM's share)") {
+            try await self.shareMetadata(for: url)
+        }
         guard metadata.share.owner.userIdentity.userRecordID?.recordName == dmUserID.recordName else {
             throw ChatError.notAllowed
         }
-        try await accept(metadata)
+        try await step("open your private chat (accepting the DM's share)") {
+            try await self.accept(metadata)
+        }
         return metadata.share.recordID.zoneID
     }
 
@@ -210,6 +262,59 @@ actor CloudKitChatService: ChatService {
             }
             container.add(operation)
         }
+    }
+
+    // MARK: - Errors (tested in AppModelTests)
+
+    /// Runs one CloudKit step, turning any failure into a `ChatError` that says which step failed and why.
+    private func step<T>(_ name: String, _ body: () async throws -> T) async throws -> T {
+        do {
+            return try await body()
+        } catch {
+            throw Self.chatError(error, step: name)
+        }
+    }
+
+    /// The real reason behind a CloudKit failure, in words, plus the error code so it can be looked up.
+    static func chatError(_ error: Error, step: String) -> ChatError {
+        if let chatError = error as? ChatError { return chatError }
+        guard var ckError = error as? CKError else {
+            return .iCloud(step: step, reason: "\(error.localizedDescription)")
+        }
+        // A batch that failed reports the real error per item.
+        if ckError.code == .partialFailure,
+           let inner = ckError.partialErrorsByItemID?.values.first as? CKError {
+            ckError = inner
+        }
+        let reason: String
+        switch ckError.code {
+        case .notAuthenticated:
+            reason = "This phone isn't signed in to iCloud. Sign in under Settings > your name, and turn on iCloud Drive."
+        case .networkUnavailable, .networkFailure:
+            reason = "This phone couldn't reach iCloud. If a VPN is on, try turning it off."
+        case .serviceUnavailable, .requestRateLimited, .zoneBusy:
+            reason = "iCloud is busy right now. Try again in a minute."
+        case .quotaExceeded:
+            reason = "Your iCloud storage is full."
+        case .permissionFailure:
+            reason = "iCloud didn't give permission for this."
+        case .unknownItem:
+            reason = "Something it needed isn't in iCloud."
+        case .zoneNotFound, .userDeletedZone:
+            reason = "The private chat's storage isn't in iCloud any more."
+        case .serverRejectedRequest, .invalidArguments:
+            reason = "iCloud rejected the request. This usually means the live iCloud setup is missing something."
+        case .badContainer, .missingEntitlement, .managedAccountRestricted:
+            reason = "This build or iCloud account isn't allowed to use the app's iCloud storage."
+        case .participantMayNeedVerification:
+            reason = "The player needs to confirm their iCloud account before they can be added."
+        case .tooManyParticipants:
+            reason = "The share has too many people in it."
+        default:
+            reason = "iCloud returned an error."
+        }
+        let details = ckError.localizedDescription
+        return .iCloud(step: step, reason: "\(reason) (CloudKit error \(ckError.code.rawValue): \(details))")
     }
 
     // MARK: - Record mapping (tested in AppModelTests)

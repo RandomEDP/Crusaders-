@@ -88,6 +88,8 @@ public enum ChatError: Error, Equatable, Sendable {
     case privateChatNotReady
     /// iCloud couldn't be reached.
     case unavailable
+    /// iCloud refused one step, with the real reason, e.g. step "set up Lucy's private chat (saving the share)".
+    case iCloud(step: String, reason: String)
 }
 
 extension Campaign {
