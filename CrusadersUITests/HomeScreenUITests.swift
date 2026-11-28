@@ -105,10 +105,9 @@ final class HomeScreenUITests: XCTestCase {
         scrollUntilHittable(alert)
         XCTAssertTrue(alert.exists)
 
+        // Short drags rather than swipes, so the sheet has stopped moving when Lore is tapped.
         let lore = app.buttons["sheet.lore"]
-        for _ in 0..<10 where !(lore.exists && lore.isHittable) {
-            app.swipeUp()
-        }
+        scrollUntilHittable(lore)
         lore.tap()
         XCTAssertTrue(app.navigationBars["Lore"].waitForExistence(timeout: 5))
         // Backstory is the first field (Religion and body shape sit further down the form).
