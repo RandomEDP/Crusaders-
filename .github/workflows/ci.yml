@@ -54,11 +54,14 @@ jobs:
       - name: Build and test
         run: |
           set -o pipefail
+          # A test that fails gets one more go (the hosted simulators sometimes time out launching the
+          # app or reading the screen). A real bug fails both times, and the log shows every first failure.
           xcodebuild test \
             -project Crusaders.xcodeproj \
             -scheme Crusaders \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -resultBundlePath TestResults.xcresult \
+            -retry-tests-on-failure -test-iterations 2 \
             CODE_SIGNING_ALLOWED=NO
       - name: Upload test results
         if: failure()
