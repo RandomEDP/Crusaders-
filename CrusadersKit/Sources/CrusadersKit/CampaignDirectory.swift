@@ -23,6 +23,9 @@ public protocol CampaignDirectory: Sendable {
     /// Saves a coin change and returns the campaign with it applied.
     /// Throws `CampaignError.campaignNotFound` if the code isn't used.
     func record(_ change: CoinChange, inCampaignWithCode code: String) async throws -> Campaign
+    /// Saves a version of an item the DM made for the campaign, and returns the campaign with it applied.
+    /// Throws `CampaignError.campaignNotFound` if the code isn't used.
+    func record(_ change: CustomItemChange, inCampaignWithCode code: String) async throws -> Campaign
 }
 
 /// Keeps campaigns in memory. Used by tests, previews, and the app while iCloud is switched off.
@@ -71,6 +74,13 @@ public actor InMemoryCampaignDirectory: CampaignDirectory {
     }
 
     public func record(_ change: CoinChange, inCampaignWithCode code: String) async throws -> Campaign {
+        guard var campaign = campaigns[code] else { throw CampaignError.campaignNotFound }
+        campaign.apply(change)
+        campaigns[code] = campaign
+        return campaign
+    }
+
+    public func record(_ change: CustomItemChange, inCampaignWithCode code: String) async throws -> Campaign {
         guard var campaign = campaigns[code] else { throw CampaignError.campaignNotFound }
         campaign.apply(change)
         campaigns[code] = campaign

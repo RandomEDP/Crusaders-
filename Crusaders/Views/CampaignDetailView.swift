@@ -62,11 +62,11 @@ struct CampaignDetailView: View {
             .navigationBarTitleDisplayMode(.inline)
             .refreshable { await manager.refresh() }
             .sheet(item: $addingTo) { player in
-                InventoryItemPicker(player: player) { item, quantity in
+                InventoryItemPicker(player: player, campaignItems: campaign.customItems) { item, quantity in
                     _ = try await model.addItem(item, quantity: quantity, to: player.id, inCampaign: code)
                 }
             }
-            .task(id: campaign.loadoutChanges.count + campaign.inventoryChanges.count) {
+            .task(id: campaign.loadoutChanges.count + campaign.inventoryChanges.count + campaign.customItemChanges.count) {
                 await model.reportStatus(inCampaign: code)
             }
             .sheet(item: $combatAction) { action in
@@ -343,6 +343,8 @@ struct CampaignDetailView: View {
         // The DM sees every character; a player sees their own.
         let players = isDM ? campaign.players : campaign.players.filter { $0.id == manager.me.id }
 
+        let catalog = campaign.itemCatalog(base: model.itemLibrary.catalog)
+
         if players.isEmpty {
             Text(isDM ? "No players yet. Once players join, you can give their characters items here."
                       : "You're not in this campaign's party.")
@@ -351,7 +353,7 @@ struct CampaignDetailView: View {
 
         ForEach(players) { player in
             let entries = campaign.inventory(of: player.id)
-            let loadout = campaign.loadout(of: player.id).sanitized(inventory: entries, catalog: model.itemLibrary.catalog)
+            let loadout = campaign.loadout(of: player.id).sanitized(inventory: entries, catalog: catalog)
             let canEquip = isDM || player.id == manager.me.id
             ThemedSection {
                 if let characterID = player.character?.id, player.id == manager.me.id,
@@ -400,6 +402,7 @@ struct CampaignDetailView: View {
                     InventoryRow(
                         entry: entry,
                         loadout: loadout,
+                        catalog: catalog,
                         canEquip: canEquip,
                         perform: { action in Task { await perform(action, on: entry, for: player) } },
                         remove: { Task { await remove(entry, from: player) } }
@@ -427,6 +430,11 @@ struct CampaignDetailView: View {
                 }
             }
         }
+
+        // Below the characters, so their inventories stay at the top.
+        if isDM {
+            CampaignItemsSection(campaign: campaign)
+        }
     }
 
     private func perform(_ action: InventoryRow.Action, on entry: InventoryEntry, for player: CampaignMember) async {
@@ -437,7 +445,7 @@ struct CampaignDetailView: View {
             case .use:
                 try await model.usePotion(entry.itemID, for: player.id, inCampaign: code)
             case .chooseBase:
-                let catalog = model.itemLibrary.catalog
+                let catalog = model.itemCatalog(inCampaign: code)
                 guard let item = catalog.item(id: entry.itemID) else { return }
                 choosingBase = BaseChoice(itemID: item.id, itemName: item.name, playerID: player.id,
                                           options: GearItem.baseOptions(for: item, in: catalog))
@@ -459,7 +467,7 @@ struct CampaignDetailView: View {
 
     /// Equips a magic item as the armour or weapon picked for it.
     private func equip(_ choice: BaseChoice, as base: EquipmentItem) async {
-        let catalog = model.itemLibrary.catalog
+        let catalog = model.itemCatalog(inCampaign: code)
         guard let item = catalog.item(id: choice.itemID),
               let slot = GearItem(item: item, base: base).allowedSlots.first else { return }
         do {
@@ -480,9 +488,11 @@ struct CampaignDetailView: View {
     }
 }
 
-/// The DM picks a Library item and how many to give a character.
+/// The DM picks one of the campaign's own items or a Library item, and how many to give a character.
 struct InventoryItemPicker: View {
     let player: CampaignMember
+    /// Items the DM made for this campaign, listed first.
+    var campaignItems: [EquipmentItem] = []
     let add: (EquipmentItem, Int) async throws -> Void
 
     @Environment(AppModel.self) private var model
@@ -492,9 +502,9 @@ struct InventoryItemPicker: View {
     @State private var errorMessage: String?
 
     var body: some View {
-        let items = model.itemLibrary.catalog.items.filter {
-            query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)
-        }
+        let matches: (EquipmentItem) -> Bool = { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
+        let items = model.itemLibrary.catalog.items.filter(matches)
+        let ownItems = campaignItems.filter(matches)
         NavigationStack {
             List {
                 ThemedSection {
@@ -506,7 +516,24 @@ struct InventoryItemPicker: View {
                 } footer: {
                     Text("Tap an item to give it to \(player.character?.name ?? player.name).")
                 }
-                ThemedSection {
+                if !ownItems.isEmpty {
+                    ThemedSection("This campaign's items") {
+                        ForEach(ownItems) { item in
+                            Button {
+                                Task { await choose(item) }
+                            } label: {
+                                HStack {
+                                    Text(item.name).foregroundStyle(Theme.ink)
+                                    Spacer()
+                                    Text(item.category.title).font(.serif(.caption)).foregroundStyle(Theme.inkSoft)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .accessibilityIdentifier("itemPicker.item.\(item.id)")
+                        }
+                    }
+                }
+                ThemedSection(ownItems.isEmpty ? "" : "Library") {
                     ForEach(items) { item in
                         Button {
                             Task { await choose(item) }
@@ -559,6 +586,8 @@ struct InventoryRow: View {
 
     let entry: InventoryEntry
     let loadout: Loadout
+    /// Library items plus the campaign's own.
+    let catalog: ItemCatalog
     let canEquip: Bool
     let perform: (Action) -> Void
     let remove: () -> Void
@@ -566,7 +595,6 @@ struct InventoryRow: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        let catalog = model.itemLibrary.catalog
         let gear = loadout.gear(entry.itemID, catalog: catalog)
         let baseOptions = catalog.item(id: entry.itemID).map { GearItem.baseOptions(for: $0, in: catalog) } ?? []
         HStack {
@@ -579,9 +607,13 @@ struct InventoryRow: View {
                         .foregroundStyle(Theme.inkSoft)
                         .accessibilityIdentifier("inventory.status.\(entry.itemID)")
                 }
+                // The campaign's own items aren't in the Library, so show what they are here.
+                if CustomItems.isCustom(entry.itemID), let item = catalog.item(id: entry.itemID) {
+                    CustomItemDetail(item: item)
+                }
             }
             Spacer()
-            if canEquip, PotionEffect.srd(entry.itemID) != nil {
+            if canEquip, PotionEffect.srd(catalog.item(id: entry.itemID)?.traitsID ?? entry.itemID) != nil {
                 Button {
                     perform(.use)
                 } label: {
