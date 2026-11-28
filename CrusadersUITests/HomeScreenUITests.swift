@@ -51,6 +51,58 @@ final class HomeScreenUITests: XCTestCase {
         XCTAssertTrue(characterRow(named: "Aria").waitForExistence(timeout: 5))
     }
 
+    func testImportFromDDBeyondOpensTheFilePicker() {
+        app.buttons["home.characters"].tap()
+        XCTAssertTrue(app.navigationBars["Characters"].waitForExistence(timeout: 5))
+        let importButton = app.buttons["characters.import"]
+        XCTAssertTrue(importButton.waitForExistence(timeout: 5))
+        XCTAssertEqual(importButton.label, "Import from D&D Beyond")
+        importButton.tap()
+        // The system file picker (only PDFs) appears; cancelling goes back to the list.
+        let cancel = app.buttons["Cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10))
+        cancel.tap()
+        XCTAssertTrue(app.navigationBars["Characters"].waitForExistence(timeout: 5))
+    }
+
+    func testEditingLanguagesAndFeatsAndOpeningLore() {
+        createCharacter(named: "Dara")
+        characterRow(named: "Dara").tap()
+        XCTAssertTrue(app.navigationBars["Dara"].waitForExistence(timeout: 5))
+
+        let edit = app.buttons["sheet.editDetails"]
+        for _ in 0..<20 where !(edit.exists && edit.isHittable) {
+            app.swipeUp()
+        }
+        edit.tap()
+        // Multi-line fields show up as text views, so look them up by identifier only.
+        let languages = app.descendants(matching: .any)["details.languages"]
+        XCTAssertTrue(languages.waitForExistence(timeout: 5))
+        languages.tap()
+        languages.typeText("Common, Elvish")
+        let feats = app.descendants(matching: .any)["details.feats"]
+        feats.tap()
+        feats.typeText("Alert")
+        app.buttons["details.save"].tap()
+
+        XCTAssertTrue(element(showing: "Common, Elvish").waitForExistence(timeout: 10))
+        XCTAssertTrue(element(showing: "Alert").exists)
+
+        let lore = app.buttons["sheet.lore"]
+        for _ in 0..<10 where !(lore.exists && lore.isHittable) {
+            app.swipeUp()
+        }
+        lore.tap()
+        XCTAssertTrue(app.navigationBars["Lore"].waitForExistence(timeout: 5))
+        // Backstory is the first field (Religion and body shape sit further down the form).
+        let backstory = app.descendants(matching: .any)["lore.Backstory"]
+        XCTAssertTrue(backstory.waitForExistence(timeout: 5))
+        backstory.tap()
+        backstory.typeText("Born in a storm")
+        app.navigationBars["Lore"].buttons.firstMatch.tap()
+        XCTAssertTrue(element(showing: "Born in a storm").waitForExistence(timeout: 10))
+    }
+
     func testAddingExperienceShowsLevelUpUnlocks() {
         createCharacter(named: "Bram")
         characterRow(named: "Bram").tap()
@@ -149,6 +201,12 @@ final class HomeScreenUITests: XCTestCase {
         field.typeText(name)
         app.buttons["newCharacter.create"].tap()
         XCTAssertTrue(characterRow(named: name).waitForExistence(timeout: 5))
+    }
+
+    /// An element whose label or value contains the text (LabeledContent rows can put it in either).
+    private func element(showing text: String) -> XCUIElement {
+        app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch
     }
 
     private func element(labelContaining text: String) -> XCUIElement {
