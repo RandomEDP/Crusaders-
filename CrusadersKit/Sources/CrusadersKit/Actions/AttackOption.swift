@@ -50,7 +50,8 @@ public struct AttackOption: Identifiable, Hashable, Sendable {
         var damageRoll: RolledDice?
         if let damage, !(toHit?.isFumble ?? false) {
             let dice = damage.addingBonus(extraBonus)
-            damageRoll = ((toHit?.isCritical ?? false) ? dice.doubled : dice).roll(using: roller)
+            let critical = toHit?.isCritical ?? false
+            damageRoll = (critical ? dice.doubled : dice).roll(using: roller, purpose: critical ? "Critical damage" : "Damage")
         }
         return AttackResult(attack: self, toHit: toHit, damage: damageRoll)
     }

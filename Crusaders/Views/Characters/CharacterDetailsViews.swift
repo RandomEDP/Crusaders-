@@ -5,6 +5,7 @@ import CrusadersKit
 /// limited uses to tick off, and a link to the character's lore.
 struct CharacterDetailsSections: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dialogs) private var dialogs
     let character: PlayerCharacter
     /// The campaign whose party chat gets ability rolls.
     var campaignCode: String? = nil
@@ -31,6 +32,7 @@ struct CharacterDetailsSections: View {
             .accessibilityIdentifier("sheet.editDetails")
             .sheet(isPresented: $isEditing) {
                 CharacterDetailsEditor(character: character)
+                    .dialogHost()
             }
         }
 
@@ -80,7 +82,11 @@ struct CharacterDetailsSections: View {
     private func use(_ resource: CharacterResource) {
         Task {
             do {
-                let result = try await model.useAbility(resource.id, characterID: character.id, campaignCode: campaignCode)
+                // Dice in the ability (Breath Weapon's 1d10) can be rolled in the app or with real dice.
+                let dice = model.abilityDice(resource.id, characterID: character.id)
+                guard let choice = await dialogs.rollDice(resource.name, dice: dice) else { return }
+                let result = try await model.useAbility(resource.id, characterID: character.id, campaignCode: campaignCode,
+                                                        roller: choice.roller)
                 if let outcome { outcome.wrappedValue = result }
                 if let actionError { actionError.wrappedValue = nil }
             } catch {

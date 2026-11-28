@@ -101,10 +101,12 @@ struct ItemEditorView: View {
                         .accessibilityIdentifier("itemEditor.save")
                 }
             }
-            .confirmationDialog("Reset this item?", isPresented: $confirmingReset, titleVisibility: .visible) {
-                Button("Reset to SRD values", role: .destructive) { reset() }
-            } message: {
-                Text("Your edits to \(draft.name) will be removed for everyone.")
+            .themedDialog(isPresented: $confirmingReset) {
+                ThemedDialog(title: "Reset this item?",
+                             message: "Your edits to \(draft.name) will be removed for everyone.",
+                             systemImage: "arrow.counterclockwise",
+                             buttons: [DialogButton(title: "Reset to SRD values", role: .destructive,
+                                                    identifier: "itemEditor.confirmReset") { reset() }])
             }
         }
     }

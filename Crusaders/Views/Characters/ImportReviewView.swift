@@ -109,10 +109,8 @@ struct ImportReviewView: View {
                         .accessibilityIdentifier("import.save")
                 }
             }
-            .alert("Couldn't save", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(errorMessage ?? "")
+            .themedDialog(isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
+                .notice("Couldn't save", message: errorMessage, systemImage: "exclamationmark.circle")
             }
         }
     }

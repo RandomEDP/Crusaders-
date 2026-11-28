@@ -36,8 +36,9 @@ public struct DiceExpression: Hashable, Sendable {
         }
     }
 
-    public func roll(using roller: DiceRoller) -> Int {
-        roller.roll(count, d: sides).reduce(0, +) + bonus
+    public func roll(using roller: DiceRoller, purpose: String = "Roll") -> Int {
+        let request = DiceRequest(purpose: purpose, terms: [.init(count: count, sides: sides)], bonus: bonus)
+        return roller.roll(request).reduce(0, +) + bonus
     }
 }
 
@@ -77,11 +78,11 @@ public struct PotionEffect: Sendable {
                                       date: date.addingTimeInterval(Double(events.count) * 0.001), note: note))
         }
         if let healing {
-            let amount = max(0, healing.roll(using: roller))
+            let amount = max(0, healing.roll(using: roller, purpose: "\(itemName): healing"))
             add(.healing(amount: amount), "\(itemName): regained \(amount) HP (\(healing.text))")
         }
         if let damageDice {
-            let amount = max(0, damageDice.roll(using: roller))
+            let amount = max(0, damageDice.roll(using: roller, purpose: "\(itemName): \(damageType == .none ? "" : "\(damageType.rawValue) ")damage"))
             add(.damage(amount: amount, type: damageType), "\(itemName): took \(amount) \(damageType.rawValue) damage (\(damageDice.text))")
         }
         if let temporaryHitPoints {
@@ -91,7 +92,7 @@ public struct PotionEffect: Sendable {
             let rounds: Int
             switch duration {
             case .rounds(let count): rounds = count
-            case .rolledHours(let dice): rounds = max(1, dice.roll(using: roller)) * Self.hour
+            case .rolledHours(let dice): rounds = max(1, dice.roll(using: roller, purpose: "\(itemName): hours it lasts")) * Self.hour
             }
             let effect = ActiveEffect(name: itemName, startRound: round, durationRounds: rounds, modifiers: modifiers)
             add(.effectStarted(effect), "\(itemName): \(ActiveEffect.timeLeftText(rounds).replacingOccurrences(of: " left", with: ""))")

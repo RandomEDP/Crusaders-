@@ -77,6 +77,7 @@ struct CreaturesView: View {
         }
         .sheet(isPresented: $isAdding) {
             CreatureEditorView(creature: .newCustom(), isNew: true)
+                .dialogHost()
         }
         .overlay(alignment: .top) {
             if library.isLoading && library.catalog.entries.isEmpty {

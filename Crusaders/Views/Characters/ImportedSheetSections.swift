@@ -184,10 +184,14 @@ struct ImportedSheetSections: View {
         let srd = spell.srdID.flatMap { model.rules.spells(ids: [$0]).first }
         let rollsToHit = srd.map { SpellDice(spell: $0).attack != nil } ?? (spell.saveOrAttack?.contains("+") ?? false)
         return CastSpellButton(name: spell.name, spellLevel: spell.level, rollsToHit: rollsToHit, sheet: actions.sheet,
-                               cast: { slot, mode in
+                               plan: { slot in
+                                   model.spellCast(imported: spell, slotLevel: slot, characterID: actions.sheet.character.id,
+                                                   campaignCode: actions.campaignCode)
+                               },
+                               cast: { slot, mode, roller in
                                    try await model.castSpell(imported: spell, slotLevel: slot,
                                                              characterID: actions.sheet.character.id,
-                                                             campaignCode: actions.campaignCode, mode: mode)
+                                                             campaignCode: actions.campaignCode, mode: mode, roller: roller)
                                }, outcome: actions.outcome, errorMessage: actions.error)
     }
 

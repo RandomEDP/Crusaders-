@@ -129,13 +129,16 @@ struct CreatureEditorView: View {
                         .accessibilityIdentifier("creatureEditor.save")
                 }
             }
-            .confirmationDialog(canDelete ? "Delete this creature?" : "Reset this creature?",
-                                isPresented: $confirmingRemove, titleVisibility: .visible) {
-                Button(canDelete ? "Delete creature" : "Reset to SRD stats", role: .destructive) { remove(deleting: canDelete) }
-            } message: {
-                Text(canDelete
-                     ? "\(draft.name) will be removed from the library for everyone."
-                     : "Your edits to \(draft.name) will be removed for everyone.")
+            .themedDialog(isPresented: $confirmingRemove) {
+                ThemedDialog(title: canDelete ? "Delete this creature?" : "Reset this creature?",
+                             message: canDelete
+                                ? "\(draft.name) will be removed from the library for everyone."
+                                : "Your edits to \(draft.name) will be removed for everyone.",
+                             systemImage: canDelete ? "trash" : "arrow.counterclockwise",
+                             buttons: [DialogButton(title: canDelete ? "Delete creature" : "Reset to SRD stats",
+                                                    role: .destructive, identifier: "creatureEditor.confirmRemove") {
+                                 remove(deleting: canDelete)
+                             }])
             }
         }
     }

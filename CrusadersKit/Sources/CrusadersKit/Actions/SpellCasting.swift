@@ -131,12 +131,14 @@ public struct SpellCast: Hashable, Sendable {
     }
 
     public func roll(mode: RollMode = .normal, using roller: DiceRoller) -> SpellCastResult {
-        let toHit = attackBonus.map { D20Roll.roll(bonus: $0, mode: mode, using: roller) }
+        let toHit = attackBonus.map { D20Roll.roll(bonus: $0, mode: mode, using: roller, purpose: "Spell attack") }
         var damageRoll: RolledDice?
         if let damage, !(toHit?.isFumble ?? false) {
-            damageRoll = ((toHit?.isCritical ?? false) ? damage.doubled : damage).roll(using: roller)
+            let critical = toHit?.isCritical ?? false
+            damageRoll = (critical ? damage.doubled : damage).roll(using: roller, purpose: critical ? "Critical damage" : "Damage")
         }
-        return SpellCastResult(cast: self, toHit: toHit, damage: damageRoll, healing: healing?.roll(using: roller))
+        return SpellCastResult(cast: self, toHit: toHit, damage: damageRoll,
+                               healing: healing?.roll(using: roller, purpose: "Healing"))
     }
 }
 

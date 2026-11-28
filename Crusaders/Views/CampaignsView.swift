@@ -8,6 +8,7 @@ struct CampaignsView: View {
     }
 
     @Environment(AppModel.self) private var model
+    @Environment(\.dialogs) private var dialogs
     @State private var sheet: Sheet?
 
     private var manager: CampaignManager { model.campaigns }
@@ -51,9 +52,17 @@ struct CampaignsView: View {
         .task { await manager.refresh() }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Menu {
-                    Button("Create campaign", systemImage: "plus.square") { sheet = .create }
-                    Button("Join campaign", systemImage: "person.badge.plus") { sheet = .join }
+                Button {
+                    dialogs.present(ThemedDialog(
+                        title: "Add a campaign",
+                        message: "Start a new campaign as its Dungeon Master, or join a friend's with their 6-digit code.",
+                        systemImage: "flag",
+                        buttons: [
+                            DialogButton(title: "Create campaign", systemImage: "plus.square", role: .primary) { sheet = .create },
+                            DialogButton(title: "Join campaign", systemImage: "person.badge.plus") { sheet = .join },
+                        ],
+                        identifier: "campaigns.addDialog"
+                    ))
                 } label: {
                     Label("Add campaign", systemImage: "plus")
                 }
@@ -61,10 +70,13 @@ struct CampaignsView: View {
             }
         }
         .sheet(item: $sheet) { sheet in
-            switch sheet {
-            case .create: CampaignFormView(mode: .create)
-            case .join: CampaignFormView(mode: .join)
+            Group {
+                switch sheet {
+                case .create: CampaignFormView(mode: .create)
+                case .join: CampaignFormView(mode: .join)
+                }
             }
+            .dialogHost()
         }
     }
 }

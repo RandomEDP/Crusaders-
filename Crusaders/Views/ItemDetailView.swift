@@ -67,6 +67,7 @@ struct ItemDetailView: View {
                 }
                 .sheet(isPresented: $isEditing) {
                     ItemEditorView(item: item)
+                        .dialogHost()
                 }
             } else {
                 ContentUnavailableView("Item not found", systemImage: "questionmark.square.dashed")

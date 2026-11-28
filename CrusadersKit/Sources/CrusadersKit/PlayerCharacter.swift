@@ -179,7 +179,7 @@ public struct PlayerCharacter: Identifiable, Hashable, Codable, Sendable {
         guard hitPointMethod == .rolled else { return [] }
         var added: [Int] = []
         while hitPointRolls.count < level - 1 {
-            let roll = roller.roll(hitDie)
+            let roll = roller.roll(hitDie, purpose: "Level \(hitPointRolls.count + 2) hit points")
             hitPointRolls.append(roll)
             added.append(roll)
         }

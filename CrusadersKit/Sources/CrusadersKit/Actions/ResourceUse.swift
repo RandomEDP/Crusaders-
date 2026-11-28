@@ -23,7 +23,7 @@ extension CharacterResource {
         var lines = ["🔥 \(characterName) uses \(name) (\(remaining) of \(uses) left)"]
         if let detail, !detail.isEmpty { lines.append(detail) }
         if let dice = detailDice {
-            let rolled = dice.roll(using: roller)
+            let rolled = dice.roll(using: roller, purpose: name)
             let type = detailDamageType.map { " \($0)" } ?? ""
             lines.append("Roll: \(rolled.total)\(type) (\(rolled.breakdown))")
         }

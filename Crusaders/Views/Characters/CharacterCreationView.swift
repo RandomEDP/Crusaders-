@@ -5,6 +5,7 @@ import CrusadersKit
 struct CharacterCreationView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dialogs) private var dialogs
     @State private var draft = CharacterDraft.starter()
     @State private var errorMessage: String?
 
@@ -42,8 +43,10 @@ struct CharacterCreationView: View {
                         .foregroundStyle(Theme.inkSoft)
                 }
             }
-            .onChange(of: draft.level) {
-                draft.syncHitPointRolls(catalog: rules)
+            .onChange(of: draft.level) { oldLevel, _ in
+                // New levels with rolled hit points roll a hit die each; cancelling puts the level back.
+                rollDice("Hit points", { $0.syncHitPointRolls(catalog: $1, roller: $2) },
+                         cancelled: { draft.level = oldLevel })
             }
             .navigationTitle("New character")
             .parchmentScreen()
@@ -141,7 +144,7 @@ struct CharacterCreationView: View {
         ThemedSection("Class") {
             Picker("Class", selection: Binding(
                 get: { draft.classID ?? "" },
-                set: { draft.selectClass($0, catalog: rules) }
+                set: { id in rollDice("Hit points") { $0.selectClass(id, catalog: $1, roller: $2) } }
             )) {
                 ForEach(rules.classes) { characterClass in
                     Text(characterClass.name).tag(characterClass.id)
@@ -168,13 +171,33 @@ struct CharacterCreationView: View {
         }
     }
 
+    /// Changes the draft in a way that may roll dice: asks first whether to roll in the app or with real dice.
+    /// `change` is tried on copies to find the dice, then done for real with the chosen dice.
+    private func rollDice(_ title: String, _ change: @escaping (inout CharacterDraft, RulesCatalog, DiceRoller) -> Void,
+                          cancelled: @escaping () -> Void = {}) {
+        let start = draft
+        let rules = self.rules
+        dialogs.roll(title, dice: { roller in
+            var copy = start
+            change(&copy, rules, roller)
+        }, inApp: model.diceRoller, apply: { roller in
+            change(&draft, rules, roller)
+        }, cancelled: cancelled)
+    }
+
     // MARK: Abilities
 
     private func abilitySection(preview: CharacterSheet) -> some View {
         ThemedSection {
             Picker("Method", selection: Binding(
                 get: { draft.abilityMethod },
-                set: { draft.selectAbilityMethod($0, catalog: rules) }
+                set: { method in
+                    if method == .rolled {
+                        rollDice("Ability scores") { $0.rollAbilityScores(catalog: $1, roller: $2) }
+                    } else {
+                        draft.selectAbilityMethod(method, catalog: rules)
+                    }
+                }
             )) {
                 ForEach(AbilityMethod.allCases) { method in
                     Text(shortName(method)).tag(method)
@@ -230,7 +253,7 @@ struct CharacterCreationView: View {
                 }
             }
             Button {
-                draft.rollAbilityScores(catalog: rules)
+                rollDice("Ability scores") { $0.rollAbilityScores(catalog: $1, roller: $2) }
             } label: {
                 Label("Roll again", systemImage: "dice")
             }
@@ -309,7 +332,7 @@ struct CharacterCreationView: View {
         ThemedSection {
             Picker("Hit points", selection: Binding(
                 get: { draft.hitPointMethod },
-                set: { draft.selectHitPointMethod($0, catalog: rules) }
+                set: { method in rollDice("Hit points") { $0.selectHitPointMethod(method, catalog: $1, roller: $2) } }
             )) {
                 ForEach(HitPointMethod.allCases) { method in
                     Text(method == .fixed ? "Fixed average" : "Roll hit dice").tag(method)
@@ -325,7 +348,7 @@ struct CharacterCreationView: View {
                 }
                 if draft.level > 1 {
                     Button {
-                        draft.rerollHitPoints(catalog: rules)
+                        rollDice("Hit points") { $0.rerollHitPoints(catalog: $1, roller: $2) }
                     } label: {
                         Label("Roll hit points again", systemImage: "dice")
                     }
