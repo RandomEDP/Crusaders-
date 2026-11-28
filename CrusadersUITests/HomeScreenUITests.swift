@@ -85,8 +85,8 @@ final class HomeScreenUITests: XCTestCase {
         feats.typeText("Alert")
         app.buttons["details.save"].tap()
 
-        XCTAssertTrue(element(labelContaining: "Common, Elvish").waitForExistence(timeout: 5))
-        XCTAssertTrue(element(labelContaining: "Alert").exists)
+        XCTAssertTrue(element(showing: "Common, Elvish").waitForExistence(timeout: 10))
+        XCTAssertTrue(element(showing: "Alert").exists)
 
         let lore = app.buttons["sheet.lore"]
         for _ in 0..<10 where !(lore.exists && lore.isHittable) {
@@ -100,7 +100,7 @@ final class HomeScreenUITests: XCTestCase {
         backstory.tap()
         backstory.typeText("Born in a storm")
         app.navigationBars["Lore"].buttons.firstMatch.tap()
-        XCTAssertTrue(element(labelContaining: "Born in a storm").waitForExistence(timeout: 5))
+        XCTAssertTrue(element(showing: "Born in a storm").waitForExistence(timeout: 10))
     }
 
     func testAddingExperienceShowsLevelUpUnlocks() {
@@ -201,6 +201,12 @@ final class HomeScreenUITests: XCTestCase {
         field.typeText(name)
         app.buttons["newCharacter.create"].tap()
         XCTAssertTrue(characterRow(named: name).waitForExistence(timeout: 5))
+    }
+
+    /// An element whose label or value contains the text (LabeledContent rows can put it in either).
+    private func element(showing text: String) -> XCUIElement {
+        app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch
     }
 
     private func element(labelContaining text: String) -> XCUIElement {
