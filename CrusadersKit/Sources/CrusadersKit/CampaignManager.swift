@@ -203,7 +203,7 @@ public final class CampaignManager {
     @discardableResult
     public func equip(itemID: String, in slot: EquipSlot, base: String? = nil, for playerID: String,
                       inCampaign code: String, catalog: ItemCatalog) async throws -> Campaign {
-        try await changeLoadout(of: playerID, inCampaign: code, catalog: catalog) { loadout, inventory in
+        try await changeLoadout(of: playerID, inCampaign: code, catalog: catalog) { loadout, inventory, catalog in
             try loadout.equip(itemID, in: slot, base: base, inventory: inventory, catalog: catalog)
         }
     }
@@ -211,7 +211,7 @@ public final class CampaignManager {
     @discardableResult
     public func unequip(itemID: String, for playerID: String, inCampaign code: String,
                         catalog: ItemCatalog) async throws -> Campaign {
-        try await changeLoadout(of: playerID, inCampaign: code, catalog: catalog) { loadout, _ in
+        try await changeLoadout(of: playerID, inCampaign: code, catalog: catalog) { loadout, _, _ in
             loadout.unequip(itemID)
         }
     }
@@ -220,7 +220,7 @@ public final class CampaignManager {
     @discardableResult
     public func setUsesBothHands(_ both: Bool, for playerID: String, inCampaign code: String,
                                  catalog: ItemCatalog) async throws -> Campaign {
-        try await changeLoadout(of: playerID, inCampaign: code, catalog: catalog) { loadout, _ in
+        try await changeLoadout(of: playerID, inCampaign: code, catalog: catalog) { loadout, _, catalog in
             try loadout.setUsesBothHands(both, catalog: catalog)
         }
     }
@@ -229,7 +229,7 @@ public final class CampaignManager {
     @discardableResult
     public func attune(itemID: String, for playerID: String, inCampaign code: String,
                        catalog: ItemCatalog) async throws -> Campaign {
-        try await changeLoadout(of: playerID, inCampaign: code, catalog: catalog) { loadout, inventory in
+        try await changeLoadout(of: playerID, inCampaign: code, catalog: catalog) { loadout, inventory, catalog in
             try loadout.attune(itemID, inventory: inventory, catalog: catalog)
         }
     }
@@ -237,7 +237,7 @@ public final class CampaignManager {
     @discardableResult
     public func endAttunement(itemID: String, for playerID: String, inCampaign code: String,
                               catalog: ItemCatalog) async throws -> Campaign {
-        try await changeLoadout(of: playerID, inCampaign: code, catalog: catalog) { loadout, _ in
+        try await changeLoadout(of: playerID, inCampaign: code, catalog: catalog) { loadout, _, _ in
             loadout.endAttunement(itemID)
         }
     }
@@ -247,7 +247,7 @@ public final class CampaignManager {
         of playerID: String,
         inCampaign code: String,
         catalog: ItemCatalog,
-        _ change: (inout Loadout, [InventoryEntry]) throws -> Void
+        _ change: (inout Loadout, [InventoryEntry], ItemCatalog) throws -> Void
     ) async throws -> Campaign {
         let campaign = try requireCampaign(code)
         guard campaign.player(id: playerID) != nil else { throw CampaignError.playerNotFound }
@@ -255,7 +255,8 @@ public final class CampaignManager {
         let inventory = campaign.inventory(of: playerID)
         let catalog = campaign.itemCatalog(base: catalog)
         var loadout = campaign.loadout(of: playerID).sanitized(inventory: inventory, catalog: catalog)
-        try change(&loadout, inventory)
+        // The change gets the Library plus this campaign's own items.
+        try change(&loadout, inventory, catalog)
         let record = LoadoutChange(playerID: playerID, loadout: loadout, authorID: me.id,
                                    date: max(Date(), (campaign.loadoutChanges.last?.date ?? .distantPast).addingTimeInterval(0.001)))
         let updated: Campaign
