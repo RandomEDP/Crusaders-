@@ -191,25 +191,31 @@ final class HomeScreenUITests: XCTestCase {
         let points = app.segmentedControls["newCharacter.abilityMethod"].buttons["Points"]
         scrollUntilHittable(points)
         points.tap()
-        XCTAssertTrue(element(textContaining: "27 of 27").waitForExistence(timeout: 5), app.debugDescription)
+        // On a short display (iPhone Duo folded, with its vertical bar) the points total is further down.
+        let total = element(textContaining: "27 of 27")
+        scrollUntilHittable(total)
+        XCTAssertTrue(total.waitForExistence(timeout: 5))
 
         let presets = app.buttons["newCharacter.presets"]
-        scrollUntilHittable(presets)
+        scrollUntilHittable(presets, upwards: true)
         presets.tap()
         let archer = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Archer")).firstMatch
         XCTAssertTrue(archer.waitForExistence(timeout: 5))
         archer.tap()
-        XCTAssertTrue(element(textContaining: "0 of 27").waitForExistence(timeout: 5))
+        let spent = element(textContaining: "0 of 27")
+        scrollUntilHittable(spent)
+        XCTAssertTrue(spent.waitForExistence(timeout: 5))
 
         app.buttons["newCharacter.create"].tap()
         XCTAssertTrue(characterRow(named: "Esme").waitForExistence(timeout: 5))
     }
 
-    private func scrollUntilHittable(_ element: XCUIElement) {
+    private func scrollUntilHittable(_ element: XCUIElement, upwards: Bool = false) {
         // Short drags rather than swipes, so the form doesn't fling past the control.
+        let (start, end): (CGFloat, CGFloat) = upwards ? (0.45, 0.65) : (0.75, 0.55)
         for _ in 0..<20 where !(element.exists && element.isHittable) {
-            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
-            from.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55)))
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: start))
+            from.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: end)))
         }
     }
 

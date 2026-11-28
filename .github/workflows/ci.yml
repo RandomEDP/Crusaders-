@@ -27,25 +27,6 @@ jobs:
       - name: Run package tests
         run: swift test --package-path CrusadersKit
 
-  duo-diagnostics:
-    # Temporary: prints the iPhone Duo accessibility tree for a few screens. Removed before merge.
-    name: iPhone Duo accessibility dump
-    runs-on: xcode-27
-    steps:
-      - uses: actions/checkout@v4
-      - name: Select Xcode 27.1 (fails if missing)
-        run: scripts/require-xcode.sh
-      - name: Generate Xcode project
-        run: |
-          brew install xcodegen
-          xcodegen generate
-      - name: Dump
-        run: |
-          udid=$(scripts/pick-simulator.sh "iPhone Duo")
-          xcodebuild test -project Crusaders.xcodeproj -scheme Crusaders -destination "id=$udid" \
-            -only-testing:CrusadersUITests/DuoDiagnosticsUITests CODE_SIGNING_ALLOWED=NO > dump.log 2>&1 || true
-          grep -v -e IDESchemeAction -e 'XC_kAX' -e 'Automation type mismatch' dump.log | sed -n '/==== DUO-DUMP/,/==== END DUO-DUMP/p'
-
   app-tests:
     name: App unit + UI tests (${{ matrix.device }})
     strategy:
