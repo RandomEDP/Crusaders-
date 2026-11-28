@@ -14,6 +14,14 @@ permissions:
   contents: read
 
 jobs:
+  script-tests:
+    name: Script tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Python script tests
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+
   kit-tests:
     name: CrusadersKit tests
     runs-on: macos-15
