@@ -4,12 +4,12 @@ import XCTest
 /// how bars, search and system sheets show up there. Removed before merge.
 final class DuoDiagnosticsUITests: XCTestCase {
     private func dump(_ app: XCUIApplication, _ title: String) {
-        print("==== DUO-DUMP \(title) ====")
-        print(app.debugDescription)
-        print("==== END DUO-DUMP ====")
+        // A failure message is the one thing xcodebuild always prints.
+        XCTFail("==== DUO-DUMP \(title) ====\n\(app.debugDescription)\n==== END DUO-DUMP ====")
     }
 
     func testDumpScreens() {
+        continueAfterFailure = true
         let app = XCUIApplication()
         app.launchArguments = ["-resetCharacters", "-dmTestCampaign"]
         app.launch()

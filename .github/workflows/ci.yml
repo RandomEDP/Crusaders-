@@ -43,8 +43,8 @@ jobs:
         run: |
           udid=$(scripts/pick-simulator.sh "iPhone Duo")
           xcodebuild test -project Crusaders.xcodeproj -scheme Crusaders -destination "id=$udid" \
-            -only-testing:CrusadersUITests/DuoDiagnosticsUITests CODE_SIGNING_ALLOWED=NO 2>&1 \
-            | sed -n '/==== DUO-DUMP/,/==== END DUO-DUMP/p'
+            -only-testing:CrusadersUITests/DuoDiagnosticsUITests CODE_SIGNING_ALLOWED=NO > dump.log 2>&1 || true
+          grep -v -e IDESchemeAction -e 'XC_kAX' -e 'Automation type mismatch' dump.log | sed -n '/==== DUO-DUMP/,/==== END DUO-DUMP/p'
 
   app-tests:
     name: App unit + UI tests (${{ matrix.device }})
