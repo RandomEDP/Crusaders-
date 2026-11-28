@@ -27,23 +27,15 @@ final class CampaignItemsUITests: XCTestCase {
         XCTAssertTrue(element.exists && element.isHittable, "couldn't scroll to \(element)", file: file, line: line)
     }
 
-    private func openNewItemMenu() {
-        let new = app.buttons["campaignItems.new"]
-        scrollTo(new)
-        new.tap()
-    }
-
-    /// A button in the New item menu, found by its identifier or, failing that, its title.
-    private func menuButton(_ id: String, title: String) -> XCUIElement {
-        let byID = app.buttons[id]
-        return byID.waitForExistence(timeout: 3) ? byID : app.buttons[title]
+    /// Scrolls to one of the "New …" rows under Campaign items and taps it.
+    private func tapNewItemRow(_ id: String) {
+        let row = app.buttons[id]
+        scrollTo(row)
+        row.tap()
     }
 
     func testDMMakesAScorpionClawAndGivesItToThorin() {
-        openNewItemMenu()
-        let simple = menuButton("campaignItems.newSimple", title: "Simple item (name, description, value)")
-        XCTAssertTrue(simple.waitForExistence(timeout: 5))
-        simple.tap()
+        tapNewItemRow("campaignItems.newSimple")
 
         let name = app.textFields["simpleItem.name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
@@ -82,10 +74,7 @@ final class CampaignItemsUITests: XCTestCase {
     }
 
     func testDMCopiesALongswordIntoANewWeapon() {
-        openNewItemMenu()
-        let copy = menuButton("campaignItems.copy", title: "Copy an existing item")
-        XCTAssertTrue(copy.waitForExistence(timeout: 5))
-        copy.tap()
+        tapNewItemRow("campaignItems.copy")
 
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 5))

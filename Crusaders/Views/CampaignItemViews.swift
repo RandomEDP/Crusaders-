@@ -46,43 +46,24 @@ struct CampaignItemsSection: View {
                 }
                 .accessibilityIdentifier("campaignItems.row")
             }
-            Menu {
-                Button {
-                    route = .edit(CustomItems.simple(), isNew: true, simple: true)
-                } label: {
-                    Label("Simple item (name, description, value)", systemImage: "diamond")
-                }
-                .accessibilityIdentifier("campaignItems.newSimple")
-                Button {
-                    route = .template
-                } label: {
-                    Label("Copy an existing item", systemImage: "doc.on.doc")
-                }
-                .accessibilityIdentifier("campaignItems.copy")
-                Button {
-                    route = .edit(CustomItems.blankWeapon(), isNew: true, simple: false)
-                } label: {
-                    Label("Weapon from scratch", systemImage: "hammer")
-                }
-                .accessibilityIdentifier("campaignItems.newWeapon")
-                Button {
-                    route = .edit(CustomItems.blankArmour(), isNew: true, simple: false)
-                } label: {
-                    Label("Armour from scratch", systemImage: "shield")
-                }
-                .accessibilityIdentifier("campaignItems.newArmour")
-                Button {
-                    let blank = EquipmentItem(id: CustomItems.newID(), name: "", category: .gear,
-                                              group: CustomItems.defaultGroup)
-                    route = .edit(blank, isNew: true, simple: false)
-                } label: {
-                    Label("Other item with stats from scratch", systemImage: "sparkles")
-                }
-                .accessibilityIdentifier("campaignItems.newOther")
-            } label: {
-                Label("New item", systemImage: "plus")
+            // Plain rows rather than a menu, so every way of making an item is in plain sight.
+            newItemButton("New simple item (name, description, value)", systemImage: "diamond",
+                          id: "campaignItems.newSimple") {
+                route = .edit(CustomItems.simple(), isNew: true, simple: true)
             }
-            .accessibilityIdentifier("campaignItems.new")
+            newItemButton("New item copied from another", systemImage: "doc.on.doc", id: "campaignItems.copy") {
+                route = .template
+            }
+            newItemButton("New weapon from scratch", systemImage: "hammer", id: "campaignItems.newWeapon") {
+                route = .edit(CustomItems.blankWeapon(), isNew: true, simple: false)
+            }
+            newItemButton("New armour from scratch", systemImage: "shield", id: "campaignItems.newArmour") {
+                route = .edit(CustomItems.blankArmour(), isNew: true, simple: false)
+            }
+            newItemButton("New other item with stats", systemImage: "sparkles", id: "campaignItems.newOther") {
+                route = .edit(EquipmentItem(id: CustomItems.newID(), name: "", category: .gear,
+                                            group: CustomItems.defaultGroup), isNew: true, simple: false)
+            }
             // On a row rather than the section, so List shows one sheet, not one per row.
             .sheet(item: $route) { route in
             switch route {
@@ -103,6 +84,16 @@ struct CampaignItemsSection: View {
         } footer: {
             Text("Items you make here belong to this campaign only, not the Library. Give them to characters with Add item.")
         }
+    }
+
+    private func newItemButton(_ title: String, systemImage: String, id: String,
+                               action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier(id)
     }
 }
 
