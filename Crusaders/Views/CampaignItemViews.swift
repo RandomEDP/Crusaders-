@@ -2,7 +2,7 @@ import SwiftUI
 import CrusadersKit
 
 /// What the DM is doing with the campaign's own items.
-private enum CampaignItemRoute: Identifiable {
+enum CampaignItemRoute: Identifiable {
     /// Picking a Library or campaign item to copy.
     case template
     /// Making or changing an item. `simple` items only have a name, description and value.
@@ -20,8 +20,8 @@ private enum CampaignItemRoute: Identifiable {
 /// These items are saved in this campaign only, never in Library > Items.
 struct CampaignItemsSection: View {
     let campaign: Campaign
-
-    @State private var route: CampaignItemRoute?
+    /// Shown as a sheet by the campaign screen itself: a sheet on a List row only works while that row is on screen.
+    @Binding var route: CampaignItemRoute?
 
     var body: some View {
         let items = campaign.customItems
@@ -64,25 +64,27 @@ struct CampaignItemsSection: View {
                 route = .edit(EquipmentItem(id: CustomItems.newID(), name: "", category: .gear,
                                             group: CustomItems.defaultGroup), isNew: true, simple: false)
             }
-            // On a row rather than the section, so List shows one sheet, not one per row.
-            .sheet(item: $route) { route in
-            switch route {
-            case .template:
-                ItemTemplatePicker(campaignItems: campaign.customItems) { template in
-                    self.route = .edit(CustomItems.copy(of: template), isNew: true, simple: false)
-                }
-            case .edit(let item, let isNew, let simple):
-                if simple {
-                    SimpleItemEditor(item: item, isNew: isNew, code: campaign.joinCode)
-                } else {
-                    CampaignItemEditor(item: item, isNew: isNew, code: campaign.joinCode)
-                }
-            }
-            }
         } header: {
             Text("Campaign items")
         } footer: {
             Text("Items you make here belong to this campaign only, not the Library. Give them to characters with Add item.")
+        }
+    }
+
+    /// The sheet for `route`: picking an item to copy, or one of the editors.
+    @ViewBuilder
+    static func sheet(for route: CampaignItemRoute, campaign: Campaign, show: @escaping (CampaignItemRoute) -> Void) -> some View {
+        switch route {
+        case .template:
+            ItemTemplatePicker(campaignItems: campaign.customItems) { template in
+                show(.edit(CustomItems.copy(of: template), isNew: true, simple: false))
+            }
+        case .edit(let item, let isNew, let simple):
+            if simple {
+                SimpleItemEditor(item: item, isNew: isNew, code: campaign.joinCode)
+            } else {
+                CampaignItemEditor(item: item, isNew: isNew, code: campaign.joinCode)
+            }
         }
     }
 

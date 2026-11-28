@@ -19,6 +19,7 @@ struct CampaignDetailView: View {
     @State private var choosingBase: BaseChoice?
     @State private var combatAction: CombatAction?
     @State private var coinAction: CoinAction?
+    @State private var campaignItemRoute: CampaignItemRoute?
 
     /// A magic item like "Armor, +1" waiting for the player to say which armour or weapon it is.
     struct BaseChoice: Identifiable {
@@ -85,6 +86,9 @@ struct CampaignDetailView: View {
                     case .spend: try await model.campaigns.spend(Cost(amount: amount, coin: coin), for: action.player.id, inCampaign: code)
                     }
                 }
+            }
+            .sheet(item: $campaignItemRoute) { route in
+                CampaignItemsSection.sheet(for: route, campaign: campaign) { campaignItemRoute = $0 }
             }
             .sheet(item: $choosingBase) { choice in
                 BaseItemPicker(choice: choice) { base in
@@ -433,7 +437,7 @@ struct CampaignDetailView: View {
 
         // Below the characters, so their inventories stay at the top.
         if isDM {
-            CampaignItemsSection(campaign: campaign)
+            CampaignItemsSection(campaign: campaign, route: $campaignItemRoute)
         }
     }
 
