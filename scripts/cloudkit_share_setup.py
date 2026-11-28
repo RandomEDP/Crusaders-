@@ -8,9 +8,9 @@ production schema"). Nobody on the team can run a Development build from Xcode, 
 thing through CloudKit Web Services, signed in as a real iCloud user.
 
 Run by .github/workflows/cloudkit-share-setup.yml in two steps:
-1. No `--signed-in-url`: prints an Apple sign-in link.
+1. CLOUDKIT_SIGNED_IN_URL not set: prints an Apple sign-in link.
 2. After signing in, the browser lands on the API token's callback URL with `?ckWebAuthToken=...` in it.
-   Run again with that whole URL: makes a throwaway zone, a record and a share for it, then deletes the
+   Save that whole URL as the secret CLOUDKIT_SIGNED_IN_URL and run again: makes a throwaway zone, a record and a share for it, then deletes the
    zone. The `cloudkit.share` type stays in the Development schema, ready for Deploy Schema Changes.
 
 Needs CLOUDKIT_DEV_API_TOKEN: an API token for the container's Development environment, with
@@ -120,31 +120,37 @@ class Session:
             payload = json.loads(error.read() or b"{}")
             headers = error.headers
         # Each web auth token is good for one round trip; the server hands back the next one.
-        self.web_token = (payload.get("ckWebAuthToken")
-                          or headers.get("X-Apple-CloudKit-Web-Auth-Token") or self.web_token)
+        next_token = payload.pop("ckWebAuthToken", None) or headers.get("X-Apple-CloudKit-Web-Auth-Token")
+        if next_token:
+            print(f"::add-mask::{next_token}")  # keep every token out of the GitHub log
+            self.web_token = next_token
         return payload
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--signed-in-url", default="")
-    args = parser.parse_args()
+    parser.parse_args()
+    # The signed-in URL holds the user's web auth token, so it comes from a secret, never a command-line argument.
+    signed_in_url = os.environ.get("CLOUDKIT_SIGNED_IN_URL", "").strip()
     api_token = os.environ.get("CLOUDKIT_DEV_API_TOKEN", "").strip()
     if not api_token:
         print("CLOUDKIT_DEV_API_TOKEN isn't set. Add it as a repository secret first.")
         return 1
 
-    if not args.signed_in_url.strip():
+    if not signed_in_url:
         reply = Session(api_token, None).call("users/current")
         link = reply.get("redirectURL")
         if not link:
             print("CloudKit didn't return a sign-in link:", json.dumps(reply))
             return 1
         print("\n1. Open this link and sign in with your Apple ID:\n\n" + link)
-        print("\n2. Copy the whole address of the page you land on, and run this workflow again with it.")
+        print("\n2. Copy the whole address of the page you land on, save it as the repository secret"
+              " CLOUDKIT_SIGNED_IN_URL, and run this workflow again within 30 minutes.")
         return 0
 
-    session = Session(api_token, web_auth_token_from_url(args.signed_in_url))
+    first_token = web_auth_token_from_url(signed_in_url)
+    print(f"::add-mask::{first_token}")
+    session = Session(api_token, first_token)
     me = session.call("users/current")
     if "userRecordName" not in me:
         print("Sign-in didn't work (it lasts 30 minutes and works once). Start again without a URL.", json.dumps(me))
@@ -173,6 +179,7 @@ def main() -> int:
         cleanup = session.call("zones/modify", delete_zone_body(zone))
         if error := first_error(cleanup):
             print("(The throwaway zone wasn't deleted; it's harmless in Development:", error + ")")
+        print("Now delete the CLOUDKIT_SIGNED_IN_URL secret. Its sign-in has been used up either way.")
 
 
 if __name__ == "__main__":

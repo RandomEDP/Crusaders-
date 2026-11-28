@@ -153,8 +153,9 @@ In the CloudKit Dashboard, after the campaign setup above:
 
 1. In CloudKit Console, under API Access for the **Development** environment, create an API token with Sign In Callback set to **URL Redirect** (for example `https://github.com/RandomEDP/Crusaders-`). Add it as the repository secret `CLOUDKIT_DEV_API_TOKEN`.
 2. Run the workflow with the box empty. Its log prints an Apple sign-in link.
-3. Open the link and sign in. Copy the whole address of the page you land on (it contains `ckWebAuthToken=`). Within 30 minutes, run the workflow again with that address.
-4. In CloudKit Console, check that Development now lists `cloudkit.share`, then click **Deploy Schema Changes** to Production.
+3. Open the link and sign in. Copy the whole address of the page you land on (it contains `ckWebAuthToken=`) and save it as the repository secret `CLOUDKIT_SIGNED_IN_URL`. It's a secret rather than a workflow input because inputs are visible to everyone with access to the repo. Within 30 minutes, run the workflow again.
+4. Delete the `CLOUDKIT_SIGNED_IN_URL` secret. (Its sign-in is single-use and already spent, but don't leave it around.)
+5. In CloudKit Console, check that Development now lists `cloudkit.share`, then click **Deploy Schema Changes** to Production.
 
 ## Building a character
 
