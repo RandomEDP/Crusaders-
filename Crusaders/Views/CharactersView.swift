@@ -79,6 +79,8 @@ private struct StorageNote: View {
             Label(text, systemImage: icon)
                 .font(.serif(.footnote))
                 .foregroundStyle(problem == nil ? AnyShapeStyle(Theme.inkSoft) : AnyShapeStyle(Theme.crimson))
+                // A fixed strip of text we draw ourselves: keep it out of the fold and away from the cameras.
+                .clearOfReservedRegions()
                 .padding(.horizontal)
                 .padding(.vertical, 8)
                 .frame(maxWidth: .infinity)

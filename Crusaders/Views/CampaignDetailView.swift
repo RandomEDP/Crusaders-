@@ -1,7 +1,9 @@
 import SwiftUI
 import CrusadersKit
 
-/// One campaign, in three tabs: Party (code, DM, players and their characters), Inventory and Chat.
+/// One campaign, in tabs: Party (code, DM, players and their characters), Inventory, Combat and Chat.
+/// On a big display (iPhone Duo opened) the party chat sits beside the tabs, so the DM can run combat
+/// and talk to the table at once.
 struct CampaignDetailView: View {
     enum Tab: String, CaseIterable, Identifiable {
         case party = "Party"
@@ -13,7 +15,6 @@ struct CampaignDetailView: View {
 
     let code: String
     @Environment(AppModel.self) private var model
-    @State private var tab: Tab = .party
     @State private var addingTo: CampaignMember?
     @State private var errorMessage: String?
     @State private var choosingBase: BaseChoice?
@@ -32,35 +33,18 @@ struct CampaignDetailView: View {
     var body: some View {
         let manager = model.campaigns
         if let campaign = manager.campaign(code: code) {
-            List {
-                Section {
-                    Picker("View", selection: $tab) {
-                        ForEach(Tab.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("campaign.tabs")
-                }
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
-
-                if let errorMessage {
-                    Text(errorMessage)
-                        .foregroundStyle(Theme.crimson)
-                        .accessibilityIdentifier("campaign.error")
-                        .parchmentRow()
-                }
-
-                switch tab {
-                case .party: party(campaign, manager: manager)
-                case .inventory: inventory(campaign, manager: manager)
-                case .combat: combat(campaign, manager: manager)
-                case .chat: chats(campaign, manager: manager)
-                }
+            AdaptiveColumns(minimumWidth: 700) {
+                tabs(campaign, manager: manager)
+            } primary: {
+                tabs(campaign, manager: manager)
+            } secondary: {
+                CampaignChatView(code: code, channel: .party, isEmbedded: true)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("campaign.sideChat")
             }
             .navigationTitle(campaign.name)
             .parchmentScreen()
             .navigationBarTitleDisplayMode(.inline)
-            .refreshable { await manager.refresh() }
             .sheet(item: $addingTo) { player in
                 InventoryItemPicker(player: player) { item, quantity in
                     _ = try await model.addItem(item, quantity: quantity, to: player.id, inCampaign: code)
@@ -95,6 +79,44 @@ struct CampaignDetailView: View {
             ContentUnavailableView("Campaign not found", systemImage: "map")
                 .parchmentScreen()
         }
+    }
+
+    /// The tab picker and the open tab. The open tab is kept in the model, so it survives fold and unfold.
+    private func tabs(_ campaign: Campaign, manager: CampaignManager) -> some View {
+        List {
+                Section {
+                    Picker("View", selection: tabBinding) {
+                        ForEach(Tab.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("campaign.tabs")
+                }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+
+                if let errorMessage {
+                    Text(errorMessage)
+                        .foregroundStyle(Theme.crimson)
+                        .accessibilityIdentifier("campaign.error")
+                        .parchmentRow()
+                }
+
+                switch tab {
+                case .party: party(campaign, manager: manager)
+                case .inventory: inventory(campaign, manager: manager)
+                case .combat: combat(campaign, manager: manager)
+                case .chat: chats(campaign, manager: manager)
+                }
+            }
+            .refreshable { await manager.refresh() }
+    }
+
+    private var tab: Tab {
+        model.campaignTabs[code].flatMap(Tab.init(rawValue:)) ?? .party
+    }
+
+    private var tabBinding: Binding<Tab> {
+        Binding(get: { tab }, set: { model.campaignTabs[code] = $0.rawValue })
     }
 
     // MARK: - Party
@@ -527,7 +549,7 @@ struct InventoryItemPicker: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel", systemImage: "xmark") { dismiss() }
                 }
             }
         }
@@ -704,7 +726,7 @@ struct BaseItemPicker: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel", systemImage: "xmark") { dismiss() }
                 }
             }
         }
@@ -764,10 +786,10 @@ struct CombatAmountSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel", systemImage: "xmark") { dismiss() }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Apply") { Task { await submit() } }
+                ToolbarItem(placement: .pinnedConfirmation) {
+                    Button("Apply", systemImage: "checkmark") { Task { await submit() } }
                         .accessibilityIdentifier("combat.apply")
                 }
             }
@@ -843,10 +865,10 @@ struct CoinAmountSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel", systemImage: "xmark") { dismiss() }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(action.kind == .give ? "Give" : "Pay") { Task { await submit() } }
+                ToolbarItem(placement: .pinnedConfirmation) {
+                    Button(action.kind == .give ? "Give" : "Pay", systemImage: action.kind == .give ? "plus.circle" : "minus.circle") { Task { await submit() } }
                         .accessibilityIdentifier("coins.apply")
                 }
             }

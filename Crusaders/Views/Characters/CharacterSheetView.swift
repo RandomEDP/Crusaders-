@@ -30,36 +30,19 @@ struct CharacterSheetView: View {
         }
     }
 
+    /// One long list on a normal iPhone and on iPhone Duo's outer display. On a big display (regular width
+    /// and height, e.g. iPhone Duo opened) the sheet shows two columns: stats on one side, actions on the other.
+    /// Everything this screen remembers is above the layout switch, so folding or unfolding keeps it.
     private func content(_ sheet: CharacterSheet) -> some View {
-        List {
-            experienceSection(sheet)
-            // Imported characters already chose their improvements and feats on D&D Beyond.
-            if sheet.unspentImprovementPoints > 0 && !sheet.character.isImported {
-                improvementSection(sheet)
-            }
-            if let imported = sheet.character.importedSheet {
-                // Imported from D&D Beyond: show its printed numbers instead of working them out again.
-                ImportedSheetSections(sheet: imported, actions: .init(
-                    sheet: sheet, campaignCode: activeCampaignCode, outcome: $outcome, error: $actionError))
-                effectsSection(sheet)
-                equipmentSection(sheet)
-            } else {
-                abilitiesSection(sheet)
-                combatSection(sheet)
-                effectsSection(sheet)
-                equipmentSection(sheet)
-                savingThrowsSection(sheet)
-                skillsSection(sheet)
-                spellsSection(sheet)
-                featuresSection(sheet)
-            }
-            CharacterDetailsSections(character: sheet.character, campaignCode: activeCampaignCode,
-                                     hasSpellSlots: sheet.hasSpellSlots, outcome: $outcome, actionError: $actionError)
-            ThemedSection {
-                Text(RulesCatalog.srdAttribution)
-                    .font(.serif(.footnote))
-                    .foregroundStyle(Theme.inkSoft)
-            }
+        AdaptiveColumns(minimumWidth: 640) {
+            List { allSections(sheet) }
+                .accessibilityIdentifier("sheet.singleColumn")
+        } primary: {
+            List { statsSections(sheet) }
+                .accessibilityIdentifier("sheet.column.stats")
+        } secondary: {
+            List { actionSections(sheet) }
+                .accessibilityIdentifier("sheet.column.actions")
         }
         .navigationTitle(sheet.character.name)
         .parchmentScreen()
@@ -78,6 +61,81 @@ struct CharacterSheetView: View {
             SpellPickerView(characterID: characterID)
         }
         .actionOutcomeAlert($outcome, error: $actionError)
+    }
+
+    @ViewBuilder
+    private func allSections(_ sheet: CharacterSheet) -> some View {
+        experienceSection(sheet)
+        // Imported characters already chose their improvements and feats on D&D Beyond.
+        if sheet.unspentImprovementPoints > 0 && !sheet.character.isImported {
+            improvementSection(sheet)
+        }
+        if let imported = sheet.character.importedSheet {
+            // Imported from D&D Beyond: show its printed numbers instead of working them out again.
+            ImportedSheetSections(sheet: imported, actions: importedActions(sheet))
+            effectsSection(sheet)
+            equipmentSection(sheet)
+        } else {
+            abilitiesSection(sheet)
+            combatSection(sheet)
+            effectsSection(sheet)
+            equipmentSection(sheet)
+            savingThrowsSection(sheet)
+            skillsSection(sheet)
+            spellsSection(sheet)
+            featuresSection(sheet)
+        }
+        detailsSections(sheet)
+        attributionSection
+    }
+
+    /// Left column on a big display: experience, abilities, combat numbers, saves, skills and details.
+    @ViewBuilder
+    private func statsSections(_ sheet: CharacterSheet) -> some View {
+        experienceSection(sheet)
+        if sheet.unspentImprovementPoints > 0 && !sheet.character.isImported {
+            improvementSection(sheet)
+        }
+        if let imported = sheet.character.importedSheet {
+            ImportedSheetSections(sheet: imported, actions: importedActions(sheet), part: .stats)
+        } else {
+            abilitiesSection(sheet)
+            combatSection(sheet)
+            savingThrowsSection(sheet)
+            skillsSection(sheet)
+        }
+        detailsSections(sheet)
+    }
+
+    /// Right column on a big display: effects, equipment and attacks, spells, features and inventory.
+    @ViewBuilder
+    private func actionSections(_ sheet: CharacterSheet) -> some View {
+        effectsSection(sheet)
+        equipmentSection(sheet)
+        if let imported = sheet.character.importedSheet {
+            ImportedSheetSections(sheet: imported, actions: importedActions(sheet), part: .actions)
+        } else {
+            spellsSection(sheet)
+            featuresSection(sheet)
+        }
+        attributionSection
+    }
+
+    private func importedActions(_ sheet: CharacterSheet) -> ImportedSheetSections.Actions {
+        .init(sheet: sheet, campaignCode: activeCampaignCode, outcome: $outcome, error: $actionError)
+    }
+
+    private func detailsSections(_ sheet: CharacterSheet) -> some View {
+        CharacterDetailsSections(character: sheet.character, campaignCode: activeCampaignCode,
+                                 hasSpellSlots: sheet.hasSpellSlots, outcome: $outcome, actionError: $actionError)
+    }
+
+    private var attributionSection: some View {
+        ThemedSection {
+            Text(RulesCatalog.srdAttribution)
+                .font(.serif(.footnote))
+                .foregroundStyle(Theme.inkSoft)
+        }
     }
 
     /// The campaign whose party chat gets rolls and whose inventory has the ammunition.

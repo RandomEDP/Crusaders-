@@ -16,30 +16,47 @@ permissions:
 jobs:
   kit-tests:
     name: CrusadersKit tests
-    runs-on: macos-15
+    # The xcode-27 image has Xcode 27.1 and the iPhone Duo simulator (iOS 27.1).
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
-      - uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: latest-stable
+      - name: Select Xcode 27.1 (fails if missing)
+        run: scripts/require-xcode.sh
+      - name: Show iPhone Duo API declarations in the iOS SDK (temporary check)
+        run: |
+          sdk=$(xcrun --sdk iphoneos --show-sdk-path)
+          find "$sdk/System/Library/Frameworks/SwiftUI.framework" "$sdk/System/Library/Frameworks/SwiftUICore.framework" \
+            -name 'arm64e-apple-ios.swiftinterface' 2>/dev/null | while read -r f; do
+            echo "== $f"
+            grep -nE 'visibilityPriority|struct ToolbarItemVisibilityPriority|ToolbarItemAxisBehavior|struct ArrangementView|func arrangementViewStyle|func reservedRegions|func presentationPlacement|topBarPinnedTrailing|toolbarVerticalBehavior|struct ToolbarVerticalBehavior|ToolbarOverflowMenu' "$f" | cut -c1-260 | head -80
+            grep -nA12 'struct ToolbarItemVisibilityPriority\|struct ToolbarItemAxisBehavior\|struct ToolbarVerticalBehavior' "$f" | grep -E 'static (var|let)' | cut -c1-200 | head -30
+          done
+      - name: No device, screen or orientation checks in layout code
+        run: scripts/check-adaptive-layout.sh
       - name: Run package tests
         run: swift test --package-path CrusadersKit
 
   app-tests:
-    name: App unit + UI tests
-    runs-on: macos-15
+    name: App unit + UI tests (${{ matrix.device }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # A regular iPhone, and the foldable: its outer display is compact width, the inner one is
+        # regular width and height, so size-class layouts get tested both ways.
+        device: ["iPhone 18 Pro", "iPhone Duo"]
+    # The xcode-27 image has Xcode 27.1 and the iPhone Duo simulator (iOS 27.1).
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
-      - uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: latest-stable
+      - name: Select Xcode 27.1 (fails if missing)
+        run: scripts/require-xcode.sh
       - name: Generate Xcode project
         run: |
           brew install xcodegen
           xcodegen generate
-      - name: Pick an iPhone simulator
+      - name: Pick the ${{ matrix.device }} simulator
         id: sim
-        run: echo "udid=$(scripts/pick-simulator.sh)" >> "$GITHUB_OUTPUT"
+        run: echo "udid=$(scripts/pick-simulator.sh "${{ matrix.device }}")" >> "$GITHUB_OUTPUT"
       - name: Build and test
         run: |
           set -o pipefail
@@ -53,5 +70,5 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: TestResults
+          name: TestResults-${{ matrix.device }}
           path: TestResults.xcresult

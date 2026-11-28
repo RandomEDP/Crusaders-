@@ -82,7 +82,8 @@ struct SpellDetailView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 if let characterID, let character = model.character(id: characterID) {
-                    Button(character.spellIDs.contains(spell.id) ? "Forget" : "Learn") {
+                    Button(character.spellIDs.contains(spell.id) ? "Forget" : "Learn",
+                           systemImage: character.spellIDs.contains(spell.id) ? "book.closed" : "book") {
                         model.toggleSpell(spell.id, for: characterID)
                     }
                     .accessibilityIdentifier("spell.toggle")
@@ -132,8 +133,8 @@ struct SpellPickerView: View {
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search spells")
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                ToolbarItem(placement: .pinnedConfirmation) {
+                    Button("Done", systemImage: "checkmark") { dismiss() }
                         .accessibilityIdentifier("spells.done")
                 }
             }

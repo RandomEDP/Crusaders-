@@ -480,8 +480,12 @@ final class HomeScreenUITests: XCTestCase {
 
     /// Back to the home screen from one level down.
     private func goHome() {
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(app.buttons["home.campaigns"].waitForExistence(timeout: 5))
+        // On a big display (iPhone Duo opened) home is a sidebar that's always showing.
+        let campaigns = app.buttons["home.campaigns"]
+        for _ in 0..<4 where !(campaigns.exists && campaigns.isHittable) {
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+        }
+        XCTAssertTrue(campaigns.waitForExistence(timeout: 5))
     }
 
     private func openCampaignForm(_ option: String) {
