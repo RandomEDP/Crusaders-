@@ -86,7 +86,10 @@ final class HomeScreenUITests: XCTestCase {
         app.buttons["details.save"].tap()
 
         XCTAssertTrue(element(showing: "Common, Elvish").waitForExistence(timeout: 10))
-        XCTAssertTrue(element(showing: "Alert").exists)
+        // Feats can sit below the fold, so scroll to it (same fix as the iPhone Duo branch).
+        let alert = element(showing: "Alert")
+        scrollUntilHittable(alert)
+        XCTAssertTrue(alert.exists)
 
         let lore = app.buttons["sheet.lore"]
         for _ in 0..<10 where !(lore.exists && lore.isHittable) {
