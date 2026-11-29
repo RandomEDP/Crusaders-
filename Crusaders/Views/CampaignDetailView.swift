@@ -577,7 +577,7 @@ struct CampaignDetailView: View {
                 try await model.equip(entry.itemID, in: slot, for: player.id, inCampaign: code)
             case .use:
                 // Healing and other potion dice can be rolled in the app or with real dice.
-                let dice = model.potionDice(entry.itemID, named: entry.name)
+                let dice = model.potionDice(entry.itemID, named: entry.name, inCampaign: code)
                 guard let choice = await dialogs.rollDice("Drink \(entry.name)", dice: dice) else { return }
                 try await model.usePotion(entry.itemID, for: player.id, inCampaign: code, roller: choice.roller)
             case .chooseBase:

@@ -260,9 +260,9 @@ extension Campaign {
                       initiative: start.creatureInitiatives.first { $0.creatureID == creature.id }?.total,
                       initiativeBonus: creature.initiativeBonus, hitPoints: hitPoints[creature.id] ?? creature.maxHitPoints)
         }
-        // Everyone in the party when it started, plus anyone who joined and rolled since.
+        // Everyone in the party when it started, then anyone who joined since (so they're asked to roll too).
         var playerIDs = start.playerIDs
-        for id in playerRolls.keys.sorted() where !playerIDs.contains(id) { playerIDs.append(id) }
+        for id in players.map(\.id) + playerRolls.keys.sorted() where !playerIDs.contains(id) { playerIDs.append(id) }
         for id in playerIDs {
             guard let member = player(id: id) else { continue }
             combatants.append(Combatant(id: id, name: member.character?.name ?? member.name, player: member,

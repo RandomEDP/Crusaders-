@@ -313,9 +313,11 @@ final class AppModel {
 
     // MARK: Combat
 
-    /// The dice drinking this potion rolls, for the dice prompt.
-    func potionDice(_ itemID: String, named name: String) -> (DiceRoller) -> Void {
-        let effect = PotionEffect.srd(itemID)
+    /// The dice drinking this potion rolls, for the dice prompt. A campaign's own potion rolls like the
+    /// Library potion it was copied from (the same lookup `CampaignManager.usePotion` makes).
+    func potionDice(_ itemID: String, named name: String, inCampaign code: String? = nil) -> (DiceRoller) -> Void {
+        let traitsID = code.flatMap { campaigns.campaign(code: $0)?.customItem(id: itemID)?.traitsID } ?? itemID
+        let effect = PotionEffect.srd(traitsID)
         return { roller in
             _ = effect?.events(itemName: name, playerID: "", authorID: "", round: 0, roller: roller)
         }
