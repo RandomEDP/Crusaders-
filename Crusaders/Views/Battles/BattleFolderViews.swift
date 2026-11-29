@@ -1,0 +1,544 @@
+import SwiftUI
+import CrusadersKit
+
+/// The DM's battle folders for a campaign, one per session, each holding that session's fights.
+struct BattleFoldersView: View {
+    let code: String
+    @Environment(AppModel.self) private var model
+    @Environment(\.dialogs) private var dialogs
+    @State private var isNaming = false
+    @State private var errorMessage: String?
+
+    var body: some View {
+        let campaign = model.campaigns.campaign(code: code)
+        let folders = campaign?.battleFolders ?? []
+        List {
+            if let fight = campaign?.activeFight {
+                ThemedSection {
+                    NavigationLink {
+                        BattleScreen(code: code)
+                    } label: {
+                        ActiveFightRow(fight: fight)
+                    }
+                    .accessibilityIdentifier("battles.activeFight")
+                } header: {
+                    Text("Fight going on")
+                }
+            }
+            if let errorMessage {
+                Text(errorMessage)
+                    .foregroundStyle(Theme.crimson)
+                    .accessibilityIdentifier("battles.error")
+                    .parchmentRow()
+            }
+            ThemedSection {
+                if folders.isEmpty {
+                    Text("No battle folders yet. Tap + to make one for your next session, then add its fights.")
+                        .foregroundStyle(Theme.inkSoft)
+                }
+                ForEach(folders) { folder in
+                    NavigationLink {
+                        BattleFolderView(code: code, folderID: folder.id)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Label(folder.name, systemImage: "folder")
+                                .font(.serifBold(.headline))
+                            Text(folder.summary)
+                                .font(.serif(.subheadline))
+                                .foregroundStyle(Theme.inkSoft)
+                        }
+                    }
+                    .accessibilityIdentifier("battles.folder.\(folder.name)")
+                    .swipeActions {
+                        Button("Delete", systemImage: "trash", role: .destructive) { confirmDelete(folder) }
+                    }
+                }
+            } footer: {
+                Text("A session can have more than one fight. Only you can see your battle folders.")
+            }
+        }
+        .navigationTitle("Battle folders")
+        .parchmentScreen()
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button {
+                    isNaming = true
+                } label: {
+                    Label("New battle folder", systemImage: "plus")
+                }
+                .accessibilityIdentifier("battles.newFolder")
+            }
+        }
+        .sheet(isPresented: $isNaming) {
+            NameEntrySheet(title: "New battle folder", placeholder: "e.g. Session 3", confirmTitle: "Create") { name in
+                _ = try await model.campaigns.createBattleFolder(named: name, inCampaign: code)
+            }
+            .dialogHost()
+        }
+    }
+
+    private func confirmDelete(_ folder: BattleFolder) {
+        dialogs.present(ThemedDialog(
+            title: "Delete \(folder.name)?",
+            message: "The folder and all its fights are deleted. A fight that's going on keeps running.",
+            systemImage: "trash",
+            buttons: [DialogButton(title: "Delete", systemImage: "trash", role: .destructive, identifier: "battles.confirmDelete") {
+                Task {
+                    do {
+                        try await model.campaigns.deleteBattleFolder(folder.id, inCampaign: code)
+                        errorMessage = nil
+                    } catch {
+                        errorMessage = error.localizedDescription
+                    }
+                }
+            }],
+            identifier: "battles.deleteDialog"
+        ))
+    }
+}
+
+/// "Ambush · Round 2 · Goblin 1's turn", for links back into the fight.
+struct ActiveFightRow: View {
+    let fight: Fight
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Label(fight.name, systemImage: "flame")
+                .font(.serifBold(.headline))
+            Text(fight.current.map { "Round \(fight.round) · \($0.name)'s turn" } ?? "Round \(fight.round)")
+                .font(.serif(.subheadline))
+                .foregroundStyle(Theme.inkSoft)
+        }
+    }
+}
+
+/// One session's fights. The DM adds creatures to each fight and starts it from here.
+struct BattleFolderView: View {
+    let code: String
+    let folderID: UUID
+    @Environment(AppModel.self) private var model
+    @Environment(\.dialogs) private var dialogs
+    @State private var naming: Naming?
+    @State private var addingTo: Encounter?
+    @State private var showsFight = false
+    @State private var isWorking = false
+    @State private var errorMessage: String?
+
+    enum Naming: Identifiable {
+        case newEncounter
+        case renameFolder
+        case renameEncounter(UUID)
+
+        var id: String {
+            switch self {
+            case .newEncounter: return "new"
+            case .renameFolder: return "folder"
+            case .renameEncounter(let id): return id.uuidString
+            }
+        }
+    }
+
+    var body: some View {
+        let campaign = model.campaigns.campaign(code: code)
+        if let folder = campaign?.battleFolder(id: folderID) {
+            List {
+                if let errorMessage {
+                    Text(errorMessage)
+                        .foregroundStyle(Theme.crimson)
+                        .accessibilityIdentifier("battleFolder.error")
+                        .parchmentRow()
+                }
+                if folder.encounters.isEmpty {
+                    Text("No fights yet. Tap + to add one, like \"Goblin ambush\".")
+                        .foregroundStyle(Theme.inkSoft)
+                        .parchmentRow()
+                }
+                ForEach(folder.encounters) { encounter in
+                    encounterSection(encounter, folder: folder, activeFight: campaign?.activeFight)
+                }
+            }
+            .navigationTitle(folder.name)
+            .parchmentScreen()
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        naming = .newEncounter
+                    } label: {
+                        Label("New fight", systemImage: "plus")
+                    }
+                    .accessibilityIdentifier("battleFolder.newEncounter")
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        naming = .renameFolder
+                    } label: {
+                        Label("Rename folder", systemImage: "pencil")
+                    }
+                    .accessibilityIdentifier("battleFolder.rename")
+                }
+            }
+            .sheet(item: $naming) { naming in
+                nameSheet(naming, folder: folder)
+                    .dialogHost()
+            }
+            .sheet(item: $addingTo) { encounter in
+                CreaturePickerSheet(encounterName: encounter.name) { creature, count in
+                    _ = try await model.campaigns.addCreature(creature, count: count, toEncounter: encounter.id,
+                                                          inFolder: folderID, inCampaign: code)
+                }
+                .dialogHost()
+            }
+            .navigationDestination(isPresented: $showsFight) {
+                BattleScreen(code: code)
+            }
+        } else {
+            ContentUnavailableView("Battle folder not found", systemImage: "folder")
+                .parchmentScreen()
+        }
+    }
+
+    @ViewBuilder
+    private func encounterSection(_ encounter: Encounter, folder: BattleFolder, activeFight: Fight?) -> some View {
+        ThemedSection {
+            if encounter.creatures.isEmpty {
+                Text("No creatures yet.").foregroundStyle(Theme.inkSoft)
+            }
+            ForEach(encounter.creatures) { creature in
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(creature.name)
+                        Text("AC \(creature.armorClass) · \(creature.maxHitPoints) HP · Initiative \(AbilityScores.signed(creature.initiativeBonus))")
+                            .font(.serif(.caption))
+                            .foregroundStyle(Theme.inkSoft)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("battleFolder.creature")
+                    Spacer()
+                    Button {
+                        Task {
+                            await change(folder) { folder in
+                                if let index = folder.encounters.firstIndex(where: { $0.id == encounter.id }) {
+                                    folder.encounters[index].remove(creature.id)
+                                }
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "minus.circle")
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Remove \(creature.name)")
+                    .accessibilityIdentifier("battleFolder.removeCreature")
+                }
+            }
+            Button {
+                addingTo = encounter
+            } label: {
+                Label("Add creatures", systemImage: "plus")
+            }
+            .accessibilityIdentifier("battleFolder.addCreatures.\(encounter.name)")
+
+            let isRunning = activeFight?.start.encounterID == encounter.id
+            Button {
+                Task { await start(encounter, isRunning: isRunning) }
+            } label: {
+                Label(isRunning ? "Back to the fight" : "Start fight", systemImage: isRunning ? "arrow.forward.circle" : "flame")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(ParchmentButtonStyle(kind: .primary))
+            .disabled(encounter.creatures.isEmpty || isWorking)
+            .listRowBackground(Color.clear)
+            .accessibilityIdentifier("battleFolder.start.\(encounter.name)")
+        } header: {
+            HStack {
+                Text(encounter.name)
+                Spacer()
+                Menu {
+                    Button("Rename", systemImage: "pencil") { naming = .renameEncounter(encounter.id) }
+                    Button("Delete fight", systemImage: "trash", role: .destructive) { confirmDelete(encounter, folder: folder) }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .accessibilityLabel("\(encounter.name) options")
+                .accessibilityIdentifier("battleFolder.encounterMenu.\(encounter.name)")
+            }
+        } footer: {
+            Text(encounter.summary)
+        }
+    }
+
+    @ViewBuilder
+    private func nameSheet(_ naming: Naming, folder: BattleFolder) -> some View {
+        switch naming {
+        case .newEncounter:
+            NameEntrySheet(title: "New fight", placeholder: "e.g. Goblin ambush", confirmTitle: "Add") { name in
+                _ = try await model.campaigns.addEncounter(named: name, toFolder: folderID, inCampaign: code)
+            }
+        case .renameFolder:
+            NameEntrySheet(title: "Rename folder", placeholder: "Folder name", confirmTitle: "Save", initial: folder.name) { name in
+                _ = try await model.campaigns.updateBattleFolder(folderID, inCampaign: code) { $0.name = name }
+            }
+        case .renameEncounter(let id):
+            let current = folder.encounter(id: id)?.name ?? ""
+            NameEntrySheet(title: "Rename fight", placeholder: "Fight name", confirmTitle: "Save", initial: current) { name in
+                _ = try await model.campaigns.updateBattleFolder(folderID, inCampaign: code) { folder in
+                    guard let index = folder.encounters.firstIndex(where: { $0.id == id }) else {
+                        throw BattleError.encounterNotFound
+                    }
+                    folder.encounters[index].name = name
+                }
+            }
+        }
+    }
+
+    private func confirmDelete(_ encounter: Encounter, folder: BattleFolder) {
+        dialogs.present(ThemedDialog(
+            title: "Delete \(encounter.name)?",
+            message: "Its creatures are taken out of this folder.",
+            systemImage: "trash",
+            buttons: [DialogButton(title: "Delete", systemImage: "trash", role: .destructive, identifier: "battleFolder.confirmDelete") {
+                Task { await change(folder) { folder in folder.encounters.removeAll { $0.id == encounter.id } } }
+            }],
+            identifier: "battleFolder.deleteDialog"
+        ))
+    }
+
+    private func change(_ folder: BattleFolder, _ edit: (inout BattleFolder) -> Void) async {
+        var edited = folder
+        edit(&edited)
+        do {
+            try await model.campaigns.saveBattleFolder(edited, inCampaign: code)
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Starts the fight (every creature rolls initiative and players are asked for theirs) and opens it.
+    /// If a different fight is going on, the DM is asked first, since starting ends it.
+    private func start(_ encounter: Encounter, isRunning: Bool) async {
+        if isRunning {
+            showsFight = true
+            return
+        }
+        if let other = model.campaigns.campaign(code: code)?.activeFight {
+            dialogs.present(ThemedDialog(
+                title: "End \(other.name)?",
+                message: "\(other.name) is still going. Starting \(encounter.name) ends it.",
+                systemImage: "flame",
+                buttons: [DialogButton(title: "Start \(encounter.name)", systemImage: "flame", role: .primary,
+                                       identifier: "battleFolder.confirmStart") {
+                    Task { await reallyStart(encounter) }
+                }],
+                identifier: "battleFolder.startDialog"
+            ))
+            return
+        }
+        await reallyStart(encounter)
+    }
+
+    private func reallyStart(_ encounter: Encounter) async {
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            try await model.campaigns.startFight(encounter.id, inFolder: folderID, inCampaign: code, roller: model.diceRoller)
+            errorMessage = nil
+            showsFight = true
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+/// Picks creatures from Library > Creatures to add to a fight.
+struct CreaturePickerSheet: View {
+    let encounterName: String
+    let add: (Creature, Int) async throws -> Void
+
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+    @State private var count = 1
+    @State private var added: [String] = []
+    @State private var errorMessage: String?
+
+    var body: some View {
+        let creatures = model.creatureLibrary.catalog.sections(matching: query).flatMap(\.creatures)
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        NavigationStack {
+            List {
+                ThemedSection {
+                    Stepper("How many: \(count)", value: $count, in: 1...20)
+                        .accessibilityIdentifier("creaturePicker.count")
+                    if !added.isEmpty {
+                        Text("Added: \(added.joined(separator: ", "))")
+                            .font(.serif(.subheadline))
+                            .foregroundStyle(Theme.inkSoft)
+                            .accessibilityIdentifier("creaturePicker.added")
+                    }
+                    if let errorMessage {
+                        Text(errorMessage).foregroundStyle(Theme.crimson)
+                    }
+                } footer: {
+                    Text("Tap a creature to add it to \(encounterName). Add as many kinds as you like, then tap Done.")
+                }
+                ThemedSection {
+                    if creatures.isEmpty {
+                        Text("No creatures match.").foregroundStyle(Theme.inkSoft)
+                    }
+                    ForEach(creatures) { creature in
+                        Button {
+                            Task { await choose(creature) }
+                        } label: {
+                            HStack {
+                                CreatureRow(creature: creature, isEdited: false,
+                                            isCustom: model.creatureLibrary.catalog.isCustom(creature.id))
+                                    .foregroundStyle(Theme.ink)
+                                Spacer()
+                                Text("AC \(creature.armorClass) · \(creature.hitPoints) HP")
+                                    .font(.serif(.caption))
+                                    .foregroundStyle(Theme.inkSoft)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .accessibilityIdentifier("creaturePicker.creature.\(creature.id)")
+                    }
+                }
+            }
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search creatures")
+            .navigationTitle("Add creatures")
+            .parchmentScreen()
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .pinnedConfirmation) {
+                    Button("Done", systemImage: "checkmark") { dismiss() }
+                        .accessibilityIdentifier("creaturePicker.done")
+                }
+            }
+        }
+        .centredSheet()
+    }
+
+    private func choose(_ creature: Creature) async {
+        do {
+            try await add(creature, count)
+            added.append(count == 1 ? creature.name : "\(count) × \(creature.name)")
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+/// Asks for a name: a new battle folder or fight, or a new name for one.
+struct NameEntrySheet: View {
+    let title: String
+    let placeholder: String
+    let confirmTitle: String
+    var initial = ""
+    let save: (String) async throws -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var errorMessage: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ThemedSection {
+                    TextField(placeholder, text: $name)
+                        .textInputAutocapitalization(.words)
+                        .submitLabel(.done)
+                        .onSubmit { Task { await submit() } }
+                        .accessibilityIdentifier("nameEntry.field")
+                    if let errorMessage {
+                        Text(errorMessage).foregroundStyle(Theme.crimson)
+                    }
+                }
+            }
+            .navigationTitle(title)
+            .parchmentScreen()
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", systemImage: "xmark") { dismiss() }
+                }
+                ToolbarItem(placement: .pinnedConfirmation) {
+                    Button(confirmTitle, systemImage: "checkmark") { Task { await submit() } }
+                        .accessibilityIdentifier("nameEntry.save")
+                }
+            }
+            .onAppear { if name.isEmpty { name = initial } }
+        }
+        .centredSheet()
+    }
+
+    private func submit() async {
+        do {
+            try await save(name)
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+/// Asks for a number: damage or healing for a creature, or a player's initiative typed in by the DM.
+struct NumberEntrySheet: View {
+    let title: String
+    let prompt: String
+    let confirmTitle: String
+    var footer: String?
+    var allowsNegative = false
+    let save: (Int) async throws -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @State private var errorMessage: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ThemedSection {
+                    TextField(prompt, text: $text)
+                        .keyboardType(allowsNegative ? .numbersAndPunctuation : .numberPad)
+                        .font(.serifBold(.title2).monospacedDigit())
+                        .accessibilityIdentifier("numberEntry.field")
+                    if let errorMessage {
+                        Text(errorMessage).foregroundStyle(Theme.crimson)
+                    }
+                } footer: {
+                    if let footer { Text(footer) }
+                }
+            }
+            .navigationTitle(title)
+            .parchmentScreen()
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", systemImage: "xmark") { dismiss() }
+                }
+                ToolbarItem(placement: .pinnedConfirmation) {
+                    Button(confirmTitle, systemImage: "checkmark") { Task { await submit() } }
+                        .accessibilityIdentifier("numberEntry.save")
+                }
+            }
+        }
+        .centredSheet()
+    }
+
+    private func submit() async {
+        let cleaned = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "−", with: "-")
+        guard let value = Int(cleaned) else {
+            errorMessage = "Enter a whole number."
+            return
+        }
+        do {
+            try await save(value)
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}

@@ -1,0 +1,175 @@
+import Foundation
+
+/// Battle folders and running fights. Everything is saved as combat events, so iCloud needs no new record type.
+extension CampaignManager {
+    // MARK: Folders
+
+    /// Makes a new, empty battle folder, e.g. "Session 3".
+    @discardableResult
+    public func createBattleFolder(named rawName: String, inCampaign code: String) async throws -> BattleFolder {
+        let name = try Self.cleanBattleName(rawName)
+        let folder = BattleFolder(name: name)
+        try await saveBattleFolder(folder, inCampaign: code)
+        return folder
+    }
+
+    /// Saves a new version of a folder: renamed, or with fights and creatures added or removed.
+    @discardableResult
+    public func saveBattleFolder(_ folder: BattleFolder, inCampaign code: String) async throws -> Campaign {
+        let campaign = try requireDungeonMaster(code)
+        var cleaned = folder
+        cleaned.name = try Self.cleanBattleName(folder.name)
+        for index in cleaned.encounters.indices {
+            cleaned.encounters[index].name = try Self.cleanBattleName(cleaned.encounters[index].name)
+        }
+        return try await record([CombatEvent(playerID: "", kind: .battleFolderSaved(cleaned), authorID: me.id,
+                                             date: nextDate(campaign))], code: code)
+    }
+
+    @discardableResult
+    public func deleteBattleFolder(_ folderID: UUID, inCampaign code: String) async throws -> Campaign {
+        let campaign = try requireDungeonMaster(code)
+        guard campaign.battleFolder(id: folderID) != nil else { throw BattleError.folderNotFound }
+        return try await record([CombatEvent(playerID: "", kind: .battleFolderDeleted(folderID: folderID),
+                                             authorID: me.id, date: nextDate(campaign))], code: code)
+    }
+
+    /// Changes one folder in place and saves it.
+    @discardableResult
+    public func updateBattleFolder(_ folderID: UUID, inCampaign code: String,
+                                   _ change: (inout BattleFolder) throws -> Void) async throws -> BattleFolder {
+        let campaign = try requireDungeonMaster(code)
+        guard var folder = campaign.battleFolder(id: folderID) else { throw BattleError.folderNotFound }
+        try change(&folder)
+        try await saveBattleFolder(folder, inCampaign: code)
+        return folder
+    }
+
+    /// Adds a new fight to a folder, e.g. "Goblin ambush". Returns its id.
+    @discardableResult
+    public func addEncounter(named rawName: String, toFolder folderID: UUID, inCampaign code: String) async throws -> UUID {
+        let name = try Self.cleanBattleName(rawName)
+        let encounter = Encounter(name: name)
+        try await updateBattleFolder(folderID, inCampaign: code) { $0.encounters.append(encounter) }
+        return encounter.id
+    }
+
+    /// Adds `count` of a Library creature to a fight in a folder.
+    @discardableResult
+    public func addCreature(_ creature: Creature, count: Int = 1, toEncounter encounterID: UUID,
+                            inFolder folderID: UUID, inCampaign code: String) async throws -> BattleFolder {
+        guard count > 0 else { throw BattleError.invalidAmount }
+        return try await updateBattleFolder(folderID, inCampaign: code) { folder in
+            guard let index = folder.encounters.firstIndex(where: { $0.id == encounterID }) else {
+                throw BattleError.encounterNotFound
+            }
+            folder.encounters[index].add(creature, count: count)
+        }
+    }
+
+    // MARK: Fights
+
+    /// Starts a fight: every creature rolls initiative (a d20 plus its Dexterity modifier) and each player is
+    /// asked to roll theirs. A fight that was still going ends first.
+    @discardableResult
+    public func startFight(_ encounterID: UUID, inFolder folderID: UUID, inCampaign code: String,
+                           roller: DiceRoller = .random) async throws -> Campaign {
+        let campaign = try requireDungeonMaster(code)
+        guard let folder = campaign.battleFolder(id: folderID) else { throw BattleError.folderNotFound }
+        guard let encounter = folder.encounter(id: encounterID) else { throw BattleError.encounterNotFound }
+        guard !encounter.creatures.isEmpty else { throw BattleError.noCreatures }
+        let start = FightStart.rolling(encounter, folderID: folderID, playerIDs: campaign.players.map(\.id), roller: roller)
+        let date = nextDate(campaign)
+        var events: [CombatEvent] = []
+        if let old = campaign.activeFight {
+            events.append(CombatEvent(playerID: "", kind: .fightEnded(fightID: old.id), authorID: me.id, date: date,
+                                      note: "\(old.name) ended"))
+        }
+        events.append(CombatEvent(playerID: "", kind: .fightStarted(start), authorID: me.id,
+                                  date: date.addingTimeInterval(0.001), note: "\(encounter.name) started"))
+        return try await record(events, code: code)
+    }
+
+    /// A player's initiative total (the d20 plus their bonus). Players set their own; the DM can type in anyone's.
+    @discardableResult
+    public func setInitiative(_ total: Int, natural: Int? = nil, for playerID: String,
+                              inCampaign code: String) async throws -> Campaign {
+        let campaign = try requireCampaign(code)
+        guard let fight = campaign.activeFight else { throw BattleError.noFight }
+        guard campaign.player(id: playerID) != nil else { throw BattleError.notInFight }
+        guard campaign.role(of: me.id) == .dungeonMaster || me.id == playerID else { throw CombatError.notYourCharacter }
+        guard Self.initiativeRange.contains(total) else { throw BattleError.invalidInitiative }
+        return try await record([CombatEvent(playerID: playerID,
+                                             kind: .initiativeRolled(fightID: fight.id, total: total, natural: natural),
+                                             authorID: me.id, date: nextDate(campaign),
+                                             note: "Initiative \(total)")], code: code)
+    }
+
+    /// Moves the fight on to the next turn. When the order goes back to the top, a new round starts and the
+    /// campaign's round goes up too, so potion effects count down.
+    @discardableResult
+    public func nextTurn(inCampaign code: String) async throws -> Campaign {
+        let campaign = try requireDungeonMaster(code)
+        guard let fight = campaign.activeFight else { throw BattleError.noFight }
+        guard let next = fight.nextTurn else { throw BattleError.notInFight }
+        let date = nextDate(campaign)
+        var events = [CombatEvent(playerID: "", kind: .turnPassed(fightID: fight.id, combatantID: next.combatant.id,
+                                                                    round: next.round),
+                                  authorID: me.id, date: date)]
+        if next.round > fight.round {
+            events.append(CombatEvent(playerID: "", kind: .roundsAdvanced(count: next.round - fight.round),
+                                      authorID: me.id, date: date.addingTimeInterval(0.001)))
+        }
+        return try await record(events, code: code)
+    }
+
+    /// Goes back one turn, for when Next turn was pressed by mistake. Rounds already counted down stay counted.
+    @discardableResult
+    public func previousTurn(inCampaign code: String) async throws -> Campaign {
+        let campaign = try requireDungeonMaster(code)
+        guard let fight = campaign.activeFight else { throw BattleError.noFight }
+        guard let previous = fight.previousTurn else { return campaign }
+        return try await record([CombatEvent(playerID: "", kind: .turnPassed(fightID: fight.id,
+                                                                             combatantID: previous.combatant.id,
+                                                                             round: previous.round),
+                                             authorID: me.id, date: nextDate(campaign))], code: code)
+    }
+
+    /// Damages (negative `change`) or heals (positive) one of the fight's creatures. Hit points stay between 0 and max.
+    @discardableResult
+    public func changeCreatureHitPoints(_ creatureID: UUID, by change: Int, inCampaign code: String) async throws -> Campaign {
+        let campaign = try requireDungeonMaster(code)
+        guard change != 0 else { throw BattleError.invalidAmount }
+        guard let fight = campaign.activeFight else { throw BattleError.noFight }
+        guard let creature = fight.combatant(id: creatureID.uuidString), creature.isCreature else { throw BattleError.notInFight }
+        let note = change < 0 ? "\(creature.name) took \(-change) damage" : "\(creature.name) regained \(change) HP"
+        return try await record([CombatEvent(playerID: "", kind: .creatureHitPoints(fightID: fight.id, creatureID: creatureID,
+                                                                                    change: change),
+                                             authorID: me.id, date: nextDate(campaign), note: note)], code: code)
+    }
+
+    @discardableResult
+    public func endFight(inCampaign code: String) async throws -> Campaign {
+        let campaign = try requireDungeonMaster(code)
+        guard let fight = campaign.activeFight else { throw BattleError.noFight }
+        return try await record([CombatEvent(playerID: "", kind: .fightEnded(fightID: fight.id), authorID: me.id,
+                                             date: nextDate(campaign), note: "\(fight.name) ended")], code: code)
+    }
+
+    // MARK: Helpers
+
+    /// Initiative totals the app accepts.
+    public static let initiativeRange = -10...50
+
+    private func requireDungeonMaster(_ code: String) throws -> Campaign {
+        let campaign = try requireCampaign(code)
+        guard campaign.role(of: me.id) == .dungeonMaster else { throw BattleError.onlyDungeonMaster }
+        return campaign
+    }
+
+    static func cleanBattleName(_ raw: String) throws -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw BattleError.emptyName }
+        return trimmed
+    }
+}

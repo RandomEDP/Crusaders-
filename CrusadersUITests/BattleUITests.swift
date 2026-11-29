@@ -1,0 +1,150 @@
+import XCTest
+
+/// The DM plans a session's fight, starts it, types in a player's initiative, runs turns, rolls a creature's
+/// attack and flips between the battle and the chat.
+final class BattleUITests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        // You're "Dana", DM of "Test Table" with one player, Sam (Thorin).
+        app.launchArguments = ["-resetCharacters", "-dmTestCampaign"]
+        app.launch()
+        app.buttons["home.campaigns"].tap()
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Test Table")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+        app.buttons["Combat"].tap()
+    }
+
+    /// Scrolls the list with short drags (a swipe flings past rows) until `element` is on screen.
+    private func scrollTo(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        let list = app.collectionViews.firstMatch
+        for _ in 0..<12 where !(element.exists && element.isHittable) {
+            let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+            start.press(forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)))
+        }
+        XCTAssertTrue(element.exists && element.isHittable, "couldn't scroll to \(element)", file: file, line: line)
+    }
+
+    private func enterName(_ name: String) {
+        let field = app.textFields["nameEntry.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText(name)
+        app.buttons["nameEntry.save"].tap()
+    }
+
+    private var corner: XCUIElement { app.buttons["initiative.corner"] }
+
+    private func waitForCorner(containing text: String, file: StaticString = #filePath, line: UInt = #line) {
+        let predicate = NSPredicate(format: "label CONTAINS %@", text)
+        let found = expectation(for: predicate, evaluatedWith: corner)
+        XCTAssertEqual(XCTWaiter.wait(for: [found], timeout: 8), .completed,
+                       "corner says \(corner.exists ? corner.label : "nothing")", file: file, line: line)
+    }
+
+    /// Battle folder "Session 1" with fight "Ambush" and one goblin, then Start fight.
+    private func planAndStartAnAmbush() {
+        let folders = app.buttons["combat.battleFolders"]
+        scrollTo(folders)
+        folders.tap()
+
+        app.buttons["battles.newFolder"].tap()
+        enterName("Session 1")
+        let folder = app.buttons["battles.folder.Session 1"]
+        XCTAssertTrue(folder.waitForExistence(timeout: 5))
+        folder.tap()
+
+        app.buttons["battleFolder.newEncounter"].tap()
+        enterName("Ambush")
+        let add = app.buttons["battleFolder.addCreatures.Ambush"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.tap()
+
+        let search = app.searchField()
+        search.tap()
+        search.typeText("Goblin")
+        let goblin = app.buttons["creaturePicker.creature.goblin"]
+        XCTAssertTrue(goblin.waitForExistence(timeout: 5))
+        goblin.tap()
+        XCTAssertTrue(app.staticTexts["creaturePicker.added"].waitForExistence(timeout: 5))
+        app.buttons["creaturePicker.done"].tap()
+
+        let creature = app.descendants(matching: .any)["battleFolder.creature"]
+        XCTAssertTrue(creature.waitForExistence(timeout: 5))
+        XCTAssertTrue(creature.label.contains("Goblin"), creature.label)
+
+        let start = app.buttons["battleFolder.start.Ambush"]
+        scrollTo(start)
+        start.tap()
+    }
+
+    func testTheDMRunsAFightWithInitiativeInTheCorner() {
+        planAndStartAnAmbush()
+
+        // The goblin rolled; Thorin's player hasn't yet.
+        XCTAssertTrue(corner.waitForExistence(timeout: 5))
+        waitForCorner(containing: "Goblin (now)")
+        XCTAssertTrue(corner.label.contains("Waiting for Thorin"), corner.label)
+
+        // Sam rolled real dice and said 25: the DM types it in, and Thorin goes first.
+        let typeIn = app.buttons["battle.typeInitiative.ui-test-player"]
+        scrollTo(typeIn)
+        typeIn.tap()
+        let field = app.textFields["numberEntry.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("25")
+        app.buttons["numberEntry.save"].tap()
+        waitForCorner(containing: "Thorin (now)")
+        XCTAssertFalse(corner.label.contains("Waiting"), corner.label)
+
+        app.buttons["battle.nextTurn"].tap()
+        waitForCorner(containing: "Goblin (now)")
+
+        // The goblin's turn: roll its scimitar in the app.
+        let scimitar = app.buttons["battle.attack.Scimitar"]
+        scrollTo(scimitar)
+        scimitar.tap()
+        let normal = app.buttons["battle.attackMode.normal"]
+        XCTAssertTrue(normal.waitForExistence(timeout: 5))
+        normal.tap()
+        let inApp = app.buttons["dice.inApp"]
+        XCTAssertTrue(inApp.waitForExistence(timeout: 5))
+        inApp.tap()
+        let roll = app.staticTexts["battle.lastRoll"]
+        XCTAssertTrue(roll.waitForExistence(timeout: 5))
+        XCTAssertTrue(roll.label.contains("Goblin attacks with Scimitar"), roll.label)
+
+        // One tap over to the chat and back, with the initiative list still in the corner.
+        app.buttons["Chat"].tap()
+        XCTAssertTrue(app.textFields["chat.field"].waitForExistence(timeout: 5))
+        XCTAssertTrue(corner.exists)
+        app.buttons["Battle"].tap()
+        XCTAssertTrue(app.buttons["battle.nextTurn"].waitForExistence(timeout: 5))
+
+        // Next turn wraps to Thorin in round 2.
+        app.buttons["battle.nextTurn"].tap()
+        waitForCorner(containing: "round 2")
+    }
+
+    func testTheCampaignScreenHasAShortcutBackIntoTheFight() {
+        planAndStartAnAmbush()
+        XCTAssertTrue(corner.waitForExistence(timeout: 5))
+        app.tapBack()
+        app.tapBack()
+        app.tapBack()
+
+        // Back on the campaign, from the Chat tab the DM gets straight back to the fight.
+        let chatTab = app.buttons["Chat"]
+        XCTAssertTrue(chatTab.waitForExistence(timeout: 5))
+        chatTab.tap()
+        let shortcut = app.buttons["campaign.openFight"]
+        XCTAssertTrue(shortcut.waitForExistence(timeout: 5))
+        shortcut.tap()
+        XCTAssertTrue(corner.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["battle.nextTurn"].exists)
+    }
+}
