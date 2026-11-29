@@ -453,11 +453,11 @@ public final class CampaignManager {
     }
 
     /// Now, but always after the campaign's last combat event, so events never tie.
-    private func nextDate(_ campaign: Campaign) -> Date {
+    func nextDate(_ campaign: Campaign) -> Date {
         max(Date(), (campaign.combatEvents.last?.date ?? .distantPast).addingTimeInterval(0.01))
     }
 
-    private func record(_ events: [CombatEvent], code: String) async throws -> Campaign {
+    func record(_ events: [CombatEvent], code: String) async throws -> Campaign {
         let updated: Campaign
         do {
             updated = try await directory.record(events, inCampaignWithCode: code)
@@ -471,7 +471,7 @@ public final class CampaignManager {
         return updated
     }
 
-    private func requireCampaign(_ code: String) throws -> Campaign {
+    func requireCampaign(_ code: String) throws -> Campaign {
         guard let campaign = book.campaign(code: code) else { throw CampaignError.campaignNotFound }
         return campaign
     }
@@ -503,6 +503,18 @@ public final class CampaignManager {
             }
         }
         refreshError = failed ? "Couldn't load the latest players. Showing what's saved on this phone." : nil
+        persist()
+    }
+
+    /// Fetches the latest of one campaign, e.g. every few seconds while a fight is on. Problems are ignored:
+    /// the saved copy stays and the next try may work.
+    public func refresh(code: String) async {
+        guard book.contains(code: code),
+              let latest = try? await directory.campaign(forJoinCode: code) else { return }
+        guard let saved = book.campaign(code: code), latest != saved else { return }
+        // A fetch that started before one of our own saves can land after it; never go backwards.
+        guard latest.combatEvents.count >= saved.combatEvents.count else { return }
+        book.upsert(latest)
         persist()
     }
 

@@ -205,6 +205,8 @@ public struct Campaign: Identifiable, Hashable, Codable, Sendable {
         if event.authorID == dungeonMaster.id { return true }
         switch event.kind {
         case .roundsAdvanced, .longRest: return false
+        case .battleFolderSaved, .battleFolderDeleted, .fightStarted, .turnPassed, .creatureHitPoints, .fightEnded:
+            return false
         default: return event.authorID == event.playerID && !event.playerID.isEmpty
         }
     }
@@ -219,7 +221,7 @@ public struct Campaign: Identifiable, Hashable, Codable, Sendable {
 
     /// A player's character's damage, healing and effects in this campaign.
     public func combatState(of playerID: String) -> CombatState {
-        CombatState(round: round, events: combatEvents.filter { $0.playerID == playerID && allows($0) })
+        CombatState(round: round, events: combatEvents.filter { $0.playerID == playerID && allows($0) && !Self.isBattle($0.kind) })
     }
 
     /// The player in this campaign playing a character, if any.

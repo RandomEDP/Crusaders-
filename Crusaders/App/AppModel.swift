@@ -29,6 +29,16 @@ final class AppModel {
     var selectedDestination: HomeDestination?
     /// The tab open on each campaign's screen, by join code.
     var campaignTabs: [String: String] = [:]
+    /// Battle or chat, on each campaign's battle screen, by join code.
+    var battlePanes: [String: BattlePane] = [:]
+    /// The combatant the DM is controlling on each campaign's battle screen. Nil follows whose turn it is.
+    var battleFocus: [String: String] = [:]
+    /// The chat shown on each campaign's battle screen (a `ChatChannel` id).
+    var battleChatChannels: [String: String] = [:]
+    /// The last creature roll on each campaign's battle screen, until the DM shares or clears it.
+    var battleRolls: [String: String] = [:]
+    /// Fights the user has already been asked to roll initiative for, so the prompt shows once.
+    var initiativePrompted: Set<UUID> = []
     /// A D&D Beyond sheet that was read and is waiting on the review screen.
     var pendingImport: PendingSheetImport?
     /// Set when a picked or shared PDF couldn't be read.
@@ -456,7 +466,7 @@ extension AppModel {
     }
 
     /// Posts a roll in the party chat, when the character is in a campaign.
-    private func post(_ text: String, campaign: Campaign?, atTable: Bool = false) async -> ActionOutcome {
+    func post(_ text: String, campaign: Campaign?, atTable: Bool = false) async -> ActionOutcome {
         let text = atTable ? text + "\n🎲 Rolled at the table" : text
         guard let code = campaign?.joinCode, let latest = campaigns.campaign(code: code) else {
             return ActionOutcome(text: text, postedTo: nil, problem: nil)

@@ -99,6 +99,22 @@ public struct CombatEvent: Identifiable, Codable, Hashable, Sendable {
         case longRest
         /// From the player's phone, so the DM sees max HP and AC.
         case statusReport(maxHitPoints: Int, armorClass: Int)
+
+        // Battles (see Battles/). All of these are the DM's, except a player rolling their own initiative.
+        // Older app versions can't read them and skip them.
+
+        /// A new version of one of the DM's battle folders (playerID is empty).
+        case battleFolderSaved(BattleFolder)
+        case battleFolderDeleted(folderID: UUID)
+        /// The DM started an encounter; the creatures' initiative is in it (playerID is empty).
+        case fightStarted(FightStart)
+        /// playerID's initiative in the fight: rolled by the player, or typed in by the DM.
+        case initiativeRolled(fightID: UUID, total: Int, natural: Int?)
+        /// The DM moved the fight on to someone's turn (playerID is empty).
+        case turnPassed(fightID: UUID, combatantID: String, round: Int)
+        /// Damage (negative) or healing (positive) for one of the fight's creatures (playerID is empty).
+        case creatureHitPoints(fightID: UUID, creatureID: UUID, change: Int)
+        case fightEnded(fightID: UUID)
     }
 
     public let id: UUID

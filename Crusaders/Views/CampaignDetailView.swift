@@ -22,6 +22,10 @@ struct CampaignDetailView: View {
     @State private var combatAction: CombatAction?
     @State private var coinAction: CoinAction?
     @State private var campaignItemRoute: CampaignItemRoute?
+    @State private var showsBattle = false
+
+    /// How often an open campaign checks for changes, such as a fight starting or a player's initiative.
+    static let refreshInterval: Duration = .seconds(10)
 
     /// A magic item like "Armor, +1" waiting for the player to say which armour or weapon it is.
     struct BaseChoice: Identifiable {
@@ -47,6 +51,36 @@ struct CampaignDetailView: View {
             .navigationTitle(campaign.name)
             .parchmentScreen()
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                // The DM's shortcut back into the fight from any tab, e.g. after reading rolls in Chat.
+                if manager.role(in: campaign) == .dungeonMaster, campaign.activeFight != nil {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            showsBattle = true
+                        } label: {
+                            Label("Fight", systemImage: "flame")
+                        }
+                        .accessibilityIdentifier("campaign.openFight")
+                    }
+                }
+            }
+            .navigationDestination(isPresented: $showsBattle) {
+                BattleScreen(code: code)
+            }
+            .task(id: code) {
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: Self.refreshInterval)
+                    if Task.isCancelled { break }
+                    await manager.refresh(code: code)
+                }
+            }
+            // A player is asked to roll initiative once, as soon as a fight starts.
+            .task(id: model.needsInitiative(inCampaign: code)?.id) {
+                guard let fight = model.needsInitiative(inCampaign: code),
+                      !model.initiativePrompted.contains(fight.id) else { return }
+                model.initiativePrompted.insert(fight.id)
+                await rollInitiative()
+            }
             .sheet(item: $addingTo) { player in
                 InventoryItemPicker(player: player, campaignItems: campaign.customItems) { item, quantity in
                     _ = try await model.addItem(item, quantity: quantity, to: player.id, inCampaign: code)
@@ -257,6 +291,31 @@ struct CampaignDetailView: View {
         let isDM = manager.role(in: campaign) == .dungeonMaster
         let players = isDM ? campaign.players : campaign.players.filter { $0.id == manager.me.id }
 
+        if isDM {
+            ThemedSection {
+                if let fight = campaign.activeFight {
+                    NavigationLink {
+                        BattleScreen(code: code)
+                    } label: {
+                        ActiveFightRow(fight: fight)
+                    }
+                    .accessibilityIdentifier("combat.activeFight")
+                }
+                NavigationLink {
+                    BattleFoldersView(code: code)
+                } label: {
+                    Label("Battle folders", systemImage: "folder")
+                }
+                .accessibilityIdentifier("combat.battleFolders")
+            } header: {
+                Text("Battles")
+            } footer: {
+                Text("Plan each session's fights with creatures from the Library, then start one: the creatures roll initiative and the players are asked for theirs.")
+            }
+        } else if let fight = campaign.activeFight {
+            playerFight(fight, me: manager.me)
+        }
+
         ThemedSection {
             Text("Round \(campaign.round)")
                 .font(.gothic(.title2))
@@ -331,6 +390,45 @@ struct CampaignDetailView: View {
             } header: {
                 Text(player.character.map { "\($0.name) (\(player.name))" } ?? player.name)
             }
+        }
+    }
+
+    /// A player's view of the fight: the initiative order (no creature hit points) and their roll.
+    @ViewBuilder
+    private func playerFight(_ fight: Fight, me: CampaignMember) -> some View {
+        ThemedSection {
+            ForEach(fight.ranked) { combatant in
+                InitiativeRow(combatant: combatant, isCurrent: combatant.id == fight.current?.id, showsHitPoints: false)
+                    .accessibilityIdentifier("combat.initiative.\(combatant.name)")
+            }
+            if fight.waiting.contains(where: { $0.id == me.id }) {
+                Button {
+                    Task { await rollInitiative() }
+                } label: {
+                    Label("Roll initiative", systemImage: "dice")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(ParchmentButtonStyle(kind: .primary))
+                .listRowBackground(Color.clear)
+                .accessibilityIdentifier("combat.rollInitiative")
+            }
+        } header: {
+            Text("\(fight.name) · Round \(fight.round)")
+        } footer: {
+            if !fight.waiting.isEmpty {
+                Text("Waiting for \(fight.waiting.map(\.name).joined(separator: ", ")) to roll initiative.")
+            }
+        }
+    }
+
+    /// Rolls the player's initiative in the app or with real dice (typed in), for the DM's list and the party chat.
+    private func rollInitiative() async {
+        guard let choice = await dialogs.rollDice("Roll initiative", dice: model.initiativeDice(inCampaign: code)) else { return }
+        do {
+            _ = try await model.rollInitiative(inCampaign: code, roller: choice.roller)
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 
