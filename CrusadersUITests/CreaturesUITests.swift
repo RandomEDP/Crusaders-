@@ -54,6 +54,10 @@ final class CreaturesUITests: XCTestCase {
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap()
         name.typeText("Ember Imp")
+        // The defence fields keep their labels once filled in, and hit points are one flat number.
+        XCTAssertTrue(app.staticTexts["Hit points"].exists)
+        XCTAssertTrue(app.textFields["creatureEditor.hp"].exists)
+        XCTAssertFalse(app.textFields["Hit dice"].exists)
         app.buttons["creatureEditor.save"].tap()
 
         let closed = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: name)

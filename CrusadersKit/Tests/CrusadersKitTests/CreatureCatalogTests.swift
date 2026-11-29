@@ -183,7 +183,6 @@ final class CreatureCatalogTests: XCTestCase {
         check(.armorClassOutOfRange) { $0.armorClass = 0 }
         check(.armorClassOutOfRange) { $0.armorClass = 31 }
         check(.hitPointsOutOfRange) { $0.hitPoints = 0 }
-        check(.invalidHitDice("lots")) { $0.hitDice = "lots" }
         check(.abilityOutOfRange(.wis)) { $0.abilities.wis = 31 }
         check(.invalidChallengeRating) { $0.challengeRating = 0.3 }
         check(.emptySpeed) { $0.speed = "" }
@@ -191,8 +190,34 @@ final class CreatureCatalogTests: XCTestCase {
         XCTAssertNoThrow(try CreatureValidator.validated(base))
     }
 
-    func testHitDiceFormats() {
-        for ok in ["2d6", "19d12 + 133", "7d8 - 7", "1D4"] { XCTAssertTrue(CreatureValidator.isValidHitDice(ok), ok) }
-        for bad in ["d6", "2d", "abc", "2d6 + x"] { XCTAssertFalse(CreatureValidator.isValidHitDice(bad), bad) }
+    // MARK: Flat hit points
+
+    func testNewCreaturesHaveFlatHitPoints() {
+        let c = Creature.newCustom()
+        XCTAssertEqual(c.hitDice, "")
+        XCTAssertEqual(c.hitPoints, 10)
+        XCTAssertEqual(c.hitPointsText, "10")
+    }
+
+    func testCustomCreaturesNeverKeepHitDice() {
+        var c = Creature.newCustom(id: "custom-x")
+        c.hitDice = "4d8"
+        c.hitPoints = 25
+        let flat = c.keepingHitDice(from: nil)
+        XCTAssertEqual(flat.hitDice, "")
+        XCTAssertEqual(flat.hitPointsText, "25")
+    }
+
+    func testSRDCreatureKeepsItsDiceOnlyWhileHitPointsAreUnchanged() throws {
+        let goblin = try XCTUnwrap(srd.first { $0.id == "goblin" })
+        XCTAssertEqual(goblin.hitPointsText, "7 (2d6)")
+
+        var renamed = goblin
+        renamed.name = "Goblin Chief"
+        XCTAssertEqual(renamed.keepingHitDice(from: goblin).hitPointsText, "7 (2d6)")
+
+        var tougher = goblin
+        tougher.hitPoints = 12
+        XCTAssertEqual(tougher.keepingHitDice(from: goblin).hitPointsText, "12")
     }
 }

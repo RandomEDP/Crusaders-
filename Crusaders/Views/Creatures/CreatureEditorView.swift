@@ -34,8 +34,10 @@ struct CreatureEditorView: View {
                 }
 
                 ThemedSection("Basics") {
-                    TextField("Name", text: $draft.name)
-                        .accessibilityIdentifier("creatureEditor.name")
+                    LabeledField("Name") {
+                        TextField("Name", text: $draft.name, prompt: Text("Goblin"))
+                            .accessibilityIdentifier("creatureEditor.name")
+                    }
                     Picker("Size", selection: $draft.size) {
                         ForEach(CreatureSize.allCases) { Text($0.title).tag($0) }
                     }
@@ -43,25 +45,34 @@ struct CreatureEditorView: View {
                         ForEach(CreatureType.allCases) { Text($0.title).tag($0) }
                     }
                     .accessibilityIdentifier("creatureEditor.type")
-                    TextField("Subtype (e.g. goblinoid)", text: optionalText($draft.subtype))
-                        .textInputAutocapitalization(.never)
-                    TextField("Alignment (e.g. neutral evil)", text: $draft.alignment)
-                        .textInputAutocapitalization(.never)
+                    LabeledField("Subtype") {
+                        TextField("Subtype", text: optionalText($draft.subtype), prompt: Text("goblinoid"))
+                            .textInputAutocapitalization(.never)
+                    }
+                    LabeledField("Alignment") {
+                        TextField("Alignment", text: $draft.alignment, prompt: Text("neutral evil"))
+                            .textInputAutocapitalization(.never)
+                    }
                 }
 
                 ThemedSection("Defences and speed") {
                     Stepper("Armour Class: \(draft.armorClass)", value: $draft.armorClass, in: 1...30)
                         .accessibilityIdentifier("creatureEditor.ac")
-                    TextField("Armour note (e.g. natural armor)", text: optionalText($draft.armorNote))
-                        .textInputAutocapitalization(.never)
-                    TextField("Hit points", text: number($draft.hitPoints))
-                        .keyboardType(.numberPad)
-                        .accessibilityIdentifier("creatureEditor.hp")
-                    TextField("Hit dice (e.g. 2d6 or 4d8 + 4)", text: $draft.hitDice)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    TextField("Speed (e.g. 30 ft., fly 60 ft.)", text: $draft.speed)
-                        .textInputAutocapitalization(.never)
+                    LabeledField("Armour note") {
+                        TextField("Armour note", text: optionalText($draft.armorNote), prompt: Text("natural armor"))
+                            .textInputAutocapitalization(.never)
+                    }
+                    // A flat number: creatures made here don't roll hit dice.
+                    LabeledField("Hit points") {
+                        TextField("Hit points", text: number($draft.hitPoints), prompt: Text("10"))
+                            .keyboardType(.numberPad)
+                            .accessibilityIdentifier("creatureEditor.hp")
+                    }
+                    LabeledField("Speed") {
+                        TextField("Speed", text: $draft.speed, prompt: Text("30 ft., fly 60 ft."))
+                            .textInputAutocapitalization(.never)
+                            .accessibilityIdentifier("creatureEditor.speed")
+                    }
                 }
 
                 ThemedSection("Ability scores") {
@@ -82,14 +93,30 @@ struct CreatureEditorView: View {
                 }
 
                 ThemedSection("Details") {
-                    TextField("Saving throws (e.g. Dex +5, Wis +3)", text: optionalText($draft.savingThrows))
-                    TextField("Skills (e.g. Stealth +6)", text: optionalText($draft.skills))
-                    TextField("Damage vulnerabilities", text: optionalText($draft.damageVulnerabilities))
-                    TextField("Damage resistances", text: optionalText($draft.damageResistances))
-                    TextField("Damage immunities", text: optionalText($draft.damageImmunities))
-                    TextField("Condition immunities", text: optionalText($draft.conditionImmunities))
-                    TextField("Senses (e.g. darkvision 60 ft., passive Perception 10)", text: $draft.senses, axis: .vertical)
-                    TextField("Languages", text: $draft.languages)
+                    LabeledField("Saving throws", stacked: true) {
+                        TextField("Saving throws", text: optionalText($draft.savingThrows), prompt: Text("Dex +5, Wis +3"), axis: .vertical)
+                    }
+                    LabeledField("Skills", stacked: true) {
+                        TextField("Skills", text: optionalText($draft.skills), prompt: Text("Stealth +6"), axis: .vertical)
+                    }
+                    LabeledField("Damage vulnerabilities", stacked: true) {
+                        TextField("Damage vulnerabilities", text: optionalText($draft.damageVulnerabilities), prompt: Text("None"), axis: .vertical)
+                    }
+                    LabeledField("Damage resistances", stacked: true) {
+                        TextField("Damage resistances", text: optionalText($draft.damageResistances), prompt: Text("None"), axis: .vertical)
+                    }
+                    LabeledField("Damage immunities", stacked: true) {
+                        TextField("Damage immunities", text: optionalText($draft.damageImmunities), prompt: Text("None"), axis: .vertical)
+                    }
+                    LabeledField("Condition immunities", stacked: true) {
+                        TextField("Condition immunities", text: optionalText($draft.conditionImmunities), prompt: Text("None"), axis: .vertical)
+                    }
+                    LabeledField("Senses", stacked: true) {
+                        TextField("Senses", text: $draft.senses, prompt: Text("darkvision 60 ft., passive Perception 10"), axis: .vertical)
+                    }
+                    LabeledField("Languages", stacked: true) {
+                        TextField("Languages", text: $draft.languages, prompt: Text("Common, Goblin"), axis: .vertical)
+                    }
                 }
 
                 FeatureListEditor(title: "Traits", noun: "trait", features: $draft.traits, idPrefix: "traits")
@@ -234,6 +261,36 @@ private struct FeatureListEditor: View {
             get: { features.indices.contains(index) ? features[index][keyPath: keyPath] : "" },
             set: { if features.indices.contains(index) { features[index][keyPath: keyPath] = $0 } }
         )
+    }
+}
+
+/// A form row that always shows what the field is, even once it has a value in it.
+/// Short values sit on the right of the label; longer text (`stacked`) goes underneath it.
+private struct LabeledField<Field: View>: View {
+    let label: String
+    var stacked = false
+    @ViewBuilder let field: () -> Field
+
+    init(_ label: String, stacked: Bool = false, @ViewBuilder field: @escaping () -> Field) {
+        self.label = label
+        self.stacked = stacked
+        self.field = field
+    }
+
+    var body: some View {
+        if stacked {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(label)
+                    .font(.serif(.footnote))
+                    .foregroundStyle(Theme.inkSoft)
+                field()
+            }
+        } else {
+            LabeledContent(label) {
+                field()
+                    .multilineTextAlignment(.trailing)
+            }
+        }
     }
 }
 
