@@ -427,6 +427,44 @@ public final class CampaignManager {
         try await dmEvent(.longRest, for: playerID, note: "Long rest", code: code)
     }
 
+    /// A player takes a long rest from their own sheet: full hit points and no effects in this campaign.
+    /// `eventID` lets the phone mark the rest as already applied to the character.
+    @discardableResult
+    public func restOwnCharacter(inCampaign code: String, eventID: UUID = UUID()) async throws -> Campaign {
+        let campaign = try requireCampaign(code)
+        try checkCanAct(on: me.id, in: campaign)
+        return try await record([CombatEvent(id: eventID, playerID: me.id, kind: .longRest, authorID: me.id,
+                                             date: nextDate(campaign), note: "Long rest")], code: code)
+    }
+
+    /// A player heals their own character by spending hit dice on a short rest.
+    @discardableResult
+    public func healWithHitDice(_ amount: Int, dice: String, inCampaign code: String) async throws -> Campaign {
+        guard amount > 0 else { throw CombatError.invalidAmount }
+        let campaign = try requireCampaign(code)
+        try checkCanAct(on: me.id, in: campaign)
+        return try await record([CombatEvent(playerID: me.id, kind: .healing(amount: amount), authorID: me.id,
+                                             date: nextDate(campaign),
+                                             note: "Short rest: regained \(amount) HP (\(dice))")], code: code)
+    }
+
+    /// The DM shares out experience (e.g. a fight's XP) evenly between the players, rounding down.
+    /// Each player's phone adds their share to their character.
+    @discardableResult
+    public func awardExperience(_ total: Int, forFight fightID: UUID? = nil, inCampaign code: String) async throws -> Campaign {
+        let campaign = try requireCampaign(code)
+        guard campaign.role(of: me.id) == .dungeonMaster else { throw CombatError.onlyDungeonMaster }
+        guard !campaign.players.isEmpty else { throw CampaignError.playerNotFound }
+        let share = total / campaign.players.count
+        guard share > 0 else { throw CombatError.invalidAmount }
+        let date = nextDate(campaign)
+        let events = campaign.players.enumerated().map { index, player in
+            CombatEvent(playerID: player.id, kind: .experienceAwarded(amount: share, fightID: fightID), authorID: me.id,
+                        date: date.addingTimeInterval(Double(index) * 0.001), note: "Gained \(share) XP")
+        }
+        return try await record(events, code: code)
+    }
+
     /// The DM moves the campaign on, e.g. 1 round, or 10 rounds for a minute. Effects count down.
     @discardableResult
     public func advanceRounds(_ count: Int = 1, inCampaign code: String) async throws -> Campaign {
@@ -531,13 +569,19 @@ public final class CampaignManager {
         return updated
     }
 
-    /// Fetches the latest player list for every campaign.
+    /// Fetches the latest player list for every campaign. A campaign its DM deleted leaves this phone too,
+    /// and is named in `endedCampaigns` so the list can say why it's gone.
     public func refresh() async {
         var failed = false
         for code in book.campaigns.map(\.joinCode) {
             do {
                 if let latest = try await directory.campaign(forJoinCode: code) {
+                    // A fetch that started before one of our own saves can land after it; never go backwards.
+                    if let saved = book.campaign(code: code), latest.logCount < saved.logCount { continue }
                     book.upsert(latest)
+                } else if let gone = book.campaign(code: code), role(in: gone) == .player {
+                    book.leave(code: code)
+                    endedCampaigns.append(gone.name)
                 }
             } catch {
                 failed = true
@@ -547,6 +591,62 @@ public final class CampaignManager {
         persist()
     }
 
+    /// Names of campaigns that disappeared because their DM deleted them, for a notice. Cleared once shown.
+    public var endedCampaigns: [String] = []
+
+    /// A player leaves a campaign: they come off its party list on every phone, and it leaves this one.
+    /// Their items and history stay in the campaign's logs, so rejoining with the same character picks them up.
+    public func leaveCampaign(code: String) async throws {
+        let campaign = try requireCampaign(code)
+        guard campaign.role(of: me.id) == .player else { throw CampaignError.notAPlayer }
+        do {
+            try await directory.removePlayer(me.id, fromCampaignWithCode: code)
+        } catch CampaignError.campaignNotFound {
+            // Already deleted by the DM: just tidy up here.
+        } catch let error as CampaignError {
+            throw error
+        } catch {
+            throw CampaignError.directoryUnavailable
+        }
+        leave(code: code)
+    }
+
+    /// The DM deletes a campaign: nobody can join or open it any more, and players' phones drop it on their next refresh.
+    public func deleteCampaign(code: String) async throws {
+        let campaign = try requireCampaign(code)
+        guard campaign.role(of: me.id) == .dungeonMaster else { throw CampaignError.onlyDungeonMasterCanDelete }
+        do {
+            try await directory.deleteCampaign(code: code)
+        } catch let error as CampaignError {
+            throw error
+        } catch {
+            throw CampaignError.directoryUnavailable
+        }
+        leave(code: code)
+    }
+
+    /// On a player's phone: sends the character's current name and level (e.g. after a level-up) so the party list,
+    /// initiative and chat titles on every phone show it. Nothing is sent when it hasn't changed.
+    @discardableResult
+    public func updateCharacter(_ character: PlayerCharacter, inCampaign code: String) async throws -> Campaign? {
+        let campaign = try requireCampaign(code)
+        guard var member = campaign.player(id: me.id), member.character?.id == character.id else { return nil }
+        let snapshot = CampaignCharacter(character)
+        guard member.character != snapshot else { return nil }
+        member.character = snapshot
+        let updated: Campaign
+        do {
+            updated = try await directory.addPlayer(member, toCampaignWithCode: code)
+        } catch let error as CampaignError {
+            throw error
+        } catch {
+            throw CampaignError.directoryUnavailable
+        }
+        book.upsert(updated)
+        persist()
+        return updated
+    }
+
     /// Fetches the latest of one campaign, e.g. every few seconds while a fight is on. Problems are ignored:
     /// the saved copy stays and the next try may work.
     public func refresh(code: String) async {
@@ -554,7 +654,7 @@ public final class CampaignManager {
               let latest = try? await directory.campaign(forJoinCode: code) else { return }
         guard let saved = book.campaign(code: code), latest != saved else { return }
         // A fetch that started before one of our own saves can land after it; never go backwards.
-        guard latest.combatEvents.count >= saved.combatEvents.count else { return }
+        guard latest.logCount >= saved.logCount else { return }
         book.upsert(latest)
         persist()
     }

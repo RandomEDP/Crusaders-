@@ -167,6 +167,10 @@ extension PlayerCharacter {
         if long || usesPactMagic {
             spellSlotsUsed = Array(repeating: 0, count: 9)
         }
+        // A long rest gives back half the character's hit dice (at least one).
+        if long {
+            hitDiceUsed = max(0, hitDiceUsed - max(1, level / 2))
+        }
     }
 
     /// Splits "Common, Draconic\nElvish" into ["Common", "Draconic", "Elvish"].

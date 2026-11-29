@@ -4,8 +4,32 @@ import CrusadersKit
 
 struct CharactersView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dialogs) private var dialogs
     @State private var isCreating = false
     @State private var isPickingPDF = false
+
+    /// Deletes straight away, unless a character plays in a campaign: then asks first, because the campaign
+    /// keeps the character's place but loses the sheet behind it.
+    private func delete(atOffsets offsets: IndexSet) {
+        let characters = offsets.compactMap { model.roster.characters.indices.contains($0) ? model.roster.characters[$0] : nil }
+        let playing = characters.flatMap { character in model.campaigns(playing: character.id).map { (character, $0) } }
+        guard let first = playing.first else {
+            model.deleteCharacters(atOffsets: offsets)
+            return
+        }
+        let (character, campaign) = first
+        let others = Set(playing.map { $0.1.joinCode }).count - 1
+        dialogs.present(ThemedDialog(
+            title: "Delete \(character.name)?",
+            message: "\(character.name) plays in \(campaign.name)\(others > 0 ? " and \(others) more" : ""). The campaign keeps your place and items, but rolls and the sheet there stop working. To leave the campaign too, use Leave campaign on its Party tab.",
+            systemImage: "trash",
+            buttons: [DialogButton(title: "Delete \(character.name)", systemImage: "trash", role: .destructive,
+                                   identifier: "characters.confirmDelete") {
+                model.deleteCharacters(atOffsets: offsets)
+            }],
+            identifier: "characters.deleteDialog"
+        ))
+    }
 
     var body: some View {
         Group {
@@ -32,7 +56,7 @@ struct CharactersView: View {
                         .accessibilityIdentifier("characters.row")
                         .parchmentRow()
                     }
-                    .onDelete { model.deleteCharacters(atOffsets: $0) }
+                    .onDelete { delete(atOffsets: $0) }
                 }
             }
         }

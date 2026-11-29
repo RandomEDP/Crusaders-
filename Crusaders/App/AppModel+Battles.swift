@@ -83,3 +83,86 @@ extension AppModel {
         battlePanes[code] = pane
     }
 }
+
+// MARK: - Rests and experience from the table
+
+extension AppModel {
+    /// On a player's phone: applies the DM's long rests and XP awards in a campaign to the character, once each.
+    /// Returns what happened, e.g. ["Thalia gained 50 XP and reached level 2"], for a notice.
+    @discardableResult
+    func applyCampaignEvents(inCampaign code: String) -> [String] {
+        guard let campaign = campaigns.campaign(code: code),
+              let characterID = campaign.player(id: campaigns.me.id)?.character?.id,
+              let character = character(id: characterID) else { return [] }
+        let pending = campaign.characterEvents(for: campaigns.me.id)
+            .filter { !character.appliedCampaignEventIDs.contains($0.id) }
+        guard !pending.isEmpty else { return [] }
+        let hitDie = rules.characterClass(id: character.classID)?.hitDie ?? 8
+        let roller = diceRoller
+        var notes: [String] = []
+        updateCharacter(characterID) { hero in
+            for event in pending {
+                switch event.kind {
+                case .longRest:
+                    hero.rest(long: true)
+                    notes.append("\(hero.name) finished a long rest: spell slots, limited uses and half the hit dice are back.")
+                case .experienceAwarded(let amount, _):
+                    let before = hero.level
+                    if (try? hero.addExperience(amount)) != nil {
+                        hero.rollMissingHitPoints(hitDie: hitDie, roller: roller)
+                    }
+                    notes.append(hero.level > before
+                                 ? "\(hero.name) gained \(amount) XP and reached level \(hero.level)!"
+                                 : "\(hero.name) gained \(amount) XP.")
+                default:
+                    break
+                }
+                hero.appliedCampaignEventIDs.insert(event.id)
+            }
+        }
+        return notes
+    }
+
+    /// A rest from the character sheet. A long rest also restores hit points in every campaign the character plays in.
+    func rest(long: Bool, characterID: PlayerCharacter.ID) async {
+        updateCharacter(characterID) { $0.rest(long: long) }
+        guard long else { return }
+        for campaign in campaigns(playing: characterID) {
+            let eventID = UUID()
+            // Already applied here, so the campaign's copy of the rest doesn't rest the character twice.
+            updateCharacter(characterID) { $0.appliedCampaignEventIDs.insert(eventID) }
+            _ = try? await campaigns.restOwnCharacter(inCampaign: campaign.joinCode, eventID: eventID)
+        }
+    }
+
+    /// The dice spending `count` hit dice rolls (each die plus the Constitution modifier), for the dice prompt.
+    func hitDiceDice(_ count: Int, characterID: PlayerCharacter.ID) -> (DiceRoller) -> Void {
+        let request = hitDiceRequest(count, characterID: characterID)
+        return { roller in _ = request.map { roller.roll($0) } }
+    }
+
+    private func hitDiceRequest(_ count: Int, characterID: PlayerCharacter.ID) -> DiceRequest? {
+        guard count > 0, let sheet = sheet(for: characterID) else { return nil }
+        return DiceRequest(purpose: "Hit dice", terms: [.init(count: count, sides: sheet.hitDie)],
+                           bonus: count * sheet.modifier(.con))
+    }
+
+    /// Spends hit dice on a short rest and heals the character in the campaign by what they roll.
+    /// Outside a campaign the dice are still spent and the roll shown.
+    func spendHitDice(_ count: Int, characterID: PlayerCharacter.ID, campaignCode: String? = nil,
+                      roller: DiceRoller? = nil) async throws -> ActionOutcome {
+        guard let character = character(id: characterID),
+              let request = hitDiceRequest(count, characterID: characterID) else { throw CharacterError.characterNotFound }
+        guard count <= character.hitDiceRemaining else { throw CharacterError.noHitDiceLeft }
+        updateCharacter(characterID) { try? $0.spendHitDice(count) }
+        let roller = roller ?? diceRoller
+        let healed = max(0, roller.roll(request).reduce(0, +) + request.bonus)
+        let text = "🏕️ \(character.name) spends \(count) hit \(count == 1 ? "die" : "dice") (\(request.shorthand)) and regains \(healed) HP"
+        let campaign = playedCampaign(for: characterID, code: campaignCode)
+        if let campaign, healed > 0 {
+            _ = try? await campaigns.healWithHitDice(healed, dice: request.shorthand, inCampaign: campaign.joinCode)
+        }
+        return await post(text, campaign: campaign, atTable: roller.isAtTable)
+    }
+}
+

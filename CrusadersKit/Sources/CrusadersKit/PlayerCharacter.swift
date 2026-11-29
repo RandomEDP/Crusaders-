@@ -52,6 +52,10 @@ public struct PlayerCharacter: Identifiable, Hashable, Codable, Sendable {
     /// What the character has written down in each campaign (maps, creatures, characters, notes), by join code.
     /// Only shown when the character is opened from that campaign.
     public var campaignLibraries: [String: CampaignLibrary]
+    /// Hit dice spent on short rests since they last came back (a long rest returns half).
+    public var hitDiceUsed: Int = 0
+    /// Campaign events already applied to this character (the DM's long rests and XP awards), so each counts once.
+    public var appliedCampaignEventIDs: Set<UUID> = []
 
     public init(
         id: UUID = UUID(),
@@ -121,7 +125,7 @@ public struct PlayerCharacter: Identifiable, Hashable, Codable, Sendable {
         case improvementPoints, skillProficiencies, experiencePoints, spellIDs
         case hitPointMethod, hitPointRolls, importedSheet
         case background, alignment, languages, feats, armorProficiencies, weaponProficiencies, toolProficiencies
-        case resources, lore, spellSlotsUsed, picture, campaignLibraries
+        case resources, lore, spellSlotsUsed, picture, campaignLibraries, hitDiceUsed, appliedCampaignEventIDs
     }
 
     /// Reads saved characters. Anything missing gets a default, so characters saved by
@@ -164,6 +168,17 @@ public struct PlayerCharacter: Identifiable, Hashable, Codable, Sendable {
             picture: (try? container.decodeIfPresent(Data.self, forKey: .picture)) ?? nil,
             campaignLibraries: (try? container.decodeIfPresent([String: CampaignLibrary].self, forKey: .campaignLibraries)) ?? [:]
         )
+        hitDiceUsed = max(0, (try? container.decodeIfPresent(Int.self, forKey: .hitDiceUsed)) ?? 0)
+        appliedCampaignEventIDs = (try? container.decodeIfPresent(Set<UUID>.self, forKey: .appliedCampaignEventIDs)) ?? []
+    }
+
+    /// Hit dice left to spend on a short rest: one per level.
+    public var hitDiceRemaining: Int { max(0, level - hitDiceUsed) }
+
+    /// Spends hit dice on a short rest. Throws, spending nothing, when there aren't that many left.
+    public mutating func spendHitDice(_ count: Int) throws {
+        guard count > 0, count <= hitDiceRemaining else { throw CharacterError.noHitDiceLeft }
+        hitDiceUsed += count
     }
 
     public var isImported: Bool { importedSheet != nil }
@@ -233,6 +248,7 @@ public enum CharacterError: Error, Equatable, Sendable {
     case abilityAtMaximum
     case characterNotFound
     case invalidHitPointRolls
+    case noHitDiceLeft
 }
 
 /// The user's list of characters plus the rules for adding and removing them.

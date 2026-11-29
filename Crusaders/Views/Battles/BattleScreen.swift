@@ -182,6 +182,23 @@ struct BattleScreen: View {
                         if experience > 0 {
                             Text("\(experience) XP to share between the party.")
                                 .accessibilityIdentifier("battle.experience")
+                            if campaign.experienceWasAwarded(forFight: fight.id) {
+                                Label("XP given out", systemImage: "checkmark.seal")
+                                    .foregroundStyle(Theme.inkSoft)
+                                    .accessibilityIdentifier("battle.xpGiven")
+                            } else if !campaign.players.isEmpty {
+                                Button {
+                                    Task {
+                                        await run {
+                                            try await model.campaigns.awardExperience(experience, forFight: fight.id,
+                                                                                      inCampaign: code)
+                                        }
+                                    }
+                                } label: {
+                                    Label("Give \(experience / campaign.players.count) XP to each player", systemImage: "star")
+                                }
+                                .accessibilityIdentifier("battle.awardXP")
+                            }
                         }
                     }
                 }

@@ -29,6 +29,20 @@ public protocol CampaignDirectory: Sendable {
     /// Saves a player's new character picture, and returns the campaign with it applied.
     /// Throws `CampaignError.campaignNotFound` if the code isn't used.
     func record(_ change: PortraitChange, inCampaignWithCode code: String) async throws -> Campaign
+    /// Takes a player off the campaign's list (they left). Their old inventory and history stay in the logs.
+    func removePlayer(_ memberID: String, fromCampaignWithCode code: String) async throws
+    /// Deletes the campaign so nobody can join it or load it again (the DM ended it).
+    func deleteCampaign(code: String) async throws
+}
+
+extension CampaignDirectory {
+    public func removePlayer(_ memberID: String, fromCampaignWithCode code: String) async throws {
+        throw CampaignError.directoryUnavailable
+    }
+
+    public func deleteCampaign(code: String) async throws {
+        throw CampaignError.directoryUnavailable
+    }
 }
 
 /// Keeps campaigns in memory. Used by tests, previews, and the app while iCloud is switched off.
@@ -95,6 +109,16 @@ public actor InMemoryCampaignDirectory: CampaignDirectory {
         campaign.apply(change)
         campaigns[code] = campaign
         return campaign
+    }
+
+    public func removePlayer(_ memberID: String, fromCampaignWithCode code: String) async throws {
+        guard var campaign = campaigns[code] else { throw CampaignError.campaignNotFound }
+        campaign.removePlayer(id: memberID)
+        campaigns[code] = campaign
+    }
+
+    public func deleteCampaign(code: String) async throws {
+        campaigns[code] = nil
     }
 
     /// The sample campaign's code, so people can try joining before iCloud is on.

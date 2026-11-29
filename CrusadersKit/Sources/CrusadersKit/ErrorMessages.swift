@@ -18,6 +18,7 @@ extension CharacterError: LocalizedError {
         case .abilityAtMaximum: return "Abilities can't go above 20."
         case .characterNotFound: return "That character no longer exists."
         case .invalidHitPointRolls: return "Roll hit points for every level, or switch to fixed hit points."
+        case .noHitDiceLeft: return "No hit dice left to spend. A long rest brings half of them back."
         }
     }
 }
@@ -39,6 +40,8 @@ extension CampaignError: LocalizedError {
         case .itemNotInInventory: return "That item isn't in the inventory any more."
         case .playerNotFound: return "That player isn't in this campaign."
         case .notYourCharacter: return "You can only change your own character's equipment."
+        case .notAPlayer: return "Only players leave a campaign. As its Dungeon Master you can delete it instead."
+        case .onlyDungeonMasterCanDelete: return "Only the Dungeon Master can delete this campaign."
         }
     }
 }

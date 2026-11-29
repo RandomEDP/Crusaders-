@@ -311,4 +311,93 @@ final class PlaySessionTests: XCTestCase {
         await dm.campaigns.refresh()
         XCTAssertEqual(dm.campaigns.campaign(code: code)?.combatState(of: sam.campaigns.me.id).lastReport?.maxHitPoints, after[0])
     }
+
+    // MARK: - Fixes from the QA pass
+
+    func testDMRestsAndFightXPReachThePlayersSheetOnce() async throws {
+        let dm = phone()
+        let sam = phone()
+        var draft = CharacterDraft.starter(catalog: sam.rules)
+        draft.name = "Thalia"
+        let thalia = try sam.createCharacter(from: draft)
+        let code = try await dm.createCampaign(name: "Night Below", yourName: "Dana").joinCode
+        try await sam.joinCampaign(code: code, yourName: "Sam", characterID: thalia.id)
+        await dm.campaigns.refresh()
+
+        // Sam has used up a spell slot and a hit die.
+        sam.updateCharacter(thalia.id) { hero in
+            hero.spellSlotsUsed[0] = 1
+            try? hero.spendHitDice(1)
+        }
+        try await dm.campaigns.awardExperience(600, inCampaign: code)
+        try await dm.campaigns.longRest(sam.campaigns.me.id, inCampaign: code)
+
+        await sam.campaigns.refresh()
+        let notes = sam.applyCampaignEvents(inCampaign: code)
+        XCTAssertEqual(notes.count, 2)
+        XCTAssertTrue(notes[0].contains("600 XP"), notes[0])
+        XCTAssertTrue(notes[1].contains("long rest"), notes[1])
+        let rested = try XCTUnwrap(sam.character(id: thalia.id))
+        XCTAssertEqual(rested.experiencePoints, 600)
+        XCTAssertEqual(rested.level, 2)
+        XCTAssertEqual(rested.spellSlotsUsed[0], 0)
+        XCTAssertEqual(rested.hitDiceUsed, 0)
+        XCTAssertTrue(sam.applyCampaignEvents(inCampaign: code).isEmpty, "each award and rest counts once")
+
+        // The level-up reaches the DM's party list too.
+        _ = try await sam.campaigns.updateCharacter(rested, inCampaign: code)
+        await dm.campaigns.refresh()
+        XCTAssertEqual(dm.campaigns.campaign(code: code)?.player(id: sam.campaigns.me.id)?.character?.summary, rested.summary)
+    }
+
+    func testAShortRestSpendsHitDiceAndHealsInTheCampaign() async throws {
+        let dm = phone()
+        let sam = phone()
+        var draft = CharacterDraft.starter(catalog: sam.rules)
+        draft.name = "Thalia"
+        let thalia = try sam.createCharacter(from: draft)
+        let code = try await dm.createCampaign(name: "Night Below", yourName: "Dana").joinCode
+        try await sam.joinCampaign(code: code, yourName: "Sam", characterID: thalia.id)
+        await dm.campaigns.refresh()
+        let samID = sam.campaigns.me.id
+        try await dm.campaigns.dealDamage(8, to: samID, inCampaign: code)
+        await sam.campaigns.refresh()
+
+        let con = try XCTUnwrap(sam.sheet(for: thalia.id)).modifier(.con)
+        let outcome = try await sam.spendHitDice(1, characterID: thalia.id, campaignCode: code, roller: .sequence([5]))
+        XCTAssertTrue(outcome.text.contains("regains \(5 + con) HP"), outcome.text)
+        XCTAssertEqual(sam.character(id: thalia.id)?.hitDiceRemaining, 0)
+        let health = sam.campaigns.campaign(code: code)?.combatState(of: samID).health(maxHitPoints: 100)
+        XCTAssertEqual(health?.current, 100 - 8 + 5 + con)
+        do {
+            _ = try await sam.spendHitDice(1, characterID: thalia.id, campaignCode: code, roller: .sequence([5]))
+            XCTFail("no hit dice left")
+        } catch {
+            XCTAssertEqual(error as? CharacterError, .noHitDiceLeft)
+        }
+
+        // A long rest on the sheet heals in the campaign too, and isn't applied a second time.
+        await sam.rest(long: true, characterID: thalia.id)
+        XCTAssertEqual(sam.campaigns.campaign(code: code)?.combatState(of: samID).health(maxHitPoints: 100).current, 100)
+        XCTAssertEqual(sam.character(id: thalia.id)?.hitDiceRemaining, 1)
+        XCTAssertTrue(sam.applyCampaignEvents(inCampaign: code).isEmpty)
+    }
+
+    func testLeavingAndDeletingCampaigns() async throws {
+        let dm = phone()
+        let sam = phone()
+        let thalia = try sam.createCharacter(from: { var d = CharacterDraft.starter(catalog: sam.rules); d.name = "Thalia"; return d }())
+        let code = try await dm.createCampaign(name: "Night Below", yourName: "Dana").joinCode
+        try await sam.joinCampaign(code: code, yourName: "Sam", characterID: thalia.id)
+        try await sam.campaigns.leaveCampaign(code: code)
+        XCTAssertTrue(sam.campaigns.campaigns.isEmpty)
+        await dm.campaigns.refresh()
+        XCTAssertEqual(dm.campaigns.campaign(code: code)?.players.count, 0)
+
+        try await sam.joinCampaign(code: code, yourName: "Sam", characterID: thalia.id)
+        try await dm.campaigns.deleteCampaign(code: code)
+        await sam.campaigns.refresh()
+        XCTAssertTrue(sam.campaigns.campaigns.isEmpty)
+        XCTAssertEqual(sam.campaigns.endedCampaigns, ["Night Below"])
+    }
 }

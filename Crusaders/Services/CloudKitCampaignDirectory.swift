@@ -189,6 +189,24 @@ struct CloudKitCampaignDirectory: CampaignDirectory {
         return updated
     }
 
+    /// Deletes the player's own `CampaignPlayer` record (each player created theirs, so they may delete it).
+    func removePlayer(_ memberID: String, fromCampaignWithCode code: String) async throws {
+        do {
+            _ = try await database.deleteRecord(withID: Self.playerRecordID(code: code, memberID: memberID))
+        } catch let error as CKError where error.code == .unknownItem {
+            // Already gone.
+        }
+    }
+
+    /// Deletes the DM's `Campaign` record, so the code no longer finds it. The logs stay but nothing loads them.
+    func deleteCampaign(code: String) async throws {
+        do {
+            _ = try await database.deleteRecord(withID: Self.campaignID(code: code))
+        } catch let error as CKError where error.code == .unknownItem {
+            // Already gone.
+        }
+    }
+
     private func players(code: String) async throws -> [CampaignMember] {
         // Sorted here rather than in the query, so no extra index is needed.
         try await records(type: Self.playerType, code: code)
