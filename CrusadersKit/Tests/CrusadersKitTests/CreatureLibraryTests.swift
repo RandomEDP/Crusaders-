@@ -72,6 +72,28 @@ final class CreatureLibraryTests: XCTestCase {
         XCTAssertTrue(stored.isEmpty)
     }
 
+    func testSavedCreaturesUseFlatHitPoints() async throws {
+        let library = try makeLibrary(creator: true)
+        await library.refresh()
+
+        var imp = newCreature("Ember Imp")
+        imp.hitPoints = 18
+        imp.hitDice = "4d8"
+        let saved = try await library.save(imp)
+        XCTAssertEqual(saved.hitDice, "")
+        XCTAssertEqual(library.catalog.creature(id: saved.id)?.hitPointsText, "18")
+
+        var owlbear = try XCTUnwrap(library.catalog.creature(id: "owlbear"))
+        owlbear.hitPoints = 80
+        try await library.save(owlbear)
+        XCTAssertEqual(library.catalog.creature(id: "owlbear")?.hitPointsText, "80")
+
+        var goblin = try XCTUnwrap(library.catalog.creature(id: "goblin"))
+        goblin.name = "Goblin Chief"
+        try await library.save(goblin)
+        XCTAssertEqual(library.catalog.creature(id: "goblin")?.hitPointsText, "7 (2d6)")
+    }
+
     func testCreatorDeletesTheirOwnCreature() async throws {
         let library = try makeLibrary(creator: true)
         await library.refresh()
