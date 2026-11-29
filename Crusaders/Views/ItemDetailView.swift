@@ -61,7 +61,7 @@ struct ItemDetailView: View {
                 .parchmentScreen()
                 .toolbar {
                     if library.isCreator {
-                        Button("Edit") { isEditing = true }
+                        Button("Edit", systemImage: "pencil") { isEditing = true }
                             .accessibilityIdentifier("item.edit")
                     }
                 }

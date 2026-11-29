@@ -219,3 +219,34 @@ private struct FailingChatService: ChatService {
     }
     func send(_ message: ChatMessage, campaign: Campaign) async throws { throw error }
 }
+
+@MainActor
+final class ChatDraftTests: XCTestCase {
+    private func campaign(_ code: String) -> Campaign {
+        Campaign(name: "Test", joinCode: code, dungeonMaster: CampaignMember(id: "dm", name: "DM"))
+    }
+
+    func testDraftIsKeptPerCampaignAndChannel() {
+        let chat = CampaignChat(service: InMemoryChatService())
+        let one = campaign("111111"), two = campaign("222222")
+        chat.setDraft(.init(text: "I sneak towards the"), in: .party, campaign: one)
+        XCTAssertEqual(chat.draft(in: .party, campaign: one).text, "I sneak towards the")
+        XCTAssertEqual(chat.draft(in: .party, campaign: two), .init())
+        XCTAssertEqual(chat.draft(in: .whisper(playerID: "p1"), campaign: one), .init())
+    }
+
+    func testEmptyDraftIsForgotten() {
+        let chat = CampaignChat(service: InMemoryChatService())
+        let one = campaign("111111")
+        chat.setDraft(.init(text: "Hi"), in: .party, campaign: one)
+        chat.setDraft(.init(), in: .party, campaign: one)
+        XCTAssertTrue(chat.drafts.isEmpty)
+    }
+
+    func testNarrateSwitchIsPartOfTheDraft() {
+        let chat = CampaignChat(service: InMemoryChatService())
+        let one = campaign("111111")
+        chat.setDraft(.init(text: "", narrate: true), in: .party, campaign: one)
+        XCTAssertTrue(chat.draft(in: .party, campaign: one).narrate)
+    }
+}

@@ -50,10 +50,10 @@ struct CharacterCreationView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel", systemImage: "xmark") { dismiss() }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Create") { create() }
+                ToolbarItem(placement: .pinnedConfirmation) {
+                    Button("Create", systemImage: "checkmark") { create() }
                         .accessibilityIdentifier("newCharacter.create")
                 }
             }

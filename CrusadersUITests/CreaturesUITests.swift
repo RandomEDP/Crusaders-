@@ -16,8 +16,7 @@ final class CreaturesUITests: XCTestCase {
     }
 
     private func search(_ text: String, in app: XCUIApplication) {
-        let field = app.searchFields.firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        let field = app.searchField()
         field.tap()
         field.typeText(text)
     }

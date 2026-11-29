@@ -214,6 +214,22 @@ public final class CampaignChat {
     /// The last loading problem for each chat, shown above its messages.
     public private(set) var problems: [String: String] = [:]
 
+    /// Half-typed messages by campaign code and channel. Kept here, not in the chat screen, so folding or
+    /// unfolding iPhone Duo (which re-lays out the screen while the app runs) never loses what was typed.
+    public private(set) var drafts: [String: Draft] = [:]
+
+    /// What the user has typed but not sent yet in one chat.
+    public struct Draft: Hashable, Sendable {
+        public var text: String
+        /// The DM's "Narrate" switch: send as the story, with no name.
+        public var narrate: Bool
+
+        public init(text: String = "", narrate: Bool = false) {
+            self.text = text
+            self.narrate = narrate
+        }
+    }
+
     private let service: ChatService
 
     public init(service: ChatService) {
@@ -222,6 +238,16 @@ public final class CampaignChat {
 
     private func key(_ campaign: Campaign, _ channel: ChatChannel) -> String {
         InMemoryChatService.key(campaign.joinCode, channel)
+    }
+
+    /// The unsent message in a chat, or an empty one.
+    public func draft(in channel: ChatChannel, campaign: Campaign) -> Draft {
+        drafts[key(campaign, channel), default: Draft()]
+    }
+
+    /// Remembers the unsent message in a chat. An empty draft is forgotten.
+    public func setDraft(_ draft: Draft, in channel: ChatChannel, campaign: Campaign) {
+        drafts[key(campaign, channel)] = draft == Draft() ? nil : draft
     }
 
     /// Messages already loaded for a chat that `viewer` may read. Empty for anyone else.
