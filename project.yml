@@ -37,6 +37,8 @@ targets:
         UIBackgroundModes: [remote-notification]
         # Private DM-to-player chats are CloudKit shares (see CloudKitChatService).
         CKSharingSupported: true
+        # Pictures for characters, items and creatures (Photos needs no permission: PhotosPicker).
+        NSCameraUsageDescription: Take a photo to use as the picture for a character, item or creature.
         # Share → Crusaders for character sheet PDFs (D&D Beyond, Files). Copies the file in; never edits it in place.
         CFBundleDocumentTypes:
           - CFBundleTypeName: PDF character sheet

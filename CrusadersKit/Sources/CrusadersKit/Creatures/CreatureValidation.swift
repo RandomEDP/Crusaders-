@@ -8,6 +8,7 @@ public enum CreatureValidationError: Error, Equatable {
     case invalidChallengeRating
     case emptySpeed
     case unnamedFeature
+    case pictureTooLarge
 }
 
 extension CreatureValidationError: LocalizedError {
@@ -20,6 +21,7 @@ extension CreatureValidationError: LocalizedError {
         case .invalidChallengeRating: return "Pick a challenge rating from 0 to 30."
         case .emptySpeed: return "Give the creature a speed, such as 30 ft."
         case .unnamedFeature: return "Every trait and action needs a name."
+        case .pictureTooLarge: return PictureLimits.tooLargeMessage
         }
     }
 }
@@ -47,6 +49,7 @@ public enum CreatureValidator {
         c.description = optional(c.description)
 
         guard !c.name.isEmpty else { throw CreatureValidationError.emptyName }
+        guard PictureLimits.accepts(c.picture) else { throw CreatureValidationError.pictureTooLarge }
         guard (1...30).contains(c.armorClass) else { throw CreatureValidationError.armorClassOutOfRange }
         guard (1...1000).contains(c.hitPoints) else { throw CreatureValidationError.hitPointsOutOfRange }
         for ability in Ability.allCases where !(1...30).contains(c.abilities[ability]) {

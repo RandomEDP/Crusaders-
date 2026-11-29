@@ -93,6 +93,9 @@ struct CampaignDetailView: View {
             .task(id: campaign.coinChanges.count) {
                 await model.bringImportedCoins(inCampaign: code)
             }
+            .task(id: campaign.portraitChanges.count) {
+                await model.sharePicture(inCampaign: code)
+            }
             .sheet(item: $combatAction) { action in
                 CombatAmountSheet(action: action) { amount, type in
                     switch action.kind {
@@ -201,7 +204,7 @@ struct CampaignDetailView: View {
                     .foregroundStyle(Theme.inkSoft)
             }
             ForEach(campaign.players) { player in
-                memberRow(player, isMe: player.id == manager.me.id)
+                memberRow(player, isMe: player.id == manager.me.id, picture: campaign.picture(of: player.id))
             }
         }
 
@@ -214,7 +217,17 @@ struct CampaignDetailView: View {
         }
     }
 
-    private func memberRow(_ member: CampaignMember, isMe: Bool) -> some View {
+    private func memberRow(_ member: CampaignMember, isMe: Bool, picture: Data? = nil) -> some View {
+        HStack(spacing: 10) {
+            if member.character != nil {
+                PictureThumbnail(picture: picture, systemImage: "person.crop.circle", size: 44)
+                    .accessibilityIdentifier("campaign.player.picture")
+            }
+            memberDetails(member, isMe: isMe)
+        }
+    }
+
+    private func memberDetails(_ member: CampaignMember, isMe: Bool) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack {
                 Text(member.name)

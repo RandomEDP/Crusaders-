@@ -295,6 +295,33 @@ public final class CampaignManager {
                                                  date: nextItemDate(campaign)), code: code)
     }
 
+    // MARK: Character pictures
+
+    /// On a player's phone: shares their character's picture with this campaign, so the DM and the party see it.
+    /// Does nothing if the campaign already shows that picture, or if the user doesn't play that character here.
+    /// Returns the updated campaign, or nil when nothing needed saving.
+    @discardableResult
+    public func sharePicture(_ picture: Data?, characterID: UUID, inCampaign code: String) async throws -> Campaign? {
+        let campaign = try requireCampaign(code)
+        guard campaign.role(of: me.id) == .player,
+              campaign.player(id: me.id)?.character?.id == characterID,
+              campaign.picture(of: me.id) != picture else { return nil }
+        guard PictureLimits.accepts(picture) else { throw PictureError.tooLarge }
+        let date = max(Date(), (campaign.portraitChanges.last?.date ?? .distantPast).addingTimeInterval(0.001))
+        let change = PortraitChange(playerID: me.id, characterID: characterID, picture: picture, authorID: me.id, date: date)
+        let updated: Campaign
+        do {
+            updated = try await directory.record(change, inCampaignWithCode: code)
+        } catch let error as CampaignError {
+            throw error
+        } catch {
+            throw CampaignError.directoryUnavailable
+        }
+        book.upsert(updated)
+        persist()
+        return updated
+    }
+
     /// Now, but always after the campaign's last item version, so the newest save wins.
     private func nextItemDate(_ campaign: Campaign) -> Date {
         max(Date(), (campaign.customItemChanges.last?.date ?? .distantPast).addingTimeInterval(0.001))

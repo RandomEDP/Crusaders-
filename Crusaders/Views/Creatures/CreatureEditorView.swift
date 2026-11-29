@@ -55,6 +55,10 @@ struct CreatureEditorView: View {
                     }
                 }
 
+                ThemedSection("Picture") {
+                    PictureField(picture: $draft.picture, systemImage: draft.type.systemImage, identifier: "creatureEditor")
+                }
+
                 ThemedSection("Defences and speed") {
                     Stepper("Armour Class: \(draft.armorClass)", value: $draft.armorClass, in: 1...30)
                         .accessibilityIdentifier("creatureEditor.ac")

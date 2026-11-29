@@ -10,6 +10,7 @@ public enum ItemValidationError: Error, Equatable {
     case armorClassOutOfRange
     case dexterityCapOutOfRange
     case strengthOutOfRange
+    case pictureTooLarge
 }
 
 extension ItemValidationError: LocalizedError {
@@ -24,6 +25,7 @@ extension ItemValidationError: LocalizedError {
         case .armorClassOutOfRange: return "Armour Class must be between 0 and 30."
         case .dexterityCapOutOfRange: return "Max Dex bonus must be between 0 and 10."
         case .strengthOutOfRange: return "Strength requirement must be between 1 and 30."
+        case .pictureTooLarge: return PictureLimits.tooLargeMessage
         }
     }
 }
@@ -44,6 +46,7 @@ public enum ItemValidator {
 
         guard !item.name.isEmpty else { throw ItemValidationError.emptyName }
         guard !item.group.isEmpty else { throw ItemValidationError.emptyGroup }
+        guard PictureLimits.accepts(item.picture) else { throw ItemValidationError.pictureTooLarge }
         if let cost = item.cost, cost.amount < 0 { throw ItemValidationError.negativeCost }
         if let weight = item.weight, weight < 0 { throw ItemValidationError.negativeWeight }
 

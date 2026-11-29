@@ -67,7 +67,7 @@ public enum CustomItems {
             requiresAttunement: template.requiresAttunement, description: template.description,
             weapon: template.weapon, armour: template.armour,
             basedOn: template.basedOn ?? (isCustom(template.id) ? nil : template.id),
-            magicBonus: template.magicBonus
+            magicBonus: template.magicBonus, picture: template.picture
         )
         if item.magicBonus == nil, let traits = MagicItemTraits.srd(template.id) {
             let bonus = traits.attackBonus != 0 ? traits.attackBonus : traits.armorClassBonus

@@ -136,6 +136,15 @@ struct CreatureRow: View {
     let isCustom: Bool
 
     var body: some View {
+        HStack(spacing: 10) {
+            if creature.picture != nil {
+                PictureThumbnail(picture: creature.picture, systemImage: creature.type.systemImage, size: 40)
+            }
+            details
+        }
+    }
+
+    private var details: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
                 Text(creature.name).font(.serifBold(.headline))
