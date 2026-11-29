@@ -23,7 +23,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from catalog import CATALOG  # noqa: E402
-from synth import RATE, master  # noqa: E402
+from synth import RATE, master, master_loop  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_OUT = os.path.join(ROOT, "Crusaders", "Resources", "Sounds")
@@ -33,7 +33,8 @@ LICENCE = ("Original sound effects synthesised from code in scripts/sounds for t
 
 def render(sound) -> np.ndarray:
     rng = np.random.default_rng(zlib.crc32(sound.name.encode()))
-    return master(np.asarray(sound.make(rng), dtype=float))
+    samples = np.asarray(sound.make(rng), dtype=float)
+    return master_loop(samples) if sound.loops else master(samples)
 
 
 def write_wav(path: str, samples: np.ndarray) -> None:
@@ -65,6 +66,8 @@ def generate(out_dir: str, only: list[str] | None = None, keep_wav: bool = False
                      "seconds": round(len(samples) / RATE, 2)}
             if sound.character:
                 entry["character"] = sound.character
+            if sound.loops:
+                entry["loops"] = True
             manifest.append(entry)
             print(f"{sound.name:32s} {entry['seconds']:.2f}s")
     with open(os.path.join(out_dir, "sounds.json"), "w") as f:

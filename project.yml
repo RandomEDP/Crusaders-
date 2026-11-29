@@ -34,7 +34,8 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         ITSAppUsesNonExemptEncryption: false
         CrusadersCloudKitEnabled: $(CLOUDKIT_ENABLED)
-        UIBackgroundModes: [remote-notification]
+        # audio: the table's music keeps playing when the DM's screen locks (Views/Sound).
+        UIBackgroundModes: [remote-notification, audio]
         # Private DM-to-player chats are CloudKit shares (see CloudKitChatService).
         CKSharingSupported: true
         # Pictures for characters, items and creatures (Photos needs no permission: PhotosPicker).

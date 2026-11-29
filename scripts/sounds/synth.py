@@ -246,6 +246,28 @@ PEAK_CEILING_DB = -3.0
 FADE_OUT = 0.04
 
 
+def loop_wrap(x: np.ndarray, seconds: float) -> np.ndarray:
+    """Folds everything past `seconds` back onto the start, so the loop joins without a gap or a click."""
+    n = int(seconds * RATE)
+    out = np.zeros(n)
+    for start in range(0, len(x), n):
+        part = x[start:start + n]
+        out[:len(part)] += part
+    return out
+
+
+def master_loop(x: np.ndarray, rms_db: float = -24.0) -> np.ndarray:
+    """Levels a music bed. Quieter than effects, no trimming or fades, so it loops seamlessly."""
+    x = lowpass(highpass(x, 35), 11000, 1)
+    x = x - np.mean(x)
+    rms = np.sqrt(np.mean(x ** 2)) or 1e-9
+    x = x * (10 ** (rms_db / 20) / rms)
+    ceiling = 10 ** (PEAK_CEILING_DB / 20)
+    if np.max(np.abs(x)) > ceiling:
+        x = np.tanh(x / ceiling) * ceiling
+    return x
+
+
 def master(x: np.ndarray, rms_db: float = TARGET_RMS_DB) -> np.ndarray:
     """Removes DC and rumble, levels every effect to the same loudness, keeps peaks under the ceiling,
     trims trailing silence and fades the ends so nothing clicks."""

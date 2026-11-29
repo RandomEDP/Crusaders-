@@ -2,12 +2,18 @@ import Foundation
 import CrusadersKit
 
 extension AppModel {
-    /// Makes this phone play a sound for every spell, attack and ability rolled in the campaign from now on.
-    /// Meant for the DM's phone, connected to the room's speaker.
+    /// Makes this phone play a sound for every spell, attack and ability rolled in the campaign from now on,
+    /// and start the fight playlist when a fight starts. Meant for the DM's phone, connected to the room's speaker.
     func startTableSounds(inCampaign code: String) {
         tableAudio.startHub(code: code) { [weak self] in
-            await self?.latestPartyMessages(inCampaign: code) ?? []
+            await self?.tableState(inCampaign: code) ?? TableAudio.TableState(messages: [], activeFightID: nil)
         }
+    }
+
+    /// The party chat and the fight going on, for the table's sound.
+    func tableState(inCampaign code: String) async -> TableAudio.TableState {
+        let messages = await latestPartyMessages(inCampaign: code)
+        return TableAudio.TableState(messages: messages, activeFightID: campaigns.campaign(code: code)?.activeFight?.id)
     }
 
     func stopTableSounds() {

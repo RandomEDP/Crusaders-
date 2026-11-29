@@ -10,6 +10,7 @@ Names are the file names in Crusaders/Resources/Sounds and the keys the app matc
 - `school-<school>`    fallback for spells without damage, by school
 - `generic-<kind>`     last fallback: generic-spell, generic-attack, generic-ability, generic-healing
 - `stinger-<outcome>`  layered on top for stinger-critical and stinger-fumble
+- `music-<mood>`       built-in background music beds that loop (music.py)
 """
 
 from __future__ import annotations
@@ -31,14 +32,15 @@ class SoundDef:
     group: str
     make: Callable[[np.random.Generator], np.ndarray]
     character: str | None = None
+    loops: bool = False
 
 
 CATALOG: list[SoundDef] = []
 
 
-def sound(name: str, title: str, group: str, character: str | None = None):
+def sound(name: str, title: str, group: str, character: str | None = None, loops: bool = False):
     def register(fn):
-        CATALOG.append(SoundDef(name, title, group, fn, character))
+        CATALOG.append(SoundDef(name, title, group, fn, character, loops))
         return fn
     return register
 
@@ -543,3 +545,7 @@ def g_ability(rng):
     s = 1.0
     rise = chord([261.6, 392, 523.25], s, lambda f, d: saw(glide(f * 0.7, f, d), d, 10), swell(int(s * RATE), 0.7))
     return reverb(lowpass(rise, 2500) * 0.6, 0.3)
+
+
+# Music beds live in their own file; importing it registers them after the effects.
+import music  # noqa: E402,F401
