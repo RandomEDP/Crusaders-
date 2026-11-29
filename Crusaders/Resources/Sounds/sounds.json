@@ -323,6 +323,34 @@
       "title": "Any ability",
       "group": "General",
       "seconds": 1.71
+    },
+    {
+      "name": "music-tavern",
+      "title": "Tavern",
+      "group": "Music beds",
+      "seconds": 48.0,
+      "loops": true
+    },
+    {
+      "name": "music-dungeon",
+      "title": "Dungeon",
+      "group": "Music beds",
+      "seconds": 48.0,
+      "loops": true
+    },
+    {
+      "name": "music-forest",
+      "title": "Forest",
+      "group": "Music beds",
+      "seconds": 48.0,
+      "loops": true
+    },
+    {
+      "name": "music-battle",
+      "title": "Battle",
+      "group": "Music beds",
+      "seconds": 47.27,
+      "loops": true
     }
   ]
 }

@@ -1,6 +1,7 @@
 import XCTest
 
-/// The DM opens Sounds from the campaign, turns this phone into the table speaker and previews a sound.
+/// The DM opens Sounds & music from the campaign, turns this phone into the table speaker, plays a playlist
+/// and previews a built-in sound.
 final class TableSoundsUITests: XCTestCase {
     private var app: XCUIApplication!
 
@@ -14,36 +15,62 @@ final class TableSoundsUITests: XCTestCase {
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Test Table")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         row.tap()
-    }
-
-    func testTheDMTurnsOnTableSoundsAndPreviewsOne() {
         let sounds = app.buttons["campaign.sounds"]
         XCTAssertTrue(sounds.waitForExistence(timeout: 5))
         sounds.tap()
+    }
 
+    /// Scrolls the list with short drags (a swipe flings past rows) until `element` is on screen.
+    private func scrollTo(_ element: XCUIElement, up: Bool = false, file: StaticString = #filePath, line: UInt = #line) {
+        let list = app.collectionViews.firstMatch
+        let from = CGVector(dx: 0.5, dy: up ? 0.35 : 0.75), to = CGVector(dx: 0.5, dy: up ? 0.75 : 0.35)
+        for _ in 0..<20 where !(element.exists && element.isHittable) {
+            list.coordinate(withNormalizedOffset: from).press(forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: to))
+        }
+        XCTAssertTrue(element.exists && element.isHittable, "couldn't scroll to \(element)", file: file, line: line)
+    }
+
+    func testTheDMTurnsOnTableSoundAndPlaysAPlaylist() {
         let hub = app.switches["sounds.hub"]
         XCTAssertTrue(hub.waitForExistence(timeout: 5))
-        // A Toggle's switch sits at its trailing edge. Start from off, whatever an earlier run left.
+        // Start from off, whatever an earlier run left.
         app.setToggle(hub, on: false)
         app.setToggle(hub, on: true)
         XCTAssertTrue(app.sliders["sounds.effectsVolume"].exists)
+        XCTAssertTrue(app.sliders["sounds.musicVolume"].exists)
 
+        let tavern = app.buttons["sounds.playlist.Tavern"]
+        scrollTo(tavern)
+        tavern.tap()
+        let nowPlaying = app.descendants(matching: .any)["sounds.nowPlaying"]
+        XCTAssertTrue(nowPlaying.waitForExistence(timeout: 5))
+        scrollTo(app.buttons["sounds.stop"], up: true)
+        app.buttons["sounds.stop"].tap()
+        XCTAssertTrue(nowPlaying.waitForNonExistence(timeout: 5))
+
+        scrollTo(hub, up: true)
+        app.setToggle(hub, on: false)
+    }
+
+    func testBuiltInSoundsCanBePreviewed() {
+        let builtIn = app.buttons["sounds.builtIn"]
+        scrollTo(builtIn)
+        builtIn.tap()
         let preview = app.buttons["sounds.preview.spell-ray-of-frost"]
-        let list = app.collectionViews.firstMatch
-        for _ in 0..<15 where !(preview.exists && preview.isHittable) {
-            let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
-            start.press(forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)))
-        }
-        XCTAssertTrue(preview.isHittable)
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        scrollTo(preview)
         preview.tap()
         XCTAssertTrue(preview.exists, "Previewing leaves the list as it was")
+    }
 
-        // Turn it off again so later tests start quiet.
-        let list2 = app.collectionViews.firstMatch
-        for _ in 0..<15 where !(hub.exists && hub.isHittable) {
-            let start = list2.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
-            start.press(forDuration: 0.05, thenDragTo: list2.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)))
-        }
-        app.setToggle(hub, on: false)
+    func testANewPlaylistGetsMusic() {
+        let new = app.buttons["sounds.newPlaylist"]
+        scrollTo(new)
+        new.tap()
+        let add = app.buttons["playlist.add.Forest (built in)"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        scrollTo(add)
+        add.tap()
+        XCTAssertTrue(app.buttons["playlist.play"].isEnabled)
     }
 }
