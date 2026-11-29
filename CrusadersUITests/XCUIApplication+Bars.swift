@@ -26,4 +26,17 @@ extension XCUIApplication {
         XCTAssertTrue(field.waitForExistence(timeout: 5), "no search field", file: file, line: line)
         return field
     }
+
+    /// Turns a SwiftUI Toggle on or off. Its switch sits at the trailing edge, which on iPhone Duo can sit
+    /// under the vertical bar, so this tries the inner switch first and then points further in.
+    func setToggle(_ toggle: XCUIElement, on: Bool, file: StaticString = #filePath, line: UInt = #line) {
+        let want = on ? "1" : "0"
+        if toggle.value as? String == want { return }
+        let inner = toggle.switches.firstMatch
+        if inner.exists, inner.isHittable { inner.tap() }
+        for dx in [0.95, 0.9, 0.82, 0.74] where toggle.value as? String != want {
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: 0.5)).tap()
+        }
+        XCTAssertEqual(toggle.value as? String, want, "the toggle didn't change", file: file, line: line)
+    }
 }

@@ -24,10 +24,8 @@ final class TableSoundsUITests: XCTestCase {
         let hub = app.switches["sounds.hub"]
         XCTAssertTrue(hub.waitForExistence(timeout: 5))
         // A Toggle's switch sits at its trailing edge. Start from off, whatever an earlier run left.
-        if hub.value as? String == "1" { hub.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap() }
-        XCTAssertEqual(hub.value as? String, "0")
-        hub.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
-        XCTAssertEqual(hub.value as? String, "1")
+        app.setToggle(hub, on: false)
+        app.setToggle(hub, on: true)
         XCTAssertTrue(app.sliders["sounds.effectsVolume"].exists)
 
         let preview = app.buttons["sounds.preview.spell-ray-of-frost"]
@@ -46,7 +44,6 @@ final class TableSoundsUITests: XCTestCase {
             let start = list2.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
             start.press(forDuration: 0.05, thenDragTo: list2.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)))
         }
-        hub.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
-        XCTAssertEqual(hub.value as? String, "0")
+        app.setToggle(hub, on: false)
     }
 }
