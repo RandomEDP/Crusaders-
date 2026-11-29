@@ -1,0 +1,328 @@
+{
+  "licence": "Original sound effects synthesised from code in scripts/sounds for the Crusaders app. No third-party recordings are used.",
+  "sounds": [
+    {
+      "name": "spell-acid-splash",
+      "title": "Acid Splash",
+      "group": "Spells",
+      "seconds": 1.93,
+      "character": "Ominakna Thirke"
+    },
+    {
+      "name": "spell-mage-hand",
+      "title": "Mage Hand",
+      "group": "Spells",
+      "seconds": 1.81,
+      "character": "Ominakna Thirke"
+    },
+    {
+      "name": "spell-minor-illusion",
+      "title": "Minor Illusion",
+      "group": "Spells",
+      "seconds": 2.4,
+      "character": "Ominakna Thirke"
+    },
+    {
+      "name": "spell-ray-of-frost",
+      "title": "Ray of Frost",
+      "group": "Spells",
+      "seconds": 1.98,
+      "character": "Ominakna Thirke"
+    },
+    {
+      "name": "spell-elementalism",
+      "title": "Elementalism",
+      "group": "Spells",
+      "seconds": 1.73,
+      "character": "Ominakna Thirke"
+    },
+    {
+      "name": "spell-sleep",
+      "title": "Sleep",
+      "group": "Spells",
+      "seconds": 2.94,
+      "character": "Ominakna Thirke"
+    },
+    {
+      "name": "spell-charm-person",
+      "title": "Charm Person",
+      "group": "Spells",
+      "seconds": 2.02,
+      "character": "Ominakna Thirke"
+    },
+    {
+      "name": "spell-ice-knife",
+      "title": "Ice Knife",
+      "group": "Spells",
+      "seconds": 1.72,
+      "character": "Ominakna Thirke"
+    },
+    {
+      "name": "spell-magic-missile",
+      "title": "Magic Missile",
+      "group": "Spells",
+      "seconds": 1.43,
+      "character": "Ominakna Thirke"
+    },
+    {
+      "name": "spell-ray-of-sickness",
+      "title": "Ray of Sickness",
+      "group": "Spells",
+      "seconds": 1.96,
+      "character": "Ominakna Thirke"
+    },
+    {
+      "name": "spell-false-life",
+      "title": "False Life",
+      "group": "Spells",
+      "seconds": 2.44,
+      "character": "Ominakna Thirke"
+    },
+    {
+      "name": "spell-chromatic-orb",
+      "title": "Chromatic Orb",
+      "group": "Spells",
+      "seconds": 2.2,
+      "character": "Ominakna Thirke"
+    },
+    {
+      "name": "spell-command",
+      "title": "Command",
+      "group": "Spells",
+      "seconds": 1.85,
+      "character": "Ominakna Thirke"
+    },
+    {
+      "name": "spell-dragons-breath",
+      "title": "Dragon's Breath",
+      "group": "Spells",
+      "seconds": 2.28,
+      "character": "Ominakna Thirke"
+    },
+    {
+      "name": "spell-alter-self",
+      "title": "Alter Self",
+      "group": "Spells",
+      "seconds": 2.05,
+      "character": "Ominakna Thirke"
+    },
+    {
+      "name": "attack-dagger",
+      "title": "Dagger",
+      "group": "Attacks",
+      "seconds": 0.71,
+      "character": "Ominakna Thirke"
+    },
+    {
+      "name": "attack-spear",
+      "title": "Spear",
+      "group": "Attacks",
+      "seconds": 0.99,
+      "character": "Ominakna Thirke"
+    },
+    {
+      "name": "attack-whip",
+      "title": "Whip",
+      "group": "Attacks",
+      "seconds": 1.03,
+      "character": "Ominakna Thirke"
+    },
+    {
+      "name": "attack-unarmed-strike",
+      "title": "Unarmed Strike",
+      "group": "Attacks",
+      "seconds": 0.68,
+      "character": "Ominakna Thirke"
+    },
+    {
+      "name": "ability-breath-weapon-acid",
+      "title": "Breath Weapon (acid)",
+      "group": "Abilities",
+      "seconds": 2.6,
+      "character": "Ominakna Thirke"
+    },
+    {
+      "name": "ability-sorcery-points",
+      "title": "Sorcery Points",
+      "group": "Abilities",
+      "seconds": 1.71,
+      "character": "Ominakna Thirke"
+    },
+    {
+      "name": "ability-innate-sorcery",
+      "title": "Innate Sorcery",
+      "group": "Abilities",
+      "seconds": 2.29,
+      "character": "Ominakna Thirke"
+    },
+    {
+      "name": "ability-draconic-flight",
+      "title": "Draconic Flight",
+      "group": "Abilities",
+      "seconds": 2.22,
+      "character": "Ominakna Thirke"
+    },
+    {
+      "name": "stinger-critical",
+      "title": "Critical hit",
+      "group": "Outcomes",
+      "seconds": 1.6
+    },
+    {
+      "name": "stinger-fumble",
+      "title": "Natural 1",
+      "group": "Outcomes",
+      "seconds": 1.68
+    },
+    {
+      "name": "damage-acid",
+      "title": "Acid",
+      "group": "Damage types",
+      "seconds": 1.7
+    },
+    {
+      "name": "damage-bludgeoning",
+      "title": "Bludgeoning",
+      "group": "Damage types",
+      "seconds": 1.03
+    },
+    {
+      "name": "damage-cold",
+      "title": "Cold",
+      "group": "Damage types",
+      "seconds": 1.59
+    },
+    {
+      "name": "damage-fire",
+      "title": "Fire",
+      "group": "Damage types",
+      "seconds": 1.57
+    },
+    {
+      "name": "damage-force",
+      "title": "Force",
+      "group": "Damage types",
+      "seconds": 1.03
+    },
+    {
+      "name": "damage-lightning",
+      "title": "Lightning",
+      "group": "Damage types",
+      "seconds": 1.05
+    },
+    {
+      "name": "damage-necrotic",
+      "title": "Necrotic",
+      "group": "Damage types",
+      "seconds": 2.05
+    },
+    {
+      "name": "damage-piercing",
+      "title": "Piercing",
+      "group": "Damage types",
+      "seconds": 0.99
+    },
+    {
+      "name": "damage-poison",
+      "title": "Poison",
+      "group": "Damage types",
+      "seconds": 1.64
+    },
+    {
+      "name": "damage-psychic",
+      "title": "Psychic",
+      "group": "Damage types",
+      "seconds": 1.96
+    },
+    {
+      "name": "damage-radiant",
+      "title": "Radiant",
+      "group": "Damage types",
+      "seconds": 2.14
+    },
+    {
+      "name": "damage-slashing",
+      "title": "Slashing",
+      "group": "Damage types",
+      "seconds": 0.96
+    },
+    {
+      "name": "damage-thunder",
+      "title": "Thunder",
+      "group": "Damage types",
+      "seconds": 1.48
+    },
+    {
+      "name": "generic-healing",
+      "title": "Healing",
+      "group": "General",
+      "seconds": 2.0
+    },
+    {
+      "name": "school-abjuration",
+      "title": "Abjuration",
+      "group": "Spell schools",
+      "seconds": 1.29
+    },
+    {
+      "name": "school-conjuration",
+      "title": "Conjuration",
+      "group": "Spell schools",
+      "seconds": 1.83
+    },
+    {
+      "name": "school-divination",
+      "title": "Divination",
+      "group": "Spell schools",
+      "seconds": 2.45
+    },
+    {
+      "name": "school-enchantment",
+      "title": "Enchantment",
+      "group": "Spell schools",
+      "seconds": 1.5
+    },
+    {
+      "name": "school-evocation",
+      "title": "Evocation",
+      "group": "Spell schools",
+      "seconds": 1.34
+    },
+    {
+      "name": "school-illusion",
+      "title": "Illusion",
+      "group": "Spell schools",
+      "seconds": 2.4
+    },
+    {
+      "name": "school-necromancy",
+      "title": "Necromancy",
+      "group": "Spell schools",
+      "seconds": 2.05
+    },
+    {
+      "name": "school-transmutation",
+      "title": "Transmutation",
+      "group": "Spell schools",
+      "seconds": 2.05
+    },
+    {
+      "name": "generic-spell",
+      "title": "Any spell",
+      "group": "General",
+      "seconds": 1.6
+    },
+    {
+      "name": "generic-attack",
+      "title": "Any attack",
+      "group": "General",
+      "seconds": 1.04
+    },
+    {
+      "name": "generic-ability",
+      "title": "Any ability",
+      "group": "General",
+      "seconds": 1.71
+    }
+  ]
+}

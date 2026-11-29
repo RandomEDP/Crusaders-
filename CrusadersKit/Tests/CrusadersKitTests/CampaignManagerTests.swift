@@ -14,6 +14,7 @@ private struct OfflineDirectory: CampaignDirectory {
     func record(_ events: [CombatEvent], inCampaignWithCode code: String) async throws -> Campaign { throw Offline() }
     func record(_ change: CoinChange, inCampaignWithCode code: String) async throws -> Campaign { throw Offline() }
     func record(_ change: CustomItemChange, inCampaignWithCode code: String) async throws -> Campaign { throw Offline() }
+    func record(_ change: PortraitChange, inCampaignWithCode code: String) async throws -> Campaign { throw Offline() }
 }
 
 /// Hands out codes from a list, so tests can force clashes.

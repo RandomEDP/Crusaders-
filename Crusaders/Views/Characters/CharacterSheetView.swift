@@ -68,6 +68,7 @@ struct CharacterSheetView: View {
 
     @ViewBuilder
     private func allSections(_ sheet: CharacterSheet) -> some View {
+        CharacterPictureSection(character: sheet.character)
         experienceSection(sheet)
         // Imported characters already chose their improvements and feats on D&D Beyond.
         if sheet.unspentImprovementPoints > 0 && !sheet.character.isImported {
@@ -96,6 +97,7 @@ struct CharacterSheetView: View {
     /// Left column on a big display: experience, abilities, combat numbers, saves, skills and details.
     @ViewBuilder
     private func statsSections(_ sheet: CharacterSheet) -> some View {
+        CharacterPictureSection(character: sheet.character)
         experienceSection(sheet)
         if sheet.unspentImprovementPoints > 0 && !sheet.character.isImported {
             improvementSection(sheet)

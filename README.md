@@ -200,6 +200,19 @@ Content outside the SRD (for example Xanathar's or Tasha's subclasses, or races 
 
 > This work includes material taken from the System Reference Document 5.1 ("SRD 5.1") by Wizards of the Coast LLC and available at https://dnd.wizards.com/resources/systems-reference-document. The SRD 5.1 is licensed under the Creative Commons Attribution 4.0 International License available at https://creativecommons.org/licenses/by/4.0/legalcode.
 
+## Pictures
+
+Library items, Library creatures (creator only), the DM's campaign items, and player characters can have a picture,
+picked from Photos or taken with the camera. Photos are shrunk on the phone to at most 512 px and 150 KB as a JPEG
+(`PictureLimits`, `PictureProcessing`) and saved inside the JSON the app already stores, so **no iCloud schema change
+is needed**:
+
+- Library items: inside `ItemOverride.payload`. Creatures: inside `CreatureEntry.payload`.
+- Campaign items: inside the `LoadoutChange` records named `campaignitem-…`.
+- Characters: inside the character's own SwiftData record (synced to the player's private iCloud).
+- So the DM and the party see a character's picture, the player's app also writes a `LoadoutChange` record named
+  `portrait-<uuid>` (the `PortraitChange` as JSON). Older app versions skip it.
+
 ## Look and feel
 
 The app uses an old-parchment theme. Everything lives in `Crusaders/Theme/Theme.swift`; the colours are in `CrusadersKit/Sources/CrusadersKit/Theme/ThemePalette.swift` so their contrast is unit tested (body text at least 7:1, everything else at least 4.5:1).

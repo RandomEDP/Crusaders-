@@ -24,6 +24,8 @@ final class AppModel {
     let rules: RulesCatalog
     /// Rolls hit dice on level-up for characters that roll hit points.
     let diceRoller: DiceRoller
+    /// Sound effects for rolls, played by the DM's phone for the whole table (see `AppModel+TableSounds`).
+    let tableAudio: TableAudio
     /// The section open in the main navigation (the sidebar on a big display). Kept here so folding or
     /// unfolding iPhone Duo, which switches between sidebar and stack, never loses it.
     var selectedDestination: HomeDestination?
@@ -54,10 +56,12 @@ final class AppModel {
         creatureLibrary: CreatureLibrary? = nil,
         characterStore: CharacterStore? = nil,
         characterStorageMode: CharacterPersistence.Mode = .memory(reason: nil),
-        diceRoller: DiceRoller = .random
+        diceRoller: DiceRoller = .random,
+        tableAudio: TableAudio? = nil
     ) {
         self.roster = roster
         self.diceRoller = diceRoller
+        self.tableAudio = tableAudio ?? TableAudio(rules: rules)
         let campaigns = campaigns ?? CampaignManager.makeDefault()
         self.campaigns = campaigns
         self.chat = chat ?? CampaignChat.makeDefault(sharedThroughCloudKit: campaigns.isShared)
@@ -250,7 +254,28 @@ final class AppModel {
     func joinCampaign(code: String, yourName: String, characterID: PlayerCharacter.ID?) async throws -> Campaign {
         let joined = try await campaigns.join(code: code, yourName: yourName, character: characterID.flatMap(character(id:)))
         await bringImportedCoins(inCampaign: joined.joinCode)
+        await sharePicture(inCampaign: joined.joinCode)
         return campaigns.campaign(code: joined.joinCode) ?? joined
+    }
+
+    // MARK: Pictures
+
+    /// Sets or removes a character's picture (an already shrunk JPEG, see `PictureProcessing`), saves it,
+    /// and shares it with every campaign the character plays in.
+    func setPicture(_ picture: Data?, for characterID: PlayerCharacter.ID) async throws {
+        guard PictureLimits.accepts(picture) else { throw PictureError.tooLarge }
+        updateCharacter(characterID) { $0.picture = picture }
+        for campaign in campaigns(playing: characterID) {
+            await sharePicture(inCampaign: campaign.joinCode)
+        }
+    }
+
+    /// On a player's phone: makes sure the campaign shows their character's current picture.
+    func sharePicture(inCampaign code: String) async {
+        guard let campaign = campaigns.campaign(code: code),
+              let characterID = campaign.player(id: campaigns.me.id)?.character?.id,
+              let character = character(id: characterID) else { return }
+        _ = try? await campaigns.sharePicture(character.picture, characterID: characterID, inCampaign: code)
     }
 
     /// On a player's phone: an imported character's coins (e.g. the 44 gp on a D&D Beyond sheet) go into their

@@ -124,6 +124,10 @@ struct CreatureEditorView: View {
                 FeatureListEditor(title: "Reactions", noun: "reaction", features: $draft.reactions, idPrefix: "reactions")
                 FeatureListEditor(title: "Legendary actions", noun: "legendary action", features: $draft.legendaryActions, idPrefix: "legendary")
 
+                ThemedSection("Picture") {
+                    PictureField(picture: $draft.picture, systemImage: draft.type.systemImage, identifier: "creatureEditor")
+                }
+
                 ThemedSection("Description") {
                     TextEditor(text: optionalText($draft.description))
                         .frame(minHeight: 100)
