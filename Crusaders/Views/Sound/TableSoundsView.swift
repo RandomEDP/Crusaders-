@@ -13,8 +13,17 @@ struct TableSoundsView: View {
     @State private var editingPlaylist: UUID?
 
     var body: some View {
+        if model.isDungeonMaster(inCampaign: code) {
+            settings
+        } else {
+            ContentUnavailableView("Only the Dungeon Master can change sounds", systemImage: "lock")
+                .parchmentScreen()
+        }
+    }
+
+    private var settings: some View {
         @Bindable var audio = model.tableAudio
-        NavigationStack {
+        return NavigationStack {
             List {
                 speakerSection(audio)
                 nowPlayingSection(audio)

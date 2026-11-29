@@ -309,4 +309,15 @@ final class TableAudioAppTests: XCTestCase {
         XCTAssertTrue(HomeLightsFactory.makeDefault() is PreviewHomeLights, "Tests never touch HomeKit")
         XCTAssertNotNil(UnavailableHomeLights().problem)
     }
+
+    func testOnlyTheDMCanTurnOnTheTableSound() async throws {
+        let t = try await table()
+        XCTAssertTrue(t.dm.isDungeonMaster(inCampaign: t.code))
+        XCTAssertFalse(t.player.isDungeonMaster(inCampaign: t.code))
+        t.player.startTableSounds(inCampaign: t.code)
+        XCTAssertNil(t.player.tableAudio.hubCampaignCode, "A player's phone never becomes the table speaker")
+        t.dm.startTableSounds(inCampaign: t.code)
+        XCTAssertEqual(t.dm.tableAudio.hubCampaignCode, t.code)
+        t.dm.stopTableSounds()
+    }
 }

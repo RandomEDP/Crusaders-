@@ -12,8 +12,18 @@ struct TableDashboardView: View {
     @State private var choosingLights = false
 
     var body: some View {
+        if model.isDungeonMaster(inCampaign: code) {
+            dashboard
+        } else {
+            ContentUnavailableView("Only the Dungeon Master can change the table's sound",
+                                   systemImage: "lock", description: Text("Sounds, music, cut scenes and lights are set up by the DM."))
+                .parchmentScreen()
+        }
+    }
+
+    private var dashboard: some View {
         let audio = model.tableAudio
-        List {
+        return List {
             statusSection(audio)
             scenesSection(audio)
             if let now = audio.nowPlaying { nowPlayingSection(audio, now: now) }
