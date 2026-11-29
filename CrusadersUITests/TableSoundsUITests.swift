@@ -44,8 +44,9 @@ final class TableSoundsUITests: XCTestCase {
         tavern.tap()
         let nowPlaying = app.descendants(matching: .any)["sounds.nowPlaying"]
         XCTAssertTrue(nowPlaying.waitForExistence(timeout: 5))
-        scrollTo(app.buttons["sounds.stop"], up: true)
-        app.buttons["sounds.stop"].tap()
+        // Tapping the playing playlist again stops it.
+        scrollTo(tavern)
+        tavern.tap()
         XCTAssertTrue(nowPlaying.waitForNonExistence(timeout: 5))
 
         scrollTo(hub, up: true)
