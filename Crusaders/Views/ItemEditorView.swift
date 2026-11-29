@@ -94,10 +94,10 @@ struct ItemEditorView: View {
             .disabled(isSaving)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel", systemImage: "xmark") { dismiss() }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }
+                ToolbarItem(placement: .pinnedConfirmation) {
+                    Button("Save", systemImage: "checkmark") { save() }
                         .accessibilityIdentifier("itemEditor.save")
                 }
             }
@@ -107,6 +107,8 @@ struct ItemEditorView: View {
                 Text("Your edits to \(draft.name) will be removed for everyone.")
             }
         }
+        // A centred sheet on big displays, not one stretched across.
+        .centredSheet()
     }
 
     private func save() {

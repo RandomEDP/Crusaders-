@@ -32,8 +32,7 @@ final class ItemsUITests: XCTestCase {
 
     func testSearchFindsItemsInCollapsedHeaders() {
         let app = launch(creator: false)
-        let search = app.searchFields.firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        let search = app.searchField()
         search.tap()
         search.typeText("Healing")
         XCTAssertTrue(app.buttons["item.potion-of-healing"].waitForExistence(timeout: 5))

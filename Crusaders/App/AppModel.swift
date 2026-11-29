@@ -24,6 +24,11 @@ final class AppModel {
     let rules: RulesCatalog
     /// Rolls hit dice on level-up for characters that roll hit points.
     let diceRoller: DiceRoller
+    /// The section open in the main navigation (the sidebar on a big display). Kept here so folding or
+    /// unfolding iPhone Duo, which switches between sidebar and stack, never loses it.
+    var selectedDestination: HomeDestination?
+    /// The tab open on each campaign's screen, by join code.
+    var campaignTabs: [String: String] = [:]
     /// A D&D Beyond sheet that was read and is waiting on the review screen.
     var pendingImport: PendingSheetImport?
     /// Set when a picked or shared PDF couldn't be read.

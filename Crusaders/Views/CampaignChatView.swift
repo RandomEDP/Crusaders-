@@ -6,13 +6,13 @@ import CrusadersKit
 struct CampaignChatView: View {
     let code: String
     let channel: ChatChannel
+    /// True when shown beside another view (the campaign screen on a big display), so it sets no title of its own.
+    var isEmbedded = false
 
     /// How often an open chat checks for new messages.
     static let refreshInterval: Duration = .seconds(10)
 
     @Environment(AppModel.self) private var model
-    @State private var draft = ""
-    @State private var narrate = false
     @State private var sending = false
     @State private var errorMessage: String?
 
@@ -57,9 +57,8 @@ struct CampaignChatView: View {
             .safeAreaInset(edge: .bottom) {
                 composer(campaign: campaign, me: me)
             }
-            .navigationTitle(campaign.chatTitle(channel, for: me.id))
+            .chatTitle(isEmbedded ? nil : campaign.chatTitle(channel, for: me.id))
             .parchmentScreen()
-            .navigationBarTitleDisplayMode(.inline)
             .refreshable { await model.chat.load(channel, campaign: campaign, viewer: me) }
             .task(id: channel) {
                 while !Task.isCancelled {
@@ -74,7 +73,19 @@ struct CampaignChatView: View {
         }
     }
 
+    /// The unsent message lives in the chat model, not here: folding or unfolding iPhone Duo
+    /// re-lays out the screen while the app runs, and view state can be rebuilt.
+    private func draftBinding(_ campaign: Campaign) -> Binding<CampaignChat.Draft> {
+        Binding(
+            get: { model.chat.draft(in: channel, campaign: campaign) },
+            set: { model.chat.setDraft($0, in: channel, campaign: campaign) }
+        )
+    }
+
     private func composer(campaign: Campaign, me: CampaignMember) -> some View {
+        let binding = draftBinding(campaign)
+        let draft = binding.wrappedValue.text
+        let narrate = binding.wrappedValue.narrate
         let isDM = campaign.role(of: me.id) == .dungeonMaster
         let canSend = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !sending
         return VStack(alignment: .leading, spacing: 8) {
@@ -86,7 +97,7 @@ struct CampaignChatView: View {
             }
             if isDM {
                 Button {
-                    narrate.toggle()
+                    binding.wrappedValue.narrate.toggle()
                 } label: {
                     Label(narrate ? "Narrating: sent as the story, no name" : "Narrate",
                           systemImage: narrate ? "scroll.fill" : "scroll")
@@ -97,7 +108,7 @@ struct CampaignChatView: View {
                 .accessibilityAddTraits(narrate ? .isSelected : [])
             }
             HStack(spacing: 8) {
-                TextField(narrate ? "What do they see, hear or feel?" : "Message", text: $draft)
+                TextField(narrate ? "What do they see, hear or feel?" : "Message", text: binding.text)
                     .textFieldStyle(.roundedBorder)
                     .submitLabel(.send)
                     .onSubmit { Task { await send(campaign: campaign, me: me) } }
@@ -113,6 +124,8 @@ struct CampaignChatView: View {
                 .accessibilityIdentifier("chat.send")
             }
         }
+        // A fixed strip we draw ourselves: keep it out of the fold and away from the cameras.
+        .clearOfReservedRegions()
         .padding(.horizontal)
         .padding(.vertical, 10)
         .background(Theme.parchment.opacity(0.97))
@@ -125,10 +138,10 @@ struct CampaignChatView: View {
         guard !sending else { return }
         sending = true
         defer { sending = false }
+        let draft = model.chat.draft(in: channel, campaign: campaign)
         do {
-            try await model.chat.send(draft, narration: narrate, in: channel, campaign: campaign, as: me)
-            draft = ""
-            narrate = false
+            try await model.chat.send(draft.text, narration: draft.narrate, in: channel, campaign: campaign, as: me)
+            model.chat.setDraft(.init(), in: channel, campaign: campaign)
             errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription
@@ -165,6 +178,18 @@ struct ChatMessageRow: View {
                 Text(message.text)
                     .accessibilityIdentifier("chat.message")
             }
+        }
+    }
+}
+
+private extension View {
+    /// The chat's title, or none when it sits beside another screen that already has one.
+    @ViewBuilder
+    func chatTitle(_ title: String?) -> some View {
+        if let title {
+            navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+        } else {
+            self
         }
     }
 }

@@ -47,13 +47,11 @@ struct CharactersView: View {
                 }
                 .accessibilityIdentifier("characters.add")
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    isPickingPDF = true
-                } label: {
-                    Label("Import from D&D Beyond", systemImage: "square.and.arrow.down")
-                }
-                .accessibilityIdentifier("characters.import")
+            if #available(iOS 27.0, *) {
+                // Used now and then, so it's the first to go into the overflow menu when space runs out.
+                importItem.visibilityPriority(.low)
+            } else {
+                importItem
             }
         }
         .sheet(isPresented: $isCreating) {
@@ -69,6 +67,19 @@ struct CharactersView: View {
     }
 }
 
+extension CharactersView {
+    fileprivate var importItem: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Button {
+                isPickingPDF = true
+            } label: {
+                Label("Import from D&D Beyond", systemImage: "square.and.arrow.down")
+            }
+            .accessibilityIdentifier("characters.import")
+        }
+    }
+}
+
 /// Tells the player where their characters are saved, and shows save errors.
 private struct StorageNote: View {
     let mode: CharacterPersistence.Mode
@@ -79,6 +90,8 @@ private struct StorageNote: View {
             Label(text, systemImage: icon)
                 .font(.serif(.footnote))
                 .foregroundStyle(problem == nil ? AnyShapeStyle(Theme.inkSoft) : AnyShapeStyle(Theme.crimson))
+                // A fixed strip of text we draw ourselves: keep it out of the fold and away from the cameras.
+                .clearOfReservedRegions()
                 .padding(.horizontal)
                 .padding(.vertical, 8)
                 .frame(maxWidth: .infinity)

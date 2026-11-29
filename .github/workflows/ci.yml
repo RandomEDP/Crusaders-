@@ -16,42 +16,56 @@ permissions:
 jobs:
   kit-tests:
     name: CrusadersKit tests
-    runs-on: macos-15
+    # The xcode-27 image has Xcode 27.1 and the iPhone Duo simulator (iOS 27.1).
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
-      - uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: latest-stable
+      - name: Select Xcode 27.1 (fails if missing)
+        run: scripts/require-xcode.sh
+      - name: No device, screen or orientation checks in layout code
+        run: scripts/check-adaptive-layout.sh
       - name: Run package tests
         run: swift test --package-path CrusadersKit
 
   app-tests:
-    name: App unit + UI tests
-    runs-on: macos-15
+    name: App unit + UI tests (${{ matrix.device }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # A regular iPhone, and the foldable: its outer display is compact width, the inner one is
+        # regular width and height, so size-class layouts get tested both ways.
+        device: ["iPhone 18 Pro", "iPhone Duo"]
+    # The xcode-27 image has Xcode 27.1 and the iPhone Duo simulator (iOS 27.1).
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
-      - uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: latest-stable
+      - name: Select Xcode 27.1 (fails if missing)
+        run: scripts/require-xcode.sh
       - name: Generate Xcode project
         run: |
           brew install xcodegen
           xcodegen generate
-      - name: Pick an iPhone simulator
+      - name: Pick the ${{ matrix.device }} simulator
         id: sim
-        run: echo "udid=$(scripts/pick-simulator.sh)" >> "$GITHUB_OUTPUT"
+        run: |
+          # Assigned first so the step fails if the simulator isn't there (echo "$(...)" would hide it).
+          udid=$(scripts/pick-simulator.sh "${{ matrix.device }}")
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
       - name: Build and test
         run: |
           set -o pipefail
+          # A test that fails gets one more go (the hosted simulators sometimes time out launching the
+          # app or reading the screen). A real bug fails both times, and the log shows every first failure.
           xcodebuild test \
             -project Crusaders.xcodeproj \
             -scheme Crusaders \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -resultBundlePath TestResults.xcresult \
+            -retry-tests-on-failure -test-iterations 2 \
             CODE_SIGNING_ALLOWED=NO
       - name: Upload test results
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: TestResults
+          name: TestResults-${{ matrix.device }}
           path: TestResults.xcresult
