@@ -331,6 +331,15 @@ final class AppModel {
         try await campaigns.usePotion(itemID: itemID, for: playerID, inCampaign: code, roller: roller ?? diceRoller)
     }
 
+    /// The max HP and AC the player's phone would report in a campaign (nil for the DM). The campaign screen
+    /// reports again whenever this changes: new gear, a level-up, an effect starting or ending.
+    func statusToReport(inCampaign code: String) -> [Int]? {
+        guard let campaign = campaigns.campaign(code: code),
+              let characterID = campaign.player(id: campaigns.me.id)?.character?.id,
+              let sheet = sheet(for: characterID, campaignCode: code) else { return nil }
+        return [sheet.maxHitPoints, sheet.armorClass]
+    }
+
     /// On a player's phone: tells the DM this character's max HP and AC in the campaign, if they changed.
     func reportStatus(inCampaign code: String) async {
         guard let campaign = campaigns.campaign(code: code),

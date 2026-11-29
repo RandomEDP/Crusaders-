@@ -289,4 +289,26 @@ final class PlaySessionTests: XCTestCase {
         await dm.campaigns.refresh(code: code)
         XCTAssertNotNil(dm.campaigns.campaign(code: code)?.activeFight?.combatant(id: late.campaigns.me.id)?.initiative)
     }
+
+    /// Levelling up between fights raises max HP; the campaign screen reports it again so the DM's numbers
+    /// stay right (it used to report only after inventory or equipment changes).
+    func testALevelUpIsReportedToTheDM() async throws {
+        let dm = phone()
+        let sam = phone(roller: .sequence([6]))
+        var draft = CharacterDraft.starter(catalog: sam.rules)
+        draft.name = "Thalia"
+        let thalia = try sam.createCharacter(from: draft)
+        let code = try await dm.createCampaign(name: "Night Below", yourName: "Dana").joinCode
+        try await sam.joinCampaign(code: code, yourName: "Sam", characterID: thalia.id)
+        XCTAssertNil(dm.statusToReport(inCampaign: code), "the DM has no character to report")
+        let before = try XCTUnwrap(sam.statusToReport(inCampaign: code))
+        await sam.reportStatus(inCampaign: code)
+
+        try sam.addExperience(300, to: thalia.id)
+        let after = try XCTUnwrap(sam.statusToReport(inCampaign: code))
+        XCTAssertGreaterThan(after[0], before[0], "level 2 has more hit points")
+        await sam.reportStatus(inCampaign: code)
+        await dm.campaigns.refresh()
+        XCTAssertEqual(dm.campaigns.campaign(code: code)?.combatState(of: sam.campaigns.me.id).lastReport?.maxHitPoints, after[0])
+    }
 }

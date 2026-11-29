@@ -87,7 +87,8 @@ struct CampaignDetailView: View {
                 }
                 .dialogHost()
             }
-            .task(id: campaign.loadoutChanges.count + campaign.inventoryChanges.count + campaign.customItemChanges.count) {
+            // Whenever the character's max HP or AC changes (gear, a level-up, a potion), the DM's screen hears about it.
+            .task(id: model.statusToReport(inCampaign: code)) {
                 await model.reportStatus(inCampaign: code)
             }
             .task(id: campaign.coinChanges.count) {
