@@ -126,6 +126,92 @@ final class CampaignCoinTests: XCTestCase {
                        "player-made money and overdrafts are ignored; a fair exchange is fine")
     }
 
+    // MARK: Coins from an imported sheet
+
+    private func importedCharacter(gp: Int) -> PlayerCharacter {
+        var sheet = ImportedSheet()
+        sheet.coins = [.init(coin: .gp, count: gp), .init(coin: .sp, count: 0)]
+        return PlayerCharacter(name: "Omi", race: "", characterClass: "", importedSheet: sheet)
+    }
+
+    private func importTable(gp: Int = 44) async throws -> (dm: CampaignManager, player: CampaignManager, hero: PlayerCharacter) {
+        let directory = InMemoryCampaignDirectory()
+        let dm = CampaignManager(directory: directory, persistence: InMemoryCampaignPersistence(),
+                                 makeCode: { "727272" }, newMemberID: { "dm" })
+        let player = CampaignManager(directory: directory, persistence: InMemoryCampaignPersistence(), newMemberID: { "p1" })
+        let hero = importedCharacter(gp: gp)
+        try await dm.create(name: "Tomb", yourName: "Dana")
+        try await player.join(code: "727272", yourName: "Ethan", character: hero)
+        return (dm, player, hero)
+    }
+
+    func testImportedSheetCoinsGoIntoThePurseOnceAndTheDMSeesThem() async throws {
+        let (dm, player, hero) = try await importTable()
+        let coins = try XCTUnwrap(hero.importedSheet?.coinPurse)
+        XCTAssertEqual(coins, CoinPurse([.gp: 44]))
+        let updated = try await player.bringImportedCoins(coins, characterID: hero.id, inCampaign: "727272")
+        XCTAssertEqual(updated?.purse(of: "p1"), CoinPurse([.gp: 44]))
+        XCTAssertEqual(updated?.coinChanges.first?.note, CoinChange.importedCoinsNote)
+
+        // Opening the campaign again never brings them twice.
+        let again = try await player.bringImportedCoins(coins, characterID: hero.id, inCampaign: "727272")
+        XCTAssertNil(again)
+        await dm.refresh()
+        XCTAssertEqual(dm.campaign(code: "727272")?.purse(of: "p1"), CoinPurse([.gp: 44]))
+
+        // They spend like any other coins.
+        await player.refresh()
+        try await player.spend(Cost(amount: 4, coin: .gp), for: "p1", inCampaign: "727272")
+        XCTAssertEqual(player.campaign(code: "727272")?.purse(of: "p1"), CoinPurse([.gp: 40]))
+    }
+
+    func testImportedCoinsArentAddedOnTopOfCoinsTheDMAlreadyGave() async throws {
+        let (dm, player, hero) = try await importTable()
+        try await dm.giveCoins(44, of: .gp, to: "p1", inCampaign: "727272")
+        await player.refresh()
+        let result = try await player.bringImportedCoins(CoinPurse([.gp: 44]), characterID: hero.id, inCampaign: "727272")
+        XCTAssertNil(result)
+        XCTAssertEqual(player.campaign(code: "727272")?.purse(of: "p1"), CoinPurse([.gp: 44]))
+    }
+
+    func testOnlyThePlayersOwnCharacterAndTheDMCantBringImportedCoins() async throws {
+        let (dm, player, _) = try await importTable()
+        await dm.refresh()
+        let otherCharacter = importedCharacter(gp: 500)
+        let wrong = try await player.bringImportedCoins(CoinPurse([.gp: 500]), characterID: otherCharacter.id, inCampaign: "727272")
+        XCTAssertNil(wrong)
+        let fromDM = try await dm.bringImportedCoins(CoinPurse([.gp: 5]), characterID: UUID(), inCampaign: "727272")
+        XCTAssertNil(fromDM)
+        XCTAssertTrue(player.campaign(code: "727272")?.purse(of: "p1").isEmpty ?? false)
+    }
+
+    func testPurseCountsOneImportedChangeOnlyAndOnlyBeforeOtherCoins() {
+        var campaign = Campaign(name: "Tomb", joinCode: "727272", dungeonMaster: CampaignMember(id: "dm", name: "Dana"))
+        campaign.addPlayer(CampaignMember(id: "p1", name: "Ethan"))
+        campaign.addPlayer(CampaignMember(id: "p2", name: "Sam"))
+        let start = Date(timeIntervalSince1970: 0)
+        let note = CoinChange.importedCoinsNote
+        campaign.apply(CoinChange(playerID: "p1", deltas: [.gp: 44], authorID: "p1", date: start, note: note))
+        campaign.apply(CoinChange(playerID: "p1", deltas: [.pp: 99], authorID: "p1", date: start + 1, note: note))
+        campaign.apply(CoinChange(playerID: "p1", deltas: [.gp: 5], authorID: "p2", date: start + 2, note: note))
+        campaign.apply(CoinChange(playerID: "p2", deltas: [.gp: 1], authorID: "dm", date: start))
+        campaign.apply(CoinChange(playerID: "p2", deltas: [.gp: 50], authorID: "p2", date: start + 1, note: note))
+        campaign.apply(CoinChange(playerID: "p2", deltas: [.gp: -1, .sp: 0], authorID: "p2", date: start + 2, note: note))
+        XCTAssertEqual(campaign.purse(of: "p1"), CoinPurse([.gp: 44]), "a second import and someone else's are ignored")
+        XCTAssertEqual(campaign.purse(of: "p2"), CoinPurse([.gp: 1]), "an import after other coins, or taking coins, is ignored")
+    }
+
+    func testImportedCoinsHaveTheSameIDFromAnyPhone() {
+        let character = UUID()
+        let one = CoinChange.importedCoins(CoinPurse([.gp: 44]), playerID: "p1", characterID: character, joinCode: "727272")
+        let two = CoinChange.importedCoins(CoinPurse([.gp: 44]), playerID: "p1", characterID: character, joinCode: "727272")
+        let elsewhere = CoinChange.importedCoins(CoinPurse([.gp: 44]), playerID: "p1", characterID: character, joinCode: "111111")
+        XCTAssertEqual(one.id, two.id)
+        XCTAssertNotEqual(one.id, elsewhere.id)
+        XCTAssertEqual(one.deltas, [.gp: 44])
+        XCTAssertEqual(one.authorID, "p1")
+    }
+
     func testOldCampaignsWithoutCoinsStillLoad() throws {
         let json = #"{"name":"Old","joinCode":"111111","dungeonMaster":{"id":"dm","name":"Dana"},"players":[]}"#
         let campaign = try JSONDecoder().decode(Campaign.self, from: Data(json.utf8))

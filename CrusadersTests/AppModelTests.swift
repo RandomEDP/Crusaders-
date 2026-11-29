@@ -51,6 +51,24 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(joined.players.map(\.name), ["Aria"])
     }
 
+    func testJoiningWithAnImportedCharacterPutsItsCoinsInThePurse() async throws {
+        let shared = InMemoryCampaignDirectory()
+        let dm = makeModel(directory: shared)
+        let friend = makeModel(directory: shared)
+        var sheet = ImportedSheet()
+        sheet.coins = [.init(coin: .gp, count: 44)]
+        let hero = try friend.saveImport(SheetImport(sheet: sheet, name: "Omi", issues: []))
+        let campaign = try await dm.createCampaign(name: "Tomb", yourName: "Dana")
+        let joined = try await friend.joinCampaign(code: campaign.joinCode, yourName: "Ethan", characterID: hero.id)
+        let playerID = friend.campaigns.me.id
+        XCTAssertEqual(joined.purse(of: playerID), CoinPurse([.gp: 44]))
+
+        await friend.bringImportedCoins(inCampaign: campaign.joinCode)
+        await dm.campaigns.refresh()
+        XCTAssertEqual(dm.campaigns.campaign(code: campaign.joinCode)?.purse(of: playerID), CoinPurse([.gp: 44]),
+                       "brought once, and the DM sees it")
+    }
+
     func testDefaultCampaignsWithoutICloudOfferTheSampleAndArentShared() async throws {
         let manager = CampaignManager.makeDefault(arguments: ["-inMemoryCampaigns"], cloudKitEnabled: false)
         XCTAssertFalse(manager.isShared)

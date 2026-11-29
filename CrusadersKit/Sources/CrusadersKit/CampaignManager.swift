@@ -340,6 +340,20 @@ public final class CampaignManager {
                                            note: "Paid \(cost.text)"), code: code)
     }
 
+    /// On a player's phone: puts the coins from their imported character sheet into their purse in this campaign,
+    /// once. Nothing happens if the purse already has coins given or spent (so the DM's hand-given coins aren't doubled),
+    /// if `characterID` isn't the character they play here, or if the sheet has no coins.
+    @discardableResult
+    public func bringImportedCoins(_ coins: CoinPurse, characterID: UUID, inCampaign code: String) async throws -> Campaign? {
+        let campaign = try requireCampaign(code)
+        guard campaign.role(of: me.id) == .player, !coins.isEmpty, coins.counts.values.allSatisfy({ $0 > 0 }),
+              campaign.player(id: me.id)?.character?.id == characterID,
+              !campaign.hasCoinHistory(me.id) else { return nil }
+        let change = CoinChange.importedCoins(coins, playerID: me.id, characterID: characterID, joinCode: code)
+        guard !campaign.coinChanges.contains(where: { $0.id == change.id }) else { return nil }
+        return try await record(change, code: code)
+    }
+
     private func record(_ change: CoinChange, code: String) async throws -> Campaign {
         let updated: Campaign
         do {

@@ -384,6 +384,76 @@ public struct ImportedSheet: Codable, Hashable, Sendable {
         spellSlots.first { $0.level == level }?.slots ?? 0
     }
 
+    /// Moves equipment lines that are really coins ("44 gp", "Gold Pieces × 12", "3 platinum coins") into `coins`.
+    /// Run on import and whenever a saved character loads, so characters imported before this still get fixed.
+    /// Returns whether anything moved.
+    @discardableResult
+    public mutating func moveCoinLinesToCoins() -> Bool {
+        var items: [EquipmentEntry] = []
+        var found: [(Coin, Int)] = []
+        for entry in equipment {
+            if let coins = Self.coins(inLine: entry.name, quantity: entry.quantity) {
+                found.append(coins)
+            } else {
+                items.append(entry)
+            }
+        }
+        guard !found.isEmpty else { return false }
+        equipment = items
+        for (coin, count) in found {
+            if let index = coins.firstIndex(where: { $0.coin == coin }) {
+                coins[index].count += count
+            } else {
+                coins.append(.init(coin: coin, count: count))
+            }
+        }
+        return true
+    }
+
+    /// The coins an equipment line stands for, or nil if it's an item. "44 gp" (× 1) is 44 gp; "Gold Pieces" × 44
+    /// is 44 gp; "Gold (gp)" × 3 is 3 gp. A bare "Gold" or "Silver", or things that merely mention coins such as
+    /// "Coin Pouch", stay items.
+    static func coins(inLine name: String, quantity: Int) -> (Coin, Int)? {
+        // "44gp" → "44 gp"; brackets, commas in words, dots and × become spaces.
+        var spaced = ""
+        var previous: Character?
+        for character in name.lowercased() {
+            if let previous, previous.isNumber, character.isLetter { spaced.append(" ") }
+            spaced.append("().:×".contains(character) ? " " : character)
+            previous = character
+        }
+        var words = spaced.split(separator: " ").map(String.init)
+        var amount: Int?
+        if let first = words.first, let number = Int(first.replacingOccurrences(of: ",", with: "")) {
+            amount = number
+            words.removeFirst()
+        }
+        guard let first = words.first, let coin = coin(named: first) else { return nil }
+        let filler: Set<String> = ["piece", "pieces", "coin", "coins"]
+        var named = amount != nil || first.count == 2
+        for word in words.dropFirst() {
+            if filler.contains(word) || (word.count == 2 && self.coin(named: word) == coin) {
+                named = true
+            } else {
+                return nil
+            }
+        }
+        guard named else { return nil }
+        let count = (amount ?? 1) * max(1, quantity)
+        return count > 0 ? (coin, count) : nil
+    }
+
+    private static func coin(named word: String) -> Coin? {
+        switch word {
+        case "cp", "copper": return .cp
+        case "sp", "silver": return .sp
+        case "ep", "electrum": return .ep
+        case "gp", "gold": return .gp
+        case "pp", "platinum": return .pp
+        default: return nil
+        }
+    }
+
     public var coinPurse: CoinPurse {
         CoinPurse(Dictionary(coins.map { ($0.coin, $0.count) }, uniquingKeysWith: +))
     }
