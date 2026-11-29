@@ -193,7 +193,9 @@ final class PlayThroughUITests: XCTestCase {
                 ?? app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@",
                                                     "creaturePicker.creature.", "Ember Imp")).firstMatch
             tap(creature)
-            XCTAssertTrue(app.staticTexts["creaturePicker.added"].waitForExistence(timeout: 5))
+            let added = app.staticTexts["creaturePicker.added"]
+            XCTAssertTrue(added.waitForExistence(timeout: 5))
+            XCTAssertTrue(waitFor(added, labelContaining: query), added.label)
         }
         app.buttons["creaturePicker.finish"].tap()
         let creatures = app.descendants(matching: .any).matching(identifier: "battleFolder.creature")
@@ -214,16 +216,23 @@ final class PlayThroughUITests: XCTestCase {
         app.buttons["numberEntry.save"].tap()
         XCTAssertTrue(waitFor(corner, labelContaining: "Thorin (now)"), corner.label)
 
-        // Thorin's turn, then the creatures'. The DM knocks each one down as its turn comes.
+        // Thorin's turn ends and a creature's begins. The DM knocks it down, the turn moves to the other
+        // creature still standing, and the DM knocks that one down too.
+        app.buttons["battle.nextTurn"].tap()
+        XCTAssertTrue(waitFor(corner, labelNotContaining: "Thorin (now)"), corner.label)
         for _ in 0..<2 {
-            app.buttons["battle.nextTurn"].tap()
-            XCTAssertTrue(waitFor(corner, labelNotContaining: "Thorin (now)"), corner.label)
             let hurt = app.buttons["battle.creatureDamage"]
             scrollTo(hurt)
             hurt.tap()
-            type("99", into: app.textFields["numberEntry.field"])
+            let field = app.textFields["numberEntry.field"]
+            type("99", into: field)
             app.buttons["numberEntry.save"].tap()
-            XCTAssertTrue(app.staticTexts["Defeated"].waitForExistence(timeout: 5))
+            let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: field)
+            XCTAssertEqual(XCTWaiter().wait(for: [closed], timeout: 5), .completed)
+            // The corner only lists those still standing, so wait for the one just hit to leave it.
+            let fewer = NSPredicate(format: "NOT (label CONTAINS %@ AND label CONTAINS %@)", "Goblin", "Ember Imp")
+            XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: fewer, object: corner)], timeout: 8),
+                           .completed, corner.label)
         }
         let experience = app.staticTexts["battle.experience"]
         scrollTo(experience, upwards: true)
