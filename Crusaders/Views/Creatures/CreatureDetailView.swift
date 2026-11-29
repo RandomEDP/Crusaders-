@@ -13,6 +13,11 @@ struct CreatureDetailView: View {
         Group {
             if let creature = library.catalog.creature(id: creatureID) {
                 List {
+                    if creature.picture != nil {
+                        ThemedSection {
+                            PictureBanner(picture: creature.picture, identifier: "creature.detail.picture")
+                        }
+                    }
                     ThemedSection {
                         Text(creature.typeLine)
                             .font(.serifItalic(.body))

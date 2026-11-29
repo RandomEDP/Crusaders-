@@ -209,10 +209,13 @@ public struct EquipmentItem: Identifiable, Codable, Hashable, Sendable {
     /// For a campaign's own items: a magic +1 to +3. Added to attack and damage rolls for a weapon,
     /// or to Armor Class for armour and shields. Replaces the copied item's own bonus.
     public var magicBonus: Int?
+    /// A small JPEG the creator or DM picked (see `PictureLimits`). Nil shows the category's icon.
+    public var picture: Data?
 
     public init(id: String, name: String, category: ItemCategory, group: String, cost: Cost? = nil, weight: Double? = nil,
                 rarity: Rarity? = nil, requiresAttunement: Bool = false, description: String = "",
-                weapon: WeaponStats? = nil, armour: ArmourStats? = nil, basedOn: String? = nil, magicBonus: Int? = nil) {
+                weapon: WeaponStats? = nil, armour: ArmourStats? = nil, basedOn: String? = nil, magicBonus: Int? = nil,
+                picture: Data? = nil) {
         self.id = id
         self.name = name
         self.category = category
@@ -226,6 +229,7 @@ public struct EquipmentItem: Identifiable, Codable, Hashable, Sendable {
         self.armour = armour
         self.basedOn = basedOn
         self.magicBonus = magicBonus
+        self.picture = picture
     }
 
     public var isMagic: Bool { rarity != nil }

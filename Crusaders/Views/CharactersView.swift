@@ -21,9 +21,12 @@ struct CharactersView: View {
                         NavigationLink {
                             CharacterSheetView(characterID: character.id)
                         } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(character.name).font(.serifBold(.headline))
-                                Text(character.summary).font(.serif(.subheadline)).foregroundStyle(Theme.inkSoft)
+                            HStack(spacing: 10) {
+                                PictureThumbnail(picture: character.picture, systemImage: "person.crop.circle", size: 44)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(character.name).font(.serifBold(.headline))
+                                    Text(character.summary).font(.serif(.subheadline)).foregroundStyle(Theme.inkSoft)
+                                }
                             }
                         }
                         .accessibilityIdentifier("characters.row")

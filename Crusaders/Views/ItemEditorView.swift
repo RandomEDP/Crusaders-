@@ -36,6 +36,10 @@ struct ItemEditorView: View {
                         .accessibilityIdentifier("itemEditor.group")
                 }
 
+                ThemedSection("Picture") {
+                    PictureField(picture: $draft.picture, systemImage: draft.category.systemImage, identifier: "itemEditor")
+                }
+
                 ThemedSection("Cost and weight") {
                     Toggle("Has a cost", isOn: hasCost)
                     if draft.cost != nil {

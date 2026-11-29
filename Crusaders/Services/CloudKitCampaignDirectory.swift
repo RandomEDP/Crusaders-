@@ -26,6 +26,10 @@ import CrusadersKit
 ///   `loadout` (String: the `CustomItemChange` as JSON). The latest version from the DM counts.
 ///   Older app versions skip these records, because they only read records named `loadout-…`.
 ///
+/// Character pictures players share also reuse `LoadoutChange`, one record per change, named `portrait-<uuid>`,
+/// written by the player: `joinCode`, `playerID`, `authorID`, `changedAt` as above, and
+/// `loadout` (String: the `PortraitChange` as JSON, with the small JPEG in base64). The latest one counts.
+///
 /// Record type `CombatEvent`, one per damage, healing, potion effect or round change, named `combat-<uuid>`:
 /// - `joinCode` (String, queryable), `playerID`, `authorID` (String), `changedAt` (Date),
 ///   `event` (String: the `CombatEvent` as JSON). The app ignores events the rules don't allow.
@@ -81,6 +85,9 @@ struct CloudKitCampaignDirectory: CampaignDirectory {
         for change in loadoutRecords.compactMap(Self.customItemChange(from:)) {
             campaign.apply(change)
         }
+        for change in loadoutRecords.compactMap(Self.portraitChange(from:)) {
+            campaign.apply(change)
+        }
         for event in ((try? await records(type: Self.combatType, code: code)) ?? []).compactMap(Self.combatEvent(from:)) {
             campaign.apply(event)
         }
@@ -92,6 +99,17 @@ struct CloudKitCampaignDirectory: CampaignDirectory {
 
     func record(_ change: CustomItemChange, inCampaignWithCode code: String) async throws -> Campaign {
         let record = Self.customItemRecord(change, code: code)
+        let result = try await database.modifyRecords(saving: [record], deleting: [], savePolicy: .allKeys)
+        if let saveResult = result.saveResults[record.recordID] {
+            _ = try saveResult.get()
+        }
+        guard var updated = try await campaign(forJoinCode: code) else { throw CampaignError.campaignNotFound }
+        updated.apply(change)
+        return updated
+    }
+
+    func record(_ change: PortraitChange, inCampaignWithCode code: String) async throws -> Campaign {
+        let record = Self.portraitRecord(change, code: code)
         let result = try await database.modifyRecords(saving: [record], deleting: [], savePolicy: .allKeys)
         if let saveResult = result.saveResults[record.recordID] {
             _ = try saveResult.get()
@@ -323,6 +341,39 @@ extension CloudKitCampaignDirectory {
               let date = record["changedAt"] as? Date else { return nil }
         change = CustomItemChange(id: id, item: change.item, isDeleted: change.isDeleted, authorID: authorID, date: date)
         return change
+    }
+}
+
+extension CloudKitCampaignDirectory {
+    static let portraitPrefix = "portrait-"
+
+    /// A character picture, stored in a `LoadoutChange` record (see the type's notes).
+    static func portraitRecord(_ change: PortraitChange, code: String) -> CKRecord {
+        let record = CKRecord(recordType: loadoutType,
+                              recordID: CKRecord.ID(recordName: "\(portraitPrefix)\(change.id.uuidString)"))
+        record["joinCode"] = code as CKRecordValue
+        record["playerID"] = change.playerID as CKRecordValue
+        record["authorID"] = change.authorID as CKRecordValue
+        record["changedAt"] = change.date as CKRecordValue
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let json = (try? encoder.encode(change)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        record["loadout"] = json as CKRecordValue
+        return record
+    }
+
+    /// Player, author and date come from the record's own fields.
+    static func portraitChange(from record: CKRecord) -> PortraitChange? {
+        let name = record.recordID.recordName
+        guard name.hasPrefix(portraitPrefix),
+              let id = UUID(uuidString: String(name.dropFirst(portraitPrefix.count))),
+              let json = record["loadout"] as? String,
+              let change = try? JSONDecoder().decode(PortraitChange.self, from: Data(json.utf8)),
+              let playerID = record["playerID"] as? String,
+              let authorID = record["authorID"] as? String,
+              let date = record["changedAt"] as? Date else { return nil }
+        return PortraitChange(id: id, playerID: playerID, characterID: change.characterID, picture: change.picture,
+                              authorID: authorID, date: date)
     }
 }
 

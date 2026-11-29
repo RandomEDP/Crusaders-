@@ -11,6 +11,11 @@ struct ItemDetailView: View {
         Group {
             if let item = library.catalog.item(id: itemID) {
                 List {
+                    if item.picture != nil {
+                        ThemedSection {
+                            PictureBanner(picture: item.picture, identifier: "item.detail.picture")
+                        }
+                    }
                     ThemedSection {
                         LabeledContent("Category", value: item.category.title)
                         LabeledContent("Type", value: item.group)

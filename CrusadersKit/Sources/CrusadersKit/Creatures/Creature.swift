@@ -134,6 +134,8 @@ public struct Creature: Identifiable, Codable, Hashable, Sendable {
     public var legendaryActions: [CreatureFeature]
     /// Lore or notes shown under the stat block.
     public var description: String?
+    /// A small JPEG the creator picked (see `PictureLimits`). Nil shows the creature type's icon.
+    public var picture: Data?
 
     public init(
         id: String, name: String, size: CreatureSize, type: CreatureType, subtype: String? = nil,
@@ -143,7 +145,8 @@ public struct Creature: Identifiable, Codable, Hashable, Sendable {
         damageVulnerabilities: String? = nil, damageResistances: String? = nil, damageImmunities: String? = nil,
         conditionImmunities: String? = nil, senses: String = "passive Perception 10", languages: String = "—",
         challengeRating: Double = 0, traits: [CreatureFeature] = [], actions: [CreatureFeature] = [],
-        reactions: [CreatureFeature] = [], legendaryActions: [CreatureFeature] = [], description: String? = nil
+        reactions: [CreatureFeature] = [], legendaryActions: [CreatureFeature] = [], description: String? = nil,
+        picture: Data? = nil
     ) {
         self.id = id
         self.name = name
@@ -171,6 +174,7 @@ public struct Creature: Identifiable, Codable, Hashable, Sendable {
         self.reactions = reactions
         self.legendaryActions = legendaryActions
         self.description = description
+        self.picture = picture
     }
 
     /// A blank creature for the creator to fill in, with a new unique id. Its hit points are a flat number.

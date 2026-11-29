@@ -67,6 +67,8 @@ public struct Campaign: Identifiable, Hashable, Codable, Sendable {
     public var coinChanges: [CoinChange]
     /// Every version of the items the DM made for this campaign, oldest first (see `customItems`).
     public var customItemChanges: [CustomItemChange]
+    /// Every picture players shared for their characters, oldest first (see `picture(of:)`).
+    public var portraitChanges: [PortraitChange]
 
     public init(
         name: String,
@@ -77,7 +79,8 @@ public struct Campaign: Identifiable, Hashable, Codable, Sendable {
         loadoutChanges: [LoadoutChange] = [],
         combatEvents: [CombatEvent] = [],
         coinChanges: [CoinChange] = [],
-        customItemChanges: [CustomItemChange] = []
+        customItemChanges: [CustomItemChange] = [],
+        portraitChanges: [PortraitChange] = []
     ) {
         self.name = name
         self.joinCode = joinCode
@@ -88,10 +91,11 @@ public struct Campaign: Identifiable, Hashable, Codable, Sendable {
         self.combatEvents = combatEvents
         self.coinChanges = coinChanges
         self.customItemChanges = customItemChanges
+        self.portraitChanges = portraitChanges
     }
 
     enum CodingKeys: String, CodingKey {
-        case name, joinCode, dungeonMaster, players, inventoryChanges, loadoutChanges, combatEvents, coinChanges, customItemChanges
+        case name, joinCode, dungeonMaster, players, inventoryChanges, loadoutChanges, combatEvents, coinChanges, customItemChanges, portraitChanges
     }
 
     /// Campaigns saved before inventories existed still load.
@@ -106,7 +110,8 @@ public struct Campaign: Identifiable, Hashable, Codable, Sendable {
             loadoutChanges: try container.decodeIfPresent([LoadoutChange].self, forKey: .loadoutChanges) ?? [],
             combatEvents: try container.decodeIfPresent([CombatEvent].self, forKey: .combatEvents) ?? [],
             coinChanges: try container.decodeIfPresent([CoinChange].self, forKey: .coinChanges) ?? [],
-            customItemChanges: try container.decodeIfPresent([CustomItemChange].self, forKey: .customItemChanges) ?? []
+            customItemChanges: try container.decodeIfPresent([CustomItemChange].self, forKey: .customItemChanges) ?? [],
+            portraitChanges: (try? container.decodeIfPresent([PortraitChange].self, forKey: .portraitChanges)) ?? []
         )
     }
 

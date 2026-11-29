@@ -120,6 +120,15 @@ struct ItemRow: View {
     let isEdited: Bool
 
     var body: some View {
+        HStack(spacing: 10) {
+            if item.picture != nil {
+                PictureThumbnail(picture: item.picture, systemImage: item.category.systemImage, size: 40)
+            }
+            details
+        }
+    }
+
+    private var details: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
                 Text(item.name).font(.serifBold(.headline))

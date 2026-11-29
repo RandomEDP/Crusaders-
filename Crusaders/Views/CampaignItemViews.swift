@@ -136,6 +136,9 @@ struct SimpleItemEditor: View {
                     TextField("e.g. Scorpion claw", text: $draft.name)
                         .accessibilityIdentifier("simpleItem.name")
                 }
+                ThemedSection("Picture") {
+                    PictureField(picture: $draft.picture, systemImage: draft.category.systemImage, identifier: "simpleItem")
+                }
                 ThemedSection("Description") {
                     TextField("What it is and what it's good for", text: $draft.description, axis: .vertical)
                         .lineLimit(3...8)
@@ -264,6 +267,11 @@ struct CampaignItemEditor: View {
                     } else {
                         Text("Simple or Martial in the sub-heading decides weapon proficiency, and Ranged makes it use Dexterity.")
                     }
+                }
+
+                ThemedSection("Picture") {
+                    PictureField(picture: $draft.picture, systemImage: draft.category.systemImage,
+                                 identifier: "campaignItemEditor")
                 }
 
                 ThemedSection("Value and weight") {
@@ -484,12 +492,17 @@ struct CustomItemDetail: View {
     let item: EquipmentItem
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            if !item.summary.isEmpty {
-                Text(item.summary)
+        HStack(alignment: .top, spacing: 8) {
+            if item.picture != nil {
+                PictureThumbnail(picture: item.picture, systemImage: item.category.systemImage, size: 40)
             }
-            if !item.description.isEmpty {
-                Text(item.description).lineLimit(4)
+            VStack(alignment: .leading, spacing: 2) {
+                if !item.summary.isEmpty {
+                    Text(item.summary)
+                }
+                if !item.description.isEmpty {
+                    Text(item.description).lineLimit(4)
+                }
             }
         }
         .font(.serif(.caption))
