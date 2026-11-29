@@ -167,6 +167,7 @@ final class CampaignCoinTests: XCTestCase {
 
     func testImportedCoinsArentAddedOnTopOfCoinsTheDMAlreadyGave() async throws {
         let (dm, player, hero) = try await importTable()
+        await dm.refresh()
         try await dm.giveCoins(44, of: .gp, to: "p1", inCampaign: "727272")
         await player.refresh()
         let result = try await player.bringImportedCoins(CoinPurse([.gp: 44]), characterID: hero.id, inCampaign: "727272")
