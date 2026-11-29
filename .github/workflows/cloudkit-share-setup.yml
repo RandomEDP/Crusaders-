@@ -1,0 +1,24 @@
+name: CloudKit share setup
+
+# One-off: adds CloudKit's cloudkit.share type to the Development schema so private chats can work
+# after Deploy Schema Changes. See scripts/cloudkit_share_setup.py and README "Campaign chat".
+# 1. Run it: the log prints an Apple sign-in link.
+# 2. Sign in, then save the address you land on as the repository secret CLOUDKIT_SIGNED_IN_URL.
+#    (A secret, not a workflow input, because inputs are visible to everyone with access to the repo.)
+# 3. Run it again, then delete the CLOUDKIT_SIGNED_IN_URL secret.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create a share in Development
+        env:
+          CLOUDKIT_DEV_API_TOKEN: ${{ secrets.CLOUDKIT_DEV_API_TOKEN }}
+          CLOUDKIT_SIGNED_IN_URL: ${{ secrets.CLOUDKIT_SIGNED_IN_URL }}
+        run: python3 scripts/cloudkit_share_setup.py

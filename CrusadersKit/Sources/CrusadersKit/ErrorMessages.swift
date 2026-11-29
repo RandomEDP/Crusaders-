@@ -52,6 +52,7 @@ extension ChatError: LocalizedError {
         case .onlyDungeonMasterCanNarrate: return "Only the Dungeon Master can narrate."
         case .privateChatNotReady: return "Your private chat opens once the Dungeon Master opens it on their phone. Pull down to check again."
         case .unavailable: return "Couldn't reach iCloud. Check you're online and signed in to iCloud, then try again."
+        case .iCloud(let step, let reason): return "Couldn't \(step). \(reason)"
         }
     }
 }
