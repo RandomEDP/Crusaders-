@@ -173,9 +173,9 @@ public struct Creature: Identifiable, Codable, Hashable, Sendable {
         self.description = description
     }
 
-    /// A blank creature for the creator to fill in, with a new unique id.
+    /// A blank creature for the creator to fill in, with a new unique id. Its hit points are a flat number.
     public static func newCustom(id: String = Creature.customPrefix + UUID().uuidString.lowercased()) -> Creature {
-        Creature(id: id, name: "", size: .medium, type: .humanoid, alignment: "neutral",
+        Creature(id: id, name: "", size: .medium, type: .humanoid, alignment: "neutral", hitPoints: 10, hitDice: "",
                  actions: [CreatureFeature(name: "Club", description: "Melee Weapon Attack: +2 to hit, reach 5 ft., one target. Hit: 2 (1d4) bludgeoning damage.")])
     }
 
@@ -209,7 +209,19 @@ public struct Creature: Identifiable, Codable, Hashable, Sendable {
         return "\(armorClass) (\(armorNote))"
     }
 
-    /// "7 (2d6)".
+    /// Creatures the creator makes or edits have flat hit points, with no hit dice. An SRD creature keeps its
+    /// built-in dice (shown as "7 (2d6)") only while its hit points are unchanged, since the dice would no longer match.
+    public func keepingHitDice(from original: Creature?) -> Creature {
+        var creature = self
+        if let original, original.hitPoints == hitPoints {
+            creature.hitDice = original.hitDice
+        } else {
+            creature.hitDice = ""
+        }
+        return creature
+    }
+
+    /// "7 (2d6)", or just "7" for flat hit points.
     public var hitPointsText: String {
         hitDice.isEmpty ? "\(hitPoints)" : "\(hitPoints) (\(hitDice))"
     }

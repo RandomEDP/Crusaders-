@@ -73,7 +73,7 @@ public final class CreatureLibrary {
         guard isCreator else { throw CreatureLibraryError.notCreator }
         let original = catalog.original(id: edited.id)
         guard original != nil || edited.isCustom else { throw CreatureLibraryError.unknownCreature }
-        let creature = try CreatureValidator.validated(edited)
+        let creature = try CreatureValidator.validated(edited).keepingHitDice(from: original)
         do {
             if creature == original {
                 try await store.remove(creatureID: creature.id)

@@ -4,7 +4,6 @@ public enum CreatureValidationError: Error, Equatable {
     case emptyName
     case armorClassOutOfRange
     case hitPointsOutOfRange
-    case invalidHitDice(String)
     case abilityOutOfRange(Ability)
     case invalidChallengeRating
     case emptySpeed
@@ -17,7 +16,6 @@ extension CreatureValidationError: LocalizedError {
         case .emptyName: return "Give the creature a name."
         case .armorClassOutOfRange: return "Armour Class must be between 1 and 30."
         case .hitPointsOutOfRange: return "Hit points must be between 1 and 1,000."
-        case .invalidHitDice(let text): return "\"\(text)\" isn't valid hit dice. Use dice like 2d6 or 19d12 + 133, or leave it blank."
         case .abilityOutOfRange(let ability): return "\(ability.name) must be between 1 and 30."
         case .invalidChallengeRating: return "Pick a challenge rating from 0 to 30."
         case .emptySpeed: return "Give the creature a speed, such as 30 ft."
@@ -27,12 +25,6 @@ extension CreatureValidationError: LocalizedError {
 }
 
 public enum CreatureValidator {
-    /// Dice like "2d6", "19d12 + 133" or "7d8 - 7".
-    public static func isValidHitDice(_ text: String) -> Bool {
-        let compact = text.replacingOccurrences(of: " ", with: "").lowercased()
-        return compact.range(of: #"^\d{1,3}d\d{1,3}([+-]\d{1,4})?$"#, options: .regularExpression) != nil
-    }
-
     /// Tidies a creature (trims text, drops empty optional text and blank features) and checks it makes sense.
     public static func validated(_ creature: Creature) throws -> Creature {
         var c = creature
@@ -57,7 +49,6 @@ public enum CreatureValidator {
         guard !c.name.isEmpty else { throw CreatureValidationError.emptyName }
         guard (1...30).contains(c.armorClass) else { throw CreatureValidationError.armorClassOutOfRange }
         guard (1...1000).contains(c.hitPoints) else { throw CreatureValidationError.hitPointsOutOfRange }
-        if !c.hitDice.isEmpty, !isValidHitDice(c.hitDice) { throw CreatureValidationError.invalidHitDice(c.hitDice) }
         for ability in Ability.allCases where !(1...30).contains(c.abilities[ability]) {
             throw CreatureValidationError.abilityOutOfRange(ability)
         }
