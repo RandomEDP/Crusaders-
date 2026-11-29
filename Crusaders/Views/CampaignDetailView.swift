@@ -23,6 +23,7 @@ struct CampaignDetailView: View {
     @State private var coinAction: CoinAction?
     @State private var campaignItemRoute: CampaignItemRoute?
     @State private var showsBattle = false
+    @State private var showsSounds = false
 
     /// How often an open campaign checks for changes, such as a fight starting or a player's initiative.
     static let refreshInterval: Duration = .seconds(10)
@@ -52,6 +53,18 @@ struct CampaignDetailView: View {
             .parchmentScreen()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                // The DM's sound settings: this phone plays the table's sound effects.
+                if manager.role(in: campaign) == .dungeonMaster {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            showsSounds = true
+                        } label: {
+                            Label("Sounds", systemImage: model.tableAudio.hubCampaignCode == code
+                                  ? "speaker.wave.3.fill" : "speaker.wave.2")
+                        }
+                        .accessibilityIdentifier("campaign.sounds")
+                    }
+                }
                 // The DM's shortcut back into the fight from any tab, e.g. after reading rolls in Chat.
                 if manager.role(in: campaign) == .dungeonMaster, campaign.activeFight != nil {
                     ToolbarItem(placement: .primaryAction) {
@@ -67,7 +80,13 @@ struct CampaignDetailView: View {
             .navigationDestination(isPresented: $showsBattle) {
                 BattleScreen(code: code)
             }
+            .sheet(isPresented: $showsSounds) {
+                TableSoundsView(code: code)
+                    .dialogHost()
+            }
             .task(id: code) {
+                // The DM's phone picks up playing the table's sounds where it left off.
+                model.resumeTableSoundsIfNeeded(inCampaign: code)
                 while !Task.isCancelled {
                     try? await Task.sleep(for: Self.refreshInterval)
                     if Task.isCancelled { break }
