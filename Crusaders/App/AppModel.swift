@@ -24,6 +24,8 @@ final class AppModel {
     let rules: RulesCatalog
     /// Rolls hit dice on level-up for characters that roll hit points.
     let diceRoller: DiceRoller
+    /// Sound effects for rolls, played by the DM's phone for the whole table (see `AppModel+TableSounds`).
+    let tableAudio: TableAudio
     /// The section open in the main navigation (the sidebar on a big display). Kept here so folding or
     /// unfolding iPhone Duo, which switches between sidebar and stack, never loses it.
     var selectedDestination: HomeDestination?
@@ -54,10 +56,12 @@ final class AppModel {
         creatureLibrary: CreatureLibrary? = nil,
         characterStore: CharacterStore? = nil,
         characterStorageMode: CharacterPersistence.Mode = .memory(reason: nil),
-        diceRoller: DiceRoller = .random
+        diceRoller: DiceRoller = .random,
+        tableAudio: TableAudio? = nil
     ) {
         self.roster = roster
         self.diceRoller = diceRoller
+        self.tableAudio = tableAudio ?? TableAudio(rules: rules)
         let campaigns = campaigns ?? CampaignManager.makeDefault()
         self.campaigns = campaigns
         self.chat = chat ?? CampaignChat.makeDefault(sharedThroughCloudKit: campaigns.isShared)
