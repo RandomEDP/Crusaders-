@@ -76,6 +76,12 @@ jobs:
           printf '%s\n' "$ASC_KEY_P8" > "$key_path"
           echo "ASC_KEY_PATH=$key_path" >> "$GITHUB_ENV"
 
+      # Each run's automatic signing makes a throwaway Apple Development certificate on this fresh runner.
+      # Apple caps how many there can be, so revoke the ones earlier runs made (see the script for details).
+      - name: Revoke development certificates from earlier runs
+        if: steps.gate.outputs.skip == 'false'
+        run: python3 scripts/revoke_ci_dev_certs.py
+
       - name: Archive
         if: steps.gate.outputs.skip == 'false'
         run: |
