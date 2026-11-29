@@ -65,6 +65,8 @@ public struct Campaign: Identifiable, Hashable, Codable, Sendable {
     public var combatEvents: [CombatEvent]
     /// Coins given, spent and exchanged, oldest first (see `purse(of:)`).
     public var coinChanges: [CoinChange]
+    /// Every version of the items the DM made for this campaign, oldest first (see `customItems`).
+    public var customItemChanges: [CustomItemChange]
 
     public init(
         name: String,
@@ -74,7 +76,8 @@ public struct Campaign: Identifiable, Hashable, Codable, Sendable {
         inventoryChanges: [InventoryChange] = [],
         loadoutChanges: [LoadoutChange] = [],
         combatEvents: [CombatEvent] = [],
-        coinChanges: [CoinChange] = []
+        coinChanges: [CoinChange] = [],
+        customItemChanges: [CustomItemChange] = []
     ) {
         self.name = name
         self.joinCode = joinCode
@@ -84,10 +87,11 @@ public struct Campaign: Identifiable, Hashable, Codable, Sendable {
         self.loadoutChanges = loadoutChanges
         self.combatEvents = combatEvents
         self.coinChanges = coinChanges
+        self.customItemChanges = customItemChanges
     }
 
     enum CodingKeys: String, CodingKey {
-        case name, joinCode, dungeonMaster, players, inventoryChanges, loadoutChanges, combatEvents, coinChanges
+        case name, joinCode, dungeonMaster, players, inventoryChanges, loadoutChanges, combatEvents, coinChanges, customItemChanges
     }
 
     /// Campaigns saved before inventories existed still load.
@@ -101,7 +105,8 @@ public struct Campaign: Identifiable, Hashable, Codable, Sendable {
             inventoryChanges: try container.decodeIfPresent([InventoryChange].self, forKey: .inventoryChanges) ?? [],
             loadoutChanges: try container.decodeIfPresent([LoadoutChange].self, forKey: .loadoutChanges) ?? [],
             combatEvents: try container.decodeIfPresent([CombatEvent].self, forKey: .combatEvents) ?? [],
-            coinChanges: try container.decodeIfPresent([CoinChange].self, forKey: .coinChanges) ?? []
+            coinChanges: try container.decodeIfPresent([CoinChange].self, forKey: .coinChanges) ?? [],
+            customItemChanges: try container.decodeIfPresent([CustomItemChange].self, forKey: .customItemChanges) ?? []
         )
     }
 
@@ -156,9 +161,9 @@ public struct Campaign: Identifiable, Hashable, Codable, Sendable {
         loadoutChanges.last { $0.playerID == playerID && allows($0) }?.loadout ?? .empty
     }
 
-    /// A player's worn and held items, checked against their inventory.
+    /// A player's worn and held items, checked against their inventory. The campaign's own items are added to `catalog`.
     public func equippedGear(of playerID: String, catalog: ItemCatalog) -> EquippedGear {
-        EquippedGear(loadout: loadout(of: playerID), inventory: inventory(of: playerID), catalog: catalog)
+        EquippedGear(loadout: loadout(of: playerID), inventory: inventory(of: playerID), catalog: itemCatalog(base: catalog))
     }
 
     // MARK: Coins

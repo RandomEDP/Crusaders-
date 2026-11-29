@@ -20,6 +20,12 @@ import CrusadersKit
 /// - `joinCode` (String, queryable), `playerID`, `authorID` (String), `changedAt` (Date),
 ///   `loadout` (String: the `Loadout` as JSON). The latest allowed change per player counts.
 ///
+/// Items the DM makes for one campaign reuse the `LoadoutChange` record type (so no new schema is needed),
+/// one record per saved version, named `campaignitem-<uuid>`, written by the DM:
+/// - `joinCode` (String, queryable), `playerID` (empty), `authorID` (String), `changedAt` (Date),
+///   `loadout` (String: the `CustomItemChange` as JSON). The latest version from the DM counts.
+///   Older app versions skip these records, because they only read records named `loadout-…`.
+///
 /// Record type `CombatEvent`, one per damage, healing, potion effect or round change, named `combat-<uuid>`:
 /// - `joinCode` (String, queryable), `playerID`, `authorID` (String), `changedAt` (Date),
 ///   `event` (String: the `CombatEvent` as JSON). The app ignores events the rules don't allow.
@@ -68,7 +74,11 @@ struct CloudKitCampaignDirectory: CampaignDirectory {
             campaign.apply(change)
         }
         // Equipment is optional: if the LoadoutChange record type isn't set up yet, campaigns still load.
-        for change in ((try? await records(type: Self.loadoutType, code: code)) ?? []).compactMap(Self.loadoutChange(from:)) {
+        let loadoutRecords = (try? await records(type: Self.loadoutType, code: code)) ?? []
+        for change in loadoutRecords.compactMap(Self.loadoutChange(from:)) {
+            campaign.apply(change)
+        }
+        for change in loadoutRecords.compactMap(Self.customItemChange(from:)) {
             campaign.apply(change)
         }
         for event in ((try? await records(type: Self.combatType, code: code)) ?? []).compactMap(Self.combatEvent(from:)) {
@@ -78,6 +88,17 @@ struct CloudKitCampaignDirectory: CampaignDirectory {
             campaign.apply(change)
         }
         return campaign
+    }
+
+    func record(_ change: CustomItemChange, inCampaignWithCode code: String) async throws -> Campaign {
+        let record = Self.customItemRecord(change, code: code)
+        let result = try await database.modifyRecords(saving: [record], deleting: [], savePolicy: .allKeys)
+        if let saveResult = result.saveResults[record.recordID] {
+            _ = try saveResult.get()
+        }
+        guard var updated = try await campaign(forJoinCode: code) else { throw CampaignError.campaignNotFound }
+        updated.apply(change)
+        return updated
     }
 
     func record(_ change: CoinChange, inCampaignWithCode code: String) async throws -> Campaign {
@@ -270,6 +291,38 @@ extension CloudKitCampaignDirectory {
               let json = record["loadout"] as? String,
               let loadout = try? JSONDecoder().decode(Loadout.self, from: Data(json.utf8)) else { return nil }
         return LoadoutChange(id: id, playerID: playerID, loadout: loadout, authorID: authorID, date: date)
+    }
+}
+
+extension CloudKitCampaignDirectory {
+    static let customItemPrefix = "campaignitem-"
+
+    /// A campaign item version, stored in a `LoadoutChange` record (see the type's notes).
+    static func customItemRecord(_ change: CustomItemChange, code: String) -> CKRecord {
+        let record = CKRecord(recordType: loadoutType,
+                              recordID: CKRecord.ID(recordName: "\(customItemPrefix)\(change.id.uuidString)"))
+        record["joinCode"] = code as CKRecordValue
+        record["playerID"] = "" as CKRecordValue
+        record["authorID"] = change.authorID as CKRecordValue
+        record["changedAt"] = change.date as CKRecordValue
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let json = (try? encoder.encode(change)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        record["loadout"] = json as CKRecordValue
+        return record
+    }
+
+    /// Author and date come from the record's own fields.
+    static func customItemChange(from record: CKRecord) -> CustomItemChange? {
+        let name = record.recordID.recordName
+        guard name.hasPrefix(customItemPrefix),
+              let id = UUID(uuidString: String(name.dropFirst(customItemPrefix.count))),
+              let json = record["loadout"] as? String,
+              var change = try? JSONDecoder().decode(CustomItemChange.self, from: Data(json.utf8)),
+              let authorID = record["authorID"] as? String,
+              let date = record["changedAt"] as? Date else { return nil }
+        change = CustomItemChange(id: id, item: change.item, isDeleted: change.isDeleted, authorID: authorID, date: date)
+        return change
     }
 }
 

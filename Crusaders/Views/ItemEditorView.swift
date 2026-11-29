@@ -179,7 +179,7 @@ struct ItemEditorView: View {
     }
 }
 
-private struct WeaponFields: View {
+struct WeaponFields: View {
     @Binding var weapon: WeaponStats
 
     var body: some View {
@@ -214,7 +214,7 @@ private struct WeaponFields: View {
     }
 }
 
-private struct ArmourFields: View {
+struct ArmourFields: View {
     @Binding var armour: ArmourStats
 
     var body: some View {

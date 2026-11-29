@@ -47,12 +47,24 @@ public struct GearItem: Hashable, Sendable {
     public let traits: MagicItemTraits
     /// Whether the character is attuned to it.
     public let isAttuned: Bool
+    /// For a campaign's own item: the Library item it was copied from (see `EquipmentItem.basedOn`).
+    public let template: EquipmentItem?
 
-    public init(item: EquipmentItem, base: EquipmentItem? = nil, isAttuned: Bool = false) {
+    public init(item: EquipmentItem, base: EquipmentItem? = nil, isAttuned: Bool = false, template: EquipmentItem? = nil) {
         self.item = item
         self.base = base
-        self.traits = MagicItemTraits.srd(item.id) ?? .none
         self.isAttuned = isAttuned
+        self.template = template
+        var traits = MagicItemTraits.srd(item.traitsID) ?? .none
+        // A campaign item's own +1 to +3 replaces whatever the copied item had.
+        if let bonus = item.magicBonus {
+            if (item.armour ?? base?.armour) != nil {
+                traits.armorClassBonus = bonus
+            } else {
+                traits.attackBonus = bonus
+            }
+        }
+        self.traits = traits
     }
 
     public var id: String { item.id }
@@ -93,8 +105,13 @@ public struct GearItem: Hashable, Sendable {
         (item.weapon != nil || item.armour != nil) ? item.group : (base?.group ?? item.group)
     }
 
-    /// The item whose name decides weapon proficiency (a +1 longsword is still a longsword).
-    public var proficiencyItem: EquipmentItem { (item.weapon != nil || item.armour != nil) ? item : (base ?? item) }
+    /// The item whose name decides weapon proficiency (a +1 longsword is still a longsword, and so is
+    /// a campaign's "Dragonbone Longsword" copied from one).
+    public var proficiencyItem: EquipmentItem {
+        guard item.weapon != nil || item.armour != nil else { return base ?? template ?? item }
+        if let template, template.weapon != nil || template.armour != nil { return template }
+        return item
+    }
 
     public var armorClassBonus: Int { magicIsActive ? traits.armorClassBonus : 0 }
     public var attackBonus: Int { magicIsActive ? traits.attackBonus : 0 }
@@ -118,7 +135,7 @@ public struct GearItem: Hashable, Sendable {
 
     /// The ordinary items this magic item can be made from. Empty for items that have their own stats.
     public static func baseOptions(for item: EquipmentItem, in catalog: ItemCatalog) -> [EquipmentItem] {
-        guard item.weapon == nil, item.armour == nil, let base = MagicItemTraits.srd(item.id)?.base else { return [] }
+        guard item.weapon == nil, item.armour == nil, let base = MagicItemTraits.srd(item.traitsID)?.base else { return [] }
         return base.options(in: catalog)
     }
 }
@@ -192,7 +209,8 @@ public struct Loadout: Codable, Hashable, Sendable {
         } else if options.count == 1 {
             base = options[0]
         }
-        return GearItem(item: item, base: base, isAttuned: isAttuned(itemID))
+        return GearItem(item: item, base: base, isAttuned: isAttuned(itemID),
+                        template: item.basedOn.flatMap { catalog.item(id: $0) })
     }
 
     private func name(_ itemID: String?, catalog: ItemCatalog) -> String {

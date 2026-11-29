@@ -232,6 +232,24 @@ final class AppModel {
                                     to: playerID, inCampaign: code)
     }
 
+    // MARK: The campaign's own items (made by the DM, never added to the Library)
+
+    /// Library items plus the campaign's own, for looking up what's in its inventories.
+    func itemCatalog(inCampaign code: String) -> ItemCatalog {
+        campaigns.campaign(code: code)?.itemCatalog(base: itemLibrary.catalog) ?? itemLibrary.catalog
+    }
+
+    /// The DM makes a new item for the campaign, or saves changes to one. Returns it as saved.
+    @discardableResult
+    func saveCustomItem(_ item: EquipmentItem, inCampaign code: String) async throws -> EquipmentItem {
+        try await campaigns.saveCustomItem(item, inCampaign: code)
+    }
+
+    /// The DM deletes one of the campaign's own items.
+    func deleteCustomItem(_ itemID: String, inCampaign code: String) async throws {
+        try await campaigns.deleteCustomItem(id: itemID, inCampaign: code)
+    }
+
     // MARK: Equipment (the player who owns the character, or the DM)
 
     @discardableResult
@@ -301,7 +319,8 @@ extension AppModel {
     /// Ammunition in the character's campaign inventory that a weapon can fire, ordinary ammunition first.
     func ammunition(_ kind: AmmoKind, for characterID: PlayerCharacter.ID, campaignCode: String? = nil) -> [AmmoStack] {
         guard let campaign = playedCampaign(for: characterID, code: campaignCode) else { return [] }
-        return AmmoStack.stacks(for: kind, in: campaign.inventory(of: campaigns.me.id), catalog: itemLibrary.catalog)
+        return AmmoStack.stacks(for: kind, in: campaign.inventory(of: campaigns.me.id),
+                                catalog: campaign.itemCatalog(base: itemLibrary.catalog))
     }
 
     /// Rolls an attack and posts it in the campaign's party chat. Bows, crossbows, slings and blowguns use one

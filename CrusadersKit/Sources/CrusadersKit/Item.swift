@@ -3,6 +3,8 @@ import Foundation
 /// The drop-down headers inside Library > Items.
 public enum ItemCategory: String, Codable, CaseIterable, Identifiable, Sendable {
     case weapons, armour, ammunition, potions, gear, tools
+    /// Loot and crafting materials a DM makes for their campaign, e.g. a scorpion claw. No SRD items use it.
+    case other
 
     public var id: String { rawValue }
 
@@ -14,6 +16,7 @@ public enum ItemCategory: String, Codable, CaseIterable, Identifiable, Sendable 
         case .potions: return "Potions"
         case .gear: return "Adventuring Gear"
         case .tools: return "Tools"
+        case .other: return "Treasure & Materials"
         }
     }
 
@@ -25,6 +28,7 @@ public enum ItemCategory: String, Codable, CaseIterable, Identifiable, Sendable 
         case .potions: return "flask"
         case .gear: return "backpack"
         case .tools: return "wrench.and.screwdriver"
+        case .other: return "diamond"
         }
     }
 }
@@ -199,10 +203,16 @@ public struct EquipmentItem: Identifiable, Codable, Hashable, Sendable {
     public var description: String
     public var weapon: WeaponStats?
     public var armour: ArmourStats?
+    /// For a campaign's own items: the Library item it was copied from, so it keeps that item's magic
+    /// (e.g. Flame Tongue's fire, a potion's healing) and weapon proficiency. Nil for Library items.
+    public var basedOn: String?
+    /// For a campaign's own items: a magic +1 to +3. Added to attack and damage rolls for a weapon,
+    /// or to Armor Class for armour and shields. Replaces the copied item's own bonus.
+    public var magicBonus: Int?
 
     public init(id: String, name: String, category: ItemCategory, group: String, cost: Cost? = nil, weight: Double? = nil,
                 rarity: Rarity? = nil, requiresAttunement: Bool = false, description: String = "",
-                weapon: WeaponStats? = nil, armour: ArmourStats? = nil) {
+                weapon: WeaponStats? = nil, armour: ArmourStats? = nil, basedOn: String? = nil, magicBonus: Int? = nil) {
         self.id = id
         self.name = name
         self.category = category
@@ -214,9 +224,15 @@ public struct EquipmentItem: Identifiable, Codable, Hashable, Sendable {
         self.description = description
         self.weapon = weapon
         self.armour = armour
+        self.basedOn = basedOn
+        self.magicBonus = magicBonus
     }
 
     public var isMagic: Bool { rarity != nil }
+
+    /// The id whose SRD magic (weapon and armour traits, potion effects) this item has: its own,
+    /// or the Library item a campaign item was copied from.
+    public var traitsID: String { basedOn ?? id }
 
     public var weightText: String? {
         guard let weight, weight > 0 else { return nil }
@@ -229,6 +245,7 @@ public struct EquipmentItem: Identifiable, Codable, Hashable, Sendable {
         var parts: [String] = []
         if let weapon { parts.append(weapon.damageText) }
         if let armour { parts.append("AC \(armour.armorClassText)") }
+        if let magicBonus, magicBonus != 0 { parts.append(magicBonus > 0 ? "+\(magicBonus)" : "\(magicBonus)") }
         if let rarity {
             parts.append(requiresAttunement ? "\(rarity.title), attunement" : rarity.title)
         }

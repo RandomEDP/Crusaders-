@@ -14,7 +14,8 @@ final class SRDItemDataTests: XCTestCase {
 
     func testLoadsEveryCategory() {
         XCTAssertGreaterThan(items.count, 250)
-        for category in ItemCategory.allCases {
+        // Treasure & Materials only holds items DMs make for their own campaigns.
+        for category in ItemCategory.allCases where category != .other {
             XCTAssertFalse(items.filter { $0.category == category }.isEmpty, "\(category) is empty")
         }
     }
