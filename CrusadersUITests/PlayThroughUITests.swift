@@ -146,9 +146,11 @@ final class PlayThroughUITests: XCTestCase {
         tap(app.buttons["inventory.giveCoins.ui-test-player"])
         type("5", into: app.textFields["coins.amount"])
         app.buttons["coins.apply"].tap()
-        let purse = app.descendants(matching: .any)["inventory.purse.ui-test-player"]
-        XCTAssertTrue(purse.waitForExistence(timeout: 5))
-        XCTAssertTrue(waitFor(purse, labelContaining: "5 gp"), purse.label)
+        // The purse is a Label, so its icon and text can both carry the identifier.
+        let purse = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "inventory.purse.ui-test-player", "5 gp"))
+            .firstMatch
+        XCTAssertTrue(purse.waitForExistence(timeout: 5), "Thorin's purse should show 5 gp")
 
         // Combat: a trap hits Thorin for 7.
         tap(app.buttons["Combat"])
