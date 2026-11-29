@@ -13,7 +13,9 @@ struct CampaignChatView: View {
     static let refreshInterval: Duration = .seconds(10)
 
     @Environment(AppModel.self) private var model
+    @Environment(\.dialogs) private var dialogs
     @State private var sending = false
+    @State private var startingSession = false
     @State private var errorMessage: String?
 
     var body: some View {
@@ -29,6 +31,7 @@ struct CampaignChatView: View {
                             .font(.serif(.footnote))
                             .foregroundStyle(Theme.inkSoft)
                             .accessibilityIdentifier("chat.audience")
+                        sessionRow(campaign: campaign, isDM: campaign.role(of: me.id) == .dungeonMaster)
                         if let problem = model.chat.problem(in: channel, campaign: campaign) {
                             Text(problem)
                                 .font(.serif(.footnote))
@@ -42,10 +45,16 @@ struct CampaignChatView: View {
                             .foregroundStyle(Theme.inkSoft)
                             .parchmentRow()
                     }
-                    ForEach(messages) { message in
-                        ChatMessageRow(message: message, isMine: message.senderID == me.id)
-                            .id(message.id)
-                            .parchmentRow()
+                    ForEach(campaign.chatTimeline(messages)) { item in
+                        switch item {
+                        case .message(let message):
+                            ChatMessageRow(message: message, isMine: message.senderID == me.id)
+                                .id(message.id)
+                                .parchmentRow()
+                        case .sessionDivider(let start):
+                            SessionDividerRow(start: start)
+                                .parchmentRow()
+                        }
                     }
                 }
                 .onChange(of: messages.last?.id) {
@@ -70,6 +79,53 @@ struct CampaignChatView: View {
             ContentUnavailableView("Chat not available", systemImage: "lock",
                                    description: Text(ChatError.notAllowed.localizedDescription))
                 .parchmentScreen()
+        }
+    }
+
+    /// The session counter, and for the DM the "New session" button.
+    @ViewBuilder
+    private func sessionRow(campaign: Campaign, isDM: Bool) -> some View {
+        HStack {
+            Label("Session \(campaign.currentSession)", systemImage: "calendar")
+                .font(.serifBold(.subheadline))
+                .accessibilityIdentifier("chat.session")
+            Spacer()
+            if isDM {
+                Button {
+                    confirmNewSession(campaign)
+                } label: {
+                    Label("New session", systemImage: "plus.circle")
+                        .font(.serif(.subheadline))
+                }
+                .buttonStyle(.bordered)
+                .disabled(startingSession)
+                .accessibilityIdentifier("chat.newSession")
+            }
+        }
+    }
+
+    private func confirmNewSession(_ campaign: Campaign) {
+        let next = campaign.currentSession + 1
+        dialogs.present(ThemedDialog(
+            title: "Start session \(next)?",
+            message: "A line goes under this session's messages in every chat, and everyone's notes word count starts again.",
+            systemImage: "calendar.badge.plus",
+            buttons: [DialogButton(title: "Start session \(next)", role: .primary, identifier: "dialog.startSession") {
+                Task { await startNewSession(campaign) }
+            }],
+            identifier: "dialog.newSession"
+        ))
+    }
+
+    private func startNewSession(_ campaign: Campaign) async {
+        guard !startingSession else { return }
+        startingSession = true
+        defer { startingSession = false }
+        do {
+            try await model.startNewSession(inCampaign: campaign.joinCode)
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 
@@ -146,6 +202,26 @@ struct CampaignChatView: View {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+}
+
+/// The line the DM's "New session" draws under the last session's messages.
+struct SessionDividerRow: View {
+    let start: SessionStart
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Rectangle().fill(Theme.crimson.opacity(0.6)).frame(height: 1)
+            Text(start.title)
+                .font(.gothic(.headline))
+                .foregroundStyle(Theme.crimson)
+                .fixedSize()
+            Rectangle().fill(Theme.crimson.opacity(0.6)).frame(height: 1)
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(start.title) started")
+        .accessibilityIdentifier("chat.sessionDivider")
     }
 }
 

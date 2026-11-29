@@ -89,6 +89,7 @@ struct CharacterSheetView: View {
             featuresSection(sheet)
         }
         detailsSections(sheet)
+        campaignLibrarySection
         attributionSection
     }
 
@@ -121,6 +122,7 @@ struct CharacterSheetView: View {
             spellsSection(sheet)
             featuresSection(sheet)
         }
+        campaignLibrarySection
         attributionSection
     }
 
@@ -138,6 +140,14 @@ struct CharacterSheetView: View {
             Text(RulesCatalog.srdAttribution)
                 .font(.serif(.footnote))
                 .foregroundStyle(Theme.inkSoft)
+        }
+    }
+
+    /// The character's maps and notes for this campaign. Only when the sheet was opened from a campaign.
+    @ViewBuilder
+    private var campaignLibrarySection: some View {
+        if let campaignCode {
+            CampaignLibrarySection(characterID: characterID, code: campaignCode)
         }
     }
 

@@ -47,6 +47,9 @@ public struct PlayerCharacter: Identifiable, Hashable, Codable, Sendable {
     public var importedSheet: ImportedSheet?
     /// Spell slots spent since the last rest, for spell levels 1st to 9th (see `spendSpellSlot`).
     public var spellSlotsUsed: [Int]
+    /// What the character has written down in each campaign (maps, creatures, characters, notes), by join code.
+    /// Only shown when the character is opened from that campaign.
+    public var campaignLibraries: [String: CampaignLibrary]
 
     public init(
         id: UUID = UUID(),
@@ -75,7 +78,8 @@ public struct PlayerCharacter: Identifiable, Hashable, Codable, Sendable {
         resources: [CharacterResource] = [],
         lore: CharacterLore = CharacterLore(),
         importedSheet: ImportedSheet? = nil,
-        spellSlotsUsed: [Int] = []
+        spellSlotsUsed: [Int] = [],
+        campaignLibraries: [String: CampaignLibrary] = [:]
     ) {
         self.id = id
         self.name = name
@@ -104,6 +108,7 @@ public struct PlayerCharacter: Identifiable, Hashable, Codable, Sendable {
         self.lore = lore
         self.importedSheet = importedSheet
         self.spellSlotsUsed = Array((spellSlotsUsed.map { max(0, $0) } + Array(repeating: 0, count: 9)).prefix(9))
+        self.campaignLibraries = campaignLibraries
     }
 
     enum CodingKeys: String, CodingKey {
@@ -112,7 +117,7 @@ public struct PlayerCharacter: Identifiable, Hashable, Codable, Sendable {
         case improvementPoints, skillProficiencies, experiencePoints, spellIDs
         case hitPointMethod, hitPointRolls, importedSheet
         case background, alignment, languages, feats, armorProficiencies, weaponProficiencies, toolProficiencies
-        case resources, lore, spellSlotsUsed
+        case resources, lore, spellSlotsUsed, campaignLibraries
     }
 
     /// Reads saved characters. Anything missing gets a default, so characters saved by
@@ -151,7 +156,8 @@ public struct PlayerCharacter: Identifiable, Hashable, Codable, Sendable {
             resources: try container.decodeIfPresent([CharacterResource].self, forKey: .resources) ?? [],
             lore: (try? container.decodeIfPresent(CharacterLore.self, forKey: .lore)) ?? CharacterLore(),
             importedSheet: importedSheet,
-            spellSlotsUsed: (try? container.decodeIfPresent([Int].self, forKey: .spellSlotsUsed)) ?? []
+            spellSlotsUsed: (try? container.decodeIfPresent([Int].self, forKey: .spellSlotsUsed)) ?? [],
+            campaignLibraries: (try? container.decodeIfPresent([String: CampaignLibrary].self, forKey: .campaignLibraries)) ?? [:]
         )
     }
 
