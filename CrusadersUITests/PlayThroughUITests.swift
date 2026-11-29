@@ -248,9 +248,10 @@ final class PlayThroughUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["battle.none"].waitForExistence(timeout: 5))
 
         // Back in the campaign, the DM narrates to Sam alone.
-        let campaignScreen = app.buttons["Chat"]
-        for _ in 0..<4 where !(campaignScreen.exists && campaignScreen.isHittable) { app.tapBack() }
-        tap(campaignScreen)
+        // The battle screen has its own Battle / Chat switch, so go back until the campaign's tabs show.
+        let combatTab = app.buttons["Combat"]
+        for _ in 0..<4 where !(combatTab.exists && combatTab.isHittable) { app.tapBack() }
+        tap(app.buttons["Chat"])
         tap(app.buttons["chat.channel.whisper-ui-test-player"])
         tap(app.buttons["chat.narrate"])
         sendChat("The imp's ashes whisper your name.")
