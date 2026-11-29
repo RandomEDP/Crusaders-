@@ -213,6 +213,24 @@ is needed**:
 - So the DM and the party see a character's picture, the player's app also writes a `LoadoutChange` record named
   `portrait-<uuid>` (the `PortraitChange` as JSON). Older app versions skip it.
 
+## Campaign library and sessions
+
+When a character sheet is opened from a campaign (Inventory > Open character sheet), it has a **Campaign library**
+section that only the player sees: **Maps** (any number; each has an optional picture with pins, plus its kingdoms
+and settlements), **Creatures** (starts empty, titled by creature name), **Characters** (people the party met) and
+**Notes**.
+
+- Creature entries: up to 50 words per point of Nature skill bonus. A bonus of 0 or less still gets 50 words.
+- Notes: 100 words per session per point of the higher of Wisdom and Intelligence (the score). A note from an
+  earlier session can be corrected but not made longer. Character entries: up to 1,000 words each.
+- Sessions: the DM's **New session** button at the top of every chat adds one. Each chat draws a "Session N" line
+  under the last session's messages, and everyone's notes allowance starts again.
+
+Storage needs no iCloud schema change: the library is saved inside the character's own record (`StoredCharacter`
+payload, private database), and a new session is a `CombatEvent` with kind `sessionStarted`. Map pictures are shrunk
+to 1600 px / 200 KB each, at most 450 KB of map pictures per character, so the character record stays under
+CloudKit's 1 MB.
+
 ## Look and feel
 
 The app uses an old-parchment theme. Everything lives in `Crusaders/Theme/Theme.swift`; the colours are in `CrusadersKit/Sources/CrusadersKit/Theme/ThemePalette.swift` so their contrast is unit tested (body text at least 7:1, everything else at least 4.5:1).

@@ -132,6 +132,12 @@ final class AppModel {
         persist(id)
     }
 
+    /// Changes a character and saves it, or changes nothing and rethrows if `change` throws.
+    func updateCharacterThrowing(_ id: PlayerCharacter.ID, _ change: (inout PlayerCharacter) throws -> Void) throws {
+        try roster.update(id: id) { try change(&$0) }
+        persist(id)
+    }
+
     // MARK: Import from D&D Beyond
 
     /// Reads a character sheet PDF (picked in Files, or shared to the app) and opens the review screen.

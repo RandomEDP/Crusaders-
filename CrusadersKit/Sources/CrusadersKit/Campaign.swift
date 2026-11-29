@@ -224,6 +224,7 @@ public struct Campaign: Identifiable, Hashable, Codable, Sendable {
         case .roundsAdvanced, .longRest: return false
         case .battleFolderSaved, .battleFolderDeleted, .fightStarted, .turnPassed, .creatureHitPoints, .fightEnded:
             return false
+        case .sessionStarted: return false
         default: return event.authorID == event.playerID && !event.playerID.isEmpty
         }
     }

@@ -115,6 +115,10 @@ public struct CombatEvent: Identifiable, Codable, Hashable, Sendable {
         /// Damage (negative) or healing (positive) for one of the fight's creatures (playerID is empty).
         case creatureHitPoints(fightID: UUID, creatureID: UUID, change: Int)
         case fightEnded(fightID: UUID)
+
+        /// The DM started session `number` of the campaign (playerID is empty). Shown as a line in the chat,
+        /// and it gives everyone a fresh notes allowance. Older app versions can't read it and skip it.
+        case sessionStarted(number: Int)
     }
 
     public let id: UUID

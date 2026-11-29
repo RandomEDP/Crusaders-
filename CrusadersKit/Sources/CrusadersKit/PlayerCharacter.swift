@@ -49,6 +49,9 @@ public struct PlayerCharacter: Identifiable, Hashable, Codable, Sendable {
     public var spellSlotsUsed: [Int]
     /// A small JPEG portrait the player picked (see `PictureLimits`). Shared with the DM in campaigns.
     public var picture: Data?
+    /// What the character has written down in each campaign (maps, creatures, characters, notes), by join code.
+    /// Only shown when the character is opened from that campaign.
+    public var campaignLibraries: [String: CampaignLibrary]
 
     public init(
         id: UUID = UUID(),
@@ -78,7 +81,8 @@ public struct PlayerCharacter: Identifiable, Hashable, Codable, Sendable {
         lore: CharacterLore = CharacterLore(),
         importedSheet: ImportedSheet? = nil,
         spellSlotsUsed: [Int] = [],
-        picture: Data? = nil
+        picture: Data? = nil,
+        campaignLibraries: [String: CampaignLibrary] = [:]
     ) {
         self.id = id
         self.name = name
@@ -108,6 +112,7 @@ public struct PlayerCharacter: Identifiable, Hashable, Codable, Sendable {
         self.importedSheet = importedSheet
         self.spellSlotsUsed = Array((spellSlotsUsed.map { max(0, $0) } + Array(repeating: 0, count: 9)).prefix(9))
         self.picture = picture
+        self.campaignLibraries = campaignLibraries
     }
 
     enum CodingKeys: String, CodingKey {
@@ -116,7 +121,7 @@ public struct PlayerCharacter: Identifiable, Hashable, Codable, Sendable {
         case improvementPoints, skillProficiencies, experiencePoints, spellIDs
         case hitPointMethod, hitPointRolls, importedSheet
         case background, alignment, languages, feats, armorProficiencies, weaponProficiencies, toolProficiencies
-        case resources, lore, spellSlotsUsed, picture
+        case resources, lore, spellSlotsUsed, picture, campaignLibraries
     }
 
     /// Reads saved characters. Anything missing gets a default, so characters saved by
@@ -156,7 +161,8 @@ public struct PlayerCharacter: Identifiable, Hashable, Codable, Sendable {
             lore: (try? container.decodeIfPresent(CharacterLore.self, forKey: .lore)) ?? CharacterLore(),
             importedSheet: importedSheet,
             spellSlotsUsed: (try? container.decodeIfPresent([Int].self, forKey: .spellSlotsUsed)) ?? [],
-            picture: (try? container.decodeIfPresent(Data.self, forKey: .picture)) ?? nil
+            picture: (try? container.decodeIfPresent(Data.self, forKey: .picture)) ?? nil,
+            campaignLibraries: (try? container.decodeIfPresent([String: CampaignLibrary].self, forKey: .campaignLibraries)) ?? [:]
         )
     }
 
