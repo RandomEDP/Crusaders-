@@ -21,7 +21,8 @@ struct BuiltInSound: Decodable, Identifiable, Hashable {
 /// The table's sound, on the DM's phone (the one connected to the room's AirPlay speaker):
 /// - a sound for every spell, attack and ability anyone rolls, by watching the party chat;
 /// - the DM's own imported effects (a soundboard) and music, in playlists;
-/// - fight music that starts with Start fight and goes back to the earlier music afterwards.
+/// - cut scenes: one tap sets the music, the HomeKit lights and a sting, and the fight scene runs by itself
+///   on Start fight, going back to the earlier scene afterwards.
 /// Everything here stays on this phone; imported files never go to iCloud.
 @MainActor
 @Observable
@@ -73,7 +74,13 @@ final class TableAudio {
     /// Newest first, at most 8.
     private(set) var recentlyPlayed: [Played] = []
     private(set) var nowPlaying: NowPlaying?
+    /// The cut scene running now, as far as the app knows.
+    private(set) var currentSceneID: UUID?
     private(set) var problem: String?
+    /// Set when the lights didn't follow the last cut scene.
+    private(set) var lightsProblem: String?
+    /// The DM's Home app lights and scenes.
+    let lights: HomeLightsService
 
     private let output: SoundOutput
     private let defaults: UserDefaults
@@ -84,6 +91,7 @@ final class TableAudio {
     private var hubTask: Task<Void, Never>?
     private var watcher = TableSoundWatcher()
     private var director = MusicDirector()
+    private var sceneDirector = SceneDirector()
     private var queue: PlaylistQueue?
 
     private enum Keys {
@@ -92,9 +100,10 @@ final class TableAudio {
         static let hubCampaign = "tableAudio.hubCampaign"
     }
 
-    init(output: SoundOutput? = nil, defaults: UserDefaults = .standard, bundle: Bundle = .main,
-         folder: URL? = nil, rules: RulesCatalog = .srd) {
+    init(output: SoundOutput? = nil, lights: HomeLightsService? = nil, defaults: UserDefaults = .standard,
+         bundle: Bundle = .main, folder: URL? = nil, rules: RulesCatalog = .srd) {
         self.output = output ?? EngineSoundOutput()
+        self.lights = lights ?? HomeLightsFactory.makeDefault(bundle: bundle)
         self.defaults = defaults
         self.bundle = bundle
         self.rules = rules
@@ -107,6 +116,7 @@ final class TableAudio {
         self.effectsVolume = defaults.object(forKey: Keys.effectsVolume) as? Double ?? 0.7
         self.mixesWithOtherApps = defaults.object(forKey: Keys.mixesWithOtherApps) as? Bool ?? false
         director = MusicDirector(fightPlaylistID: library.fightPlaylistID, afterFight: library.afterFight)
+        sceneDirector = SceneDirector(fightSceneID: library.fightSceneID, afterFight: library.afterFightScene)
     }
 
     static var defaultFolder: URL {
@@ -122,10 +132,12 @@ final class TableAudio {
         return manifest.sounds
     }
 
-    /// A first library that works out of the box: a playlist per built-in music bed, Battle for fights.
+    /// A first library that works out of the box: a playlist and a cut scene per built-in music bed,
+    /// with Battle running when a fight starts.
     static func starterLibrary(builtIn: [BuiltInSound]) -> TableAudioLibrary {
         let playlists = builtIn.filter(\.isMusic).map { Playlist(name: $0.title, trackIDs: [$0.name]) }
-        return TableAudioLibrary(playlists: playlists, fightPlaylistID: playlists.first { $0.name == "Battle" }?.id)
+        let scenes = TableAudioLibrary.starterCutScenes(for: playlists)
+        return TableAudioLibrary(playlists: playlists, cutScenes: scenes, fightSceneID: scenes.first { $0.name == "Battle" }?.id)
     }
 
     private static func makeBoard(builtIn: [BuiltInSound], library: TableAudioLibrary, rules: RulesCatalog) -> SoundBoard {
@@ -146,6 +158,8 @@ final class TableAudio {
         board = Self.makeBoard(builtIn: builtIn, library: library, rules: rules)
         director.fightPlaylistID = library.fightPlaylistID
         director.afterFight = library.afterFight
+        sceneDirector.fightSceneID = library.fightSceneID
+        sceneDirector.afterFight = library.afterFightScene
         output.setMusicVolume(Float(library.musicVolume))
         do {
             try prepareFolder()
@@ -375,6 +389,7 @@ final class TableAudio {
         defaults.set(code, forKey: Keys.hubCampaign)
         watcher = TableSoundWatcher()
         director = MusicDirector(fightPlaylistID: library.fightPlaylistID, afterFight: library.afterFight)
+        sceneDirector = SceneDirector(fightSceneID: library.fightSceneID, afterFight: library.afterFightScene)
         // Keep the screen on: a locked phone checks the chat less reliably.
         UIApplication.shared.isIdleTimerDisabled = true
         hubTask = Task { [weak self] in
@@ -397,6 +412,54 @@ final class TableAudio {
         case .stop?: stopMusic()
         case nil: break
         }
+        if let scene = sceneDirector.update(activeFightID: state.activeFightID, currentScene: currentSceneID) {
+            runCutScene(scene)
+        }
+    }
+
+    // MARK: Cut scenes
+
+    /// Sets the room for a cut scene: the sting, then the music, then the lights (which can take a moment;
+    /// the returned task finishes when they have).
+    @discardableResult
+    func runCutScene(_ id: UUID) -> Task<Void, Never>? {
+        guard let scene = library.cutScene(id) else { return nil }
+        currentSceneID = id
+        if let sting = scene.stingID { playEffect(sting) }
+        switch scene.music {
+        case .keep: break
+        case .stop: stopMusic()
+        case .playlist(let playlistID):
+            if playingPlaylistID != playlistID { playPlaylist(playlistID) }
+        }
+        guard scene.changesLights else { return nil }
+        let roomLights = library.roomLightIDs
+        return Task { [weak self] in
+            guard let self else { return }
+            do {
+                if let homeScene = scene.homeSceneID { try await self.lights.runScene(id: homeScene) }
+                if let mood = scene.lightMood, !roomLights.isEmpty { try await self.lights.apply(mood, to: roomLights) }
+                self.lightsProblem = nil
+            } catch {
+                self.lightsProblem = "Lights for \(scene.name): \(error.localizedDescription)"
+            }
+        }
+    }
+
+    /// Adds or replaces a cut scene.
+    func saveCutScene(_ scene: CutScene) {
+        update { library in
+            if let index = library.cutScenes.firstIndex(where: { $0.id == scene.id }) {
+                library.cutScenes[index] = scene
+            } else {
+                library.cutScenes.append(scene)
+            }
+        }
+    }
+
+    func deleteCutScene(_ id: UUID) {
+        if currentSceneID == id { currentSceneID = nil }
+        update { $0.removeCutScene(id) }
     }
 
     func stopHub(remember: Bool = true) {

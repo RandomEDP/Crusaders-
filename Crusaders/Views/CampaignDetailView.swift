@@ -23,7 +23,7 @@ struct CampaignDetailView: View {
     @State private var coinAction: CoinAction?
     @State private var campaignItemRoute: CampaignItemRoute?
     @State private var showsBattle = false
-    @State private var showsSounds = false
+    @State private var showsTable = false
 
     /// How often an open campaign checks for changes, such as a fight starting or a player's initiative.
     static let refreshInterval: Duration = .seconds(10)
@@ -53,16 +53,16 @@ struct CampaignDetailView: View {
             .parchmentScreen()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                // The DM's sound settings: this phone plays the table's sound effects.
+                // The DM's table dashboard: cut scenes, music, lights and the sound for everyone's rolls.
                 if manager.role(in: campaign) == .dungeonMaster {
                     ToolbarItem(placement: .primaryAction) {
                         Button {
-                            showsSounds = true
+                            showsTable = true
                         } label: {
-                            Label("Sounds", systemImage: model.tableAudio.hubCampaignCode == code
-                                  ? "speaker.wave.3.fill" : "speaker.wave.2")
+                            Label("Table", systemImage: model.tableAudio.hubCampaignCode == code
+                                  ? "speaker.wave.3.fill" : "theatermasks")
                         }
-                        .accessibilityIdentifier("campaign.sounds")
+                        .accessibilityIdentifier("campaign.table")
                     }
                 }
                 // The DM's shortcut back into the fight from any tab, e.g. after reading rolls in Chat.
@@ -80,9 +80,8 @@ struct CampaignDetailView: View {
             .navigationDestination(isPresented: $showsBattle) {
                 BattleScreen(code: code)
             }
-            .sheet(isPresented: $showsSounds) {
-                TableSoundsView(code: code)
-                    .dialogHost()
+            .navigationDestination(isPresented: $showsTable) {
+                TableDashboardView(code: code)
             }
             .task(id: code) {
                 // The DM's phone picks up playing the table's sounds where it left off.

@@ -15,14 +15,19 @@ final class TableSoundsUITests: XCTestCase {
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Test Table")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         row.tap()
-        let sounds = app.buttons["campaign.sounds"]
-        XCTAssertTrue(sounds.waitForExistence(timeout: 5))
-        sounds.tap()
+        let table = app.buttons["campaign.table"]
+        XCTAssertTrue(table.waitForExistence(timeout: 5))
+        table.tap()
+        let setup = app.buttons["dashboard.setup"]
+        XCTAssertTrue(setup.waitForExistence(timeout: 5))
+        setup.tap()
     }
 
     /// Scrolls the list with short drags (a swipe flings past rows) until `element` is on screen.
     private func scrollTo(_ element: XCUIElement, up: Bool = false, file: StaticString = #filePath, line: UInt = #line) {
-        let list = app.collectionViews.firstMatch
+        // The sheet's list sits on top of the dashboard's, so it's the last one.
+        let lists = app.collectionViews
+        let list = lists.element(boundBy: max(0, lists.count - 1))
         let from = CGVector(dx: 0.5, dy: up ? 0.35 : 0.75), to = CGVector(dx: 0.5, dy: up ? 0.75 : 0.35)
         for _ in 0..<20 where !(element.exists && element.isHittable) {
             list.coordinate(withNormalizedOffset: from).press(forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: to))

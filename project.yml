@@ -34,6 +34,10 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         ITSAppUsesNonExemptEncryption: false
         CrusadersCloudKitEnabled: $(CLOUDKIT_ENABLED)
+        # HomeKit lights in cut scenes (Views/Sound). YES only once the App ID has the HomeKit capability
+        # and Crusaders.entitlements has com.apple.developer.homekit; until then the app shows lights as unavailable.
+        CrusadersHomeKitEnabled: $(HOMEKIT_ENABLED)
+        NSHomeKitUsageDescription: Crusaders changes the lights in your game room when the Dungeon Master starts a cut scene, such as candlelight for a tavern or red for a fight.
         # audio: the table's music keeps playing when the DM's screen locks (Views/Sound).
         UIBackgroundModes: [remote-notification, audio]
         # Private DM-to-player chats are CloudKit shares (see CloudKitChatService).
@@ -64,6 +68,7 @@ targets:
         # Release builds use it; Debug builds only with the -useCloudKit launch argument.
         CODE_SIGN_ENTITLEMENTS: Crusaders/Crusaders.entitlements
         CLOUDKIT_ENABLED: YES
+        HOMEKIT_ENABLED: NO
 
   CrusadersTests:
     type: bundle.unit-test
