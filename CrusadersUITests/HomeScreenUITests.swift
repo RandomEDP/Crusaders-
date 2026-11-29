@@ -475,8 +475,9 @@ final class HomeScreenUITests: XCTestCase {
         app.buttons["combat.nextRound"].tap()
         XCTAssertTrue(app.staticTexts["Round 1"].waitForExistence(timeout: 5))
 
+        // Below the Battles section, so on a short display it starts off screen.
         let damage = app.buttons["combat.damage.ui-test-player"]
-        XCTAssertTrue(damage.waitForExistence(timeout: 5))
+        scrollUntilHittable(damage)
         damage.tap()
         let amount = app.textFields["combat.amount"]
         XCTAssertTrue(amount.waitForExistence(timeout: 5))
