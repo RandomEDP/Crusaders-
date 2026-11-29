@@ -162,7 +162,10 @@ final class PlayThroughUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["7 damage taken"].waitForExistence(timeout: 5))
 
         // Thorin drinks the potion; Sam rolled 2d4 at the table and got 5, so 7 back.
-        tap(app.buttons["Inventory"])
+        // On a short screen the tabs scrolled away with the party list, so bring them back first.
+        let inventoryTab = app.buttons["Inventory"]
+        if !(inventoryTab.exists && inventoryTab.isHittable) { scrollTo(inventoryTab, upwards: true) }
+        tap(inventoryTab)
         tap(app.buttons["inventory.use.potion-of-healing"])
         tap(app.buttons["dice.atTable"])
         let instruction = app.staticTexts["dice.instruction"]
