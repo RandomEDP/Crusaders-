@@ -77,6 +77,7 @@ struct CreatureDetailView: View {
                 }
                 .sheet(isPresented: $isEditing) {
                     CreatureEditorView(creature: creature, isNew: false, onDelete: { dismiss() })
+                        .dialogHost()
                 }
             } else {
                 ContentUnavailableView("Creature not found", systemImage: "questionmark.square.dashed")

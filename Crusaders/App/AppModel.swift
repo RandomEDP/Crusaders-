@@ -178,11 +178,22 @@ final class AppModel {
         return campaign.equippedGear(of: campaigns.me.id, catalog: itemLibrary.catalog)
     }
 
-    /// Adds XP. Returns what the new levels unlock, or nil if the character didn't level up.
-    @discardableResult
-    func addExperience(_ amount: Int, to id: PlayerCharacter.ID) throws -> LevelUpSummary? {
+    /// The hit dice adding this XP would roll (characters that roll hit points), for the dice prompt.
+    func experienceDice(_ amount: Int, to id: PlayerCharacter.ID) -> (DiceRoller) -> Void {
         let hitDie = rules.characterClass(id: roster.character(id: id)?.classID)?.hitDie ?? 8
-        let roller = diceRoller
+        let start = roster.character(id: id)
+        return { roller in
+            guard var character = start, (try? character.addExperience(amount)) != nil else { return }
+            character.rollMissingHitPoints(hitDie: hitDie, roller: roller)
+        }
+    }
+
+    /// Adds XP. Returns what the new levels unlock, or nil if the character didn't level up.
+    /// `roller` is for dice thrown at the table; nil rolls in the app.
+    @discardableResult
+    func addExperience(_ amount: Int, to id: PlayerCharacter.ID, roller: DiceRoller? = nil) throws -> LevelUpSummary? {
+        let hitDie = rules.characterClass(id: roster.character(id: id)?.classID)?.hitDie ?? 8
+        let roller = roller ?? diceRoller
         let gained = try roster.update(id: id) { character -> ClosedRange<Int>? in
             let gained = try character.addExperience(amount)
             character.rollMissingHitPoints(hitDie: hitDie, roller: roller)
@@ -281,10 +292,20 @@ final class AppModel {
 
     // MARK: Combat
 
+    /// The dice drinking this potion rolls, for the dice prompt.
+    func potionDice(_ itemID: String, named name: String) -> (DiceRoller) -> Void {
+        let effect = PotionEffect.srd(itemID)
+        return { roller in
+            _ = effect?.events(itemName: name, playerID: "", authorID: "", round: 0, roller: roller)
+        }
+    }
+
     /// Drinks a potion from a character's inventory and applies its effects.
+    /// `roller` is for dice thrown at the table; nil rolls in the app.
     @discardableResult
-    func usePotion(_ itemID: String, for playerID: String, inCampaign code: String) async throws -> Campaign {
-        try await campaigns.usePotion(itemID: itemID, for: playerID, inCampaign: code, roller: diceRoller)
+    func usePotion(_ itemID: String, for playerID: String, inCampaign code: String,
+                   roller: DiceRoller? = nil) async throws -> Campaign {
+        try await campaigns.usePotion(itemID: itemID, for: playerID, inCampaign: code, roller: roller ?? diceRoller)
     }
 
     /// On a player's phone: tells the DM this character's max HP and AC in the campaign, if they changed.
@@ -323,49 +344,82 @@ extension AppModel {
                                 catalog: campaign.itemCatalog(base: itemLibrary.catalog))
     }
 
+    /// The ammunition an attack would use: the stack picked, or the first that fits. Nil for weapons without ammunition.
+    private func ammoStack(for attack: AttackOption, characterID: PlayerCharacter.ID, campaign: Campaign?,
+                           ammoItemID: String?) throws -> AmmoStack? {
+        guard let kind = attack.ammunition else { return nil }
+        guard let campaign else { throw ActionError.ammunitionNeedsCampaign }
+        let stacks = ammunition(kind, for: characterID, campaignCode: campaign.joinCode)
+        guard let stack = stacks.first(where: { $0.itemID == ammoItemID }) ?? stacks.first else {
+            throw ActionError.noAmmunition(kind)
+        }
+        return stack
+    }
+
+    /// The dice an attack rolls, for the dice prompt. Changes nothing.
+    func attackDice(_ attack: AttackOption, characterID: PlayerCharacter.ID, campaignCode: String? = nil,
+                    mode: RollMode = .normal, ammoItemID: String? = nil) -> (DiceRoller) -> Void {
+        let campaign = playedCampaign(for: characterID, code: campaignCode)
+        let bonus = (try? ammoStack(for: attack, characterID: characterID, campaign: campaign, ammoItemID: ammoItemID))?.bonus ?? 0
+        return { roller in _ = attack.roll(mode: mode, extraBonus: bonus, using: roller) }
+    }
+
     /// Rolls an attack and posts it in the campaign's party chat. Bows, crossbows, slings and blowguns use one
     /// piece of ammunition from the inventory (`ammoItemID`, or the first that fits), and can't fire without it.
+    /// `roller` is for dice thrown at the table; nil rolls in the app.
     func rollAttack(_ attack: AttackOption, characterID: PlayerCharacter.ID, campaignCode: String? = nil,
-                    mode: RollMode = .normal, ammoItemID: String? = nil) async throws -> ActionOutcome {
+                    mode: RollMode = .normal, ammoItemID: String? = nil, roller: DiceRoller? = nil) async throws -> ActionOutcome {
         guard let character = character(id: characterID) else { throw CharacterError.characterNotFound }
         let campaign = playedCampaign(for: characterID, code: campaignCode)
-        var stack: AmmoStack?
-        if let kind = attack.ammunition {
-            guard let campaign else { throw ActionError.ammunitionNeedsCampaign }
-            let stacks = ammunition(kind, for: characterID, campaignCode: campaign.joinCode)
-            stack = stacks.first { $0.itemID == ammoItemID } ?? stacks.first
-            guard let stack else { throw ActionError.noAmmunition(kind) }
+        let stack = try ammoStack(for: attack, characterID: characterID, campaign: campaign, ammoItemID: ammoItemID)
+        if let stack, let campaign {
             try await campaigns.removeItem(itemID: stack.itemID, quantity: 1, from: campaigns.me.id, inCampaign: campaign.joinCode)
         }
-        let result = attack.roll(mode: mode, extraBonus: stack?.bonus ?? 0, using: diceRoller)
+        let roller = roller ?? diceRoller
+        let result = attack.roll(mode: mode, extraBonus: stack?.bonus ?? 0, using: roller)
         let text = result.chatText(characterName: character.name, ammoName: stack?.name,
                                    ammoLeft: stack.map { $0.quantity - 1 })
-        return await post(text, campaign: campaign)
+        return await post(text, campaign: campaign, atTable: roller.isAtTable)
+    }
+
+    /// How an SRD spell would be cast with a slot of `slotLevel`, or nil when the character isn't found.
+    func spellCast(_ spell: Spell, slotLevel: Int?, characterID: PlayerCharacter.ID, campaignCode: String? = nil) -> SpellCast? {
+        guard let sheet = sheet(for: characterID, campaignCode: campaignCode) else { return nil }
+        return sheet.cast(spell, slotLevel: spell.isCantrip ? nil : (slotLevel ?? spell.level))
+    }
+
+    /// How a spell printed on an imported sheet would be cast (its SRD version when there is one).
+    func spellCast(imported spell: ImportedSheet.SpellEntry, slotLevel: Int?, characterID: PlayerCharacter.ID,
+                   campaignCode: String? = nil) -> SpellCast? {
+        if let id = spell.srdID, let srd = rules.spells(ids: [id]).first {
+            return spellCast(srd, slotLevel: slotLevel, characterID: characterID, campaignCode: campaignCode)
+        }
+        return sheet(for: characterID, campaignCode: campaignCode)?.cast(imported: spell, slotLevel: slotLevel)
     }
 
     /// Casts a spell: spends a slot of `slotLevel` (cantrips are free), rolls its attack, damage or healing,
     /// and posts it in the party chat. Throws, spending nothing, when no slot of that level is left.
     func castSpell(_ spell: Spell, slotLevel: Int?, characterID: PlayerCharacter.ID, campaignCode: String? = nil,
-                   mode: RollMode = .normal) async throws -> ActionOutcome {
-        guard let sheet = sheet(for: characterID, campaignCode: campaignCode) else { throw CharacterError.characterNotFound }
-        let slot = spell.isCantrip ? nil : (slotLevel ?? spell.level)
-        return try await cast(sheet.cast(spell, slotLevel: slot), sheet: sheet, characterID: characterID,
-                              campaignCode: campaignCode, mode: mode)
+                   mode: RollMode = .normal, roller: DiceRoller? = nil) async throws -> ActionOutcome {
+        guard let sheet = sheet(for: characterID, campaignCode: campaignCode),
+              let cast = spellCast(spell, slotLevel: slotLevel, characterID: characterID, campaignCode: campaignCode)
+        else { throw CharacterError.characterNotFound }
+        return try await self.cast(cast, sheet: sheet, characterID: characterID, campaignCode: campaignCode,
+                                   mode: mode, roller: roller)
     }
 
     /// Casts a spell printed on an imported sheet that has no SRD match.
     func castSpell(imported spell: ImportedSheet.SpellEntry, slotLevel: Int?, characterID: PlayerCharacter.ID,
-                   campaignCode: String? = nil, mode: RollMode = .normal) async throws -> ActionOutcome {
-        guard let sheet = sheet(for: characterID, campaignCode: campaignCode) else { throw CharacterError.characterNotFound }
-        if let id = spell.srdID, let srd = rules.spells(ids: [id]).first {
-            return try await castSpell(srd, slotLevel: slotLevel, characterID: characterID, campaignCode: campaignCode, mode: mode)
-        }
-        return try await cast(sheet.cast(imported: spell, slotLevel: slotLevel), sheet: sheet, characterID: characterID,
-                              campaignCode: campaignCode, mode: mode)
+                   campaignCode: String? = nil, mode: RollMode = .normal, roller: DiceRoller? = nil) async throws -> ActionOutcome {
+        guard let sheet = sheet(for: characterID, campaignCode: campaignCode),
+              let cast = spellCast(imported: spell, slotLevel: slotLevel, characterID: characterID, campaignCode: campaignCode)
+        else { throw CharacterError.characterNotFound }
+        return try await self.cast(cast, sheet: sheet, characterID: characterID, campaignCode: campaignCode,
+                                   mode: mode, roller: roller)
     }
 
     private func cast(_ cast: SpellCast, sheet: CharacterSheet, characterID: PlayerCharacter.ID,
-                      campaignCode: String?, mode: RollMode) async throws -> ActionOutcome {
+                      campaignCode: String?, mode: RollMode, roller: DiceRoller?) async throws -> ActionOutcome {
         var slotsLeft: Int?
         if let slot = cast.slotLevel {
             let maximum = sheet.spellSlotMaximums[slot - 1]
@@ -373,8 +427,9 @@ extension AppModel {
             persist(characterID)
             slotsLeft = self.sheet(for: characterID, campaignCode: campaignCode)?.spellSlotsLeft(atLevel: slot)
         }
-        let text = cast.roll(mode: mode, using: diceRoller).chatText(characterName: sheet.character.name, slotsLeft: slotsLeft)
-        return await post(text, campaign: playedCampaign(for: characterID, code: campaignCode))
+        let roller = roller ?? diceRoller
+        let text = cast.roll(mode: mode, using: roller).chatText(characterName: sheet.character.name, slotsLeft: slotsLeft)
+        return await post(text, campaign: playedCampaign(for: characterID, code: campaignCode), atTable: roller.isAtTable)
     }
 
     /// Gives back a spell slot (for a mis-tap).
@@ -382,19 +437,27 @@ extension AppModel {
         updateCharacter(characterID) { $0.restoreSpellSlot(level: level) }
     }
 
+    /// The dice using an ability rolls (any written in its detail), for the dice prompt.
+    func abilityDice(_ resourceID: CharacterResource.ID, characterID: PlayerCharacter.ID) -> (DiceRoller) -> Void {
+        let resource = character(id: characterID)?.resources.first { $0.id == resourceID }
+        return { roller in _ = resource?.useText(characterName: "", remaining: 0, roller: roller) }
+    }
+
     /// Uses an ability with limited uses (Breath Weapon, Sorcery Points), rolls any dice in its detail,
     /// and posts it in the party chat. Throws, spending nothing, when no uses are left.
     func useAbility(_ resourceID: CharacterResource.ID, characterID: PlayerCharacter.ID,
-                    campaignCode: String? = nil) async throws -> ActionOutcome {
+                    campaignCode: String? = nil, roller: DiceRoller? = nil) async throws -> ActionOutcome {
         guard let character = character(id: characterID) else { throw CharacterError.characterNotFound }
         let used = try roster.update(id: characterID) { try $0.spendResource(resourceID) }
         persist(characterID)
-        let text = used.useText(characterName: character.name, remaining: used.remaining, roller: diceRoller)
-        return await post(text, campaign: playedCampaign(for: characterID, code: campaignCode))
+        let roller = roller ?? diceRoller
+        let text = used.useText(characterName: character.name, remaining: used.remaining, roller: roller)
+        return await post(text, campaign: playedCampaign(for: characterID, code: campaignCode), atTable: roller.isAtTable)
     }
 
     /// Posts a roll in the party chat, when the character is in a campaign.
-    private func post(_ text: String, campaign: Campaign?) async -> ActionOutcome {
+    private func post(_ text: String, campaign: Campaign?, atTable: Bool = false) async -> ActionOutcome {
+        let text = atTable ? text + "\n🎲 Rolled at the table" : text
         guard let code = campaign?.joinCode, let latest = campaigns.campaign(code: code) else {
             return ActionOutcome(text: text, postedTo: nil, problem: nil)
         }

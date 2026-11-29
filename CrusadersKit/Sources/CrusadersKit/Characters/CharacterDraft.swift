@@ -105,7 +105,7 @@ public struct CharacterDraft: Equatable, Sendable {
 
     /// Rolls 4d6 six times, dropping the lowest die each time, and places the results to suit the class.
     public mutating func rollAbilityScores(catalog: RulesCatalog = .srd, roller: DiceRoller = .random) {
-        abilityRolls = (0..<6).map { _ in AbilityRoll.roll(using: roller) }
+        abilityRolls = (0..<6).map { AbilityRoll.roll(using: roller, purpose: "Ability score \($0 + 1) of 6") }
         abilityMethod = .rolled
         let order = catalog.characterClass(id: classID)?.suggestedAbilityOrder ?? Ability.allCases
         place(abilityRolls.map(\.total).sorted(by: >), order: order)
@@ -203,7 +203,7 @@ public struct CharacterDraft: Equatable, Sendable {
         }
         let die = catalog.characterClass(id: classID)?.hitDie ?? 8
         while hitPointRolls.count < needed {
-            hitPointRolls.append(roller.roll(die))
+            hitPointRolls.append(roller.roll(die, purpose: "Level \(hitPointRolls.count + 2) hit points"))
         }
     }
 

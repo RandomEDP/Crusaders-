@@ -56,6 +56,7 @@ struct CharactersView: View {
         }
         .sheet(isPresented: $isCreating) {
             CharacterCreationView()
+                .dialogHost()
         }
         // Pick a character sheet PDF exported from D&D Beyond. It's read on the phone; nothing is uploaded.
         .fileImporter(isPresented: $isPickingPDF, allowedContentTypes: [UTType.pdf]) { result in

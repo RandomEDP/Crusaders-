@@ -106,13 +106,16 @@ public struct DamageDice: Hashable, Codable, Sendable {
         }
     }
 
-    /// Rolls every die. The total never goes below zero.
-    public func roll(using roller: DiceRoller) -> RolledDice {
-        var faces: [Int] = []
-        for term in terms {
-            faces += roller.roll(term.count, d: term.sides)
-        }
-        return RolledDice(dice: self, faces: faces)
+    /// What rolling these dice asks for, e.g. "Damage: 2d6 + 3".
+    public func request(purpose: String) -> DiceRequest {
+        DiceRequest(purpose: purpose, terms: terms, bonus: bonus)
+    }
+
+    /// Rolls every die. The total never goes below zero. A flat amount ("1") rolls nothing.
+    /// At the table the player types one total for all the dice, kept as a single face.
+    public func roll(using roller: DiceRoller, purpose: String = "Damage") -> RolledDice {
+        guard !terms.isEmpty else { return RolledDice(dice: self, faces: []) }
+        return RolledDice(dice: self, faces: roller.roll(request(purpose: purpose)), atTable: roller.isAtTable)
     }
 }
 
@@ -121,10 +124,13 @@ public struct RolledDice: Hashable, Sendable {
     public let dice: DamageDice
     /// Each die's result, in term order.
     public let faces: [Int]
+    /// The dice were thrown at the table and their total typed in, so `faces` holds that one total.
+    public let atTable: Bool
 
-    public init(dice: DamageDice, faces: [Int]) {
+    public init(dice: DamageDice, faces: [Int], atTable: Bool = false) {
         self.dice = dice
         self.faces = faces
+        self.atTable = atTable
     }
 
     public var total: Int { max(0, faces.reduce(0, +) + dice.bonus) }
@@ -132,7 +138,7 @@ public struct RolledDice: Hashable, Sendable {
     /// e.g. "2d6 + 3: [4, 2] + 3", or "1" for a flat amount.
     public var breakdown: String {
         guard !faces.isEmpty else { return dice.text }
-        let rolled = "[\(faces.map(String.init).joined(separator: ", "))]"
+        let rolled = atTable ? "rolled \(faces.reduce(0, +))" : "[\(faces.map(String.init).joined(separator: ", "))]"
         let terms = dice.terms.map { "\($0.count)d\($0.sides)" }.joined(separator: " + ")
         switch dice.bonus {
         case 0: return "\(terms): \(rolled)"
@@ -169,8 +175,8 @@ public struct D20Roll: Hashable, Sendable {
         self.bonus = bonus
     }
 
-    public static func roll(bonus: Int, mode: RollMode, using roller: DiceRoller) -> D20Roll {
-        let faces = roller.roll(mode == .normal ? 1 : 2, d: 20)
+    public static func roll(bonus: Int, mode: RollMode, using roller: DiceRoller, purpose: String = "To hit") -> D20Roll {
+        let faces = roller.roll(DiceRequest.d20(purpose: purpose, bonus: bonus, mode: mode))
         return D20Roll(faces: faces, mode: mode, bonus: bonus)
     }
 

@@ -53,12 +53,15 @@ struct CharacterSheetView: View {
             AddExperienceView(characterID: characterID) { summary in
                 pendingLevelUp = summary
             }
+            .dialogHost()
         }
         .sheet(item: $levelUp) { summary in
             LevelUpView(summary: summary, characterID: characterID)
+                .dialogHost()
         }
         .sheet(isPresented: $isPickingSpells) {
             SpellPickerView(characterID: characterID)
+                .dialogHost()
         }
         .actionOutcomeAlert($outcome, error: $actionError)
     }
@@ -415,9 +418,11 @@ struct CharacterSheetView: View {
 
     private func castButton(_ spell: Spell, sheet: CharacterSheet) -> some View {
         CastSpellButton(name: spell.name, spellLevel: spell.level, rollsToHit: SpellDice(spell: spell).attack != nil,
-                        sheet: sheet, cast: { slot, mode in
+                        sheet: sheet, plan: { slot in
+                            model.spellCast(spell, slotLevel: slot, characterID: characterID, campaignCode: activeCampaignCode)
+                        }, cast: { slot, mode, roller in
                             try await model.castSpell(spell, slotLevel: slot, characterID: characterID,
-                                                      campaignCode: activeCampaignCode, mode: mode)
+                                                      campaignCode: activeCampaignCode, mode: mode, roller: roller)
                         }, outcome: $outcome, errorMessage: $actionError)
     }
 

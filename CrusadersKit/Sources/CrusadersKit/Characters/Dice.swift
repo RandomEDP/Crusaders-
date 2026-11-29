@@ -1,13 +1,26 @@
 import Foundation
 
-/// Rolls dice. Tests pass a roller with fixed results.
+/// Rolls dice. Tests pass a roller with fixed results; dice thrown at the table come from `TableRollSession`.
 public final class DiceRoller: @unchecked Sendable {
     private let lock = NSLock()
-    private let rollDie: (Int) -> Int
+    private let rollDie: ((Int) -> Int)?
+    private let answer: ((DiceRequest) -> [Int])?
+    /// True when the numbers were rolled with real dice at the table and typed in.
+    public let isAtTable: Bool
 
     /// `rollDie` gets the number of sides and returns a result from 1 to that number.
     public init(_ rollDie: @escaping (Int) -> Int) {
         self.rollDie = rollDie
+        self.answer = nil
+        self.isAtTable = false
+    }
+
+    /// A roller that answers whole requests at once, e.g. with numbers the player typed in.
+    /// It returns one face per die when `request.asksEachDie`, otherwise a single total.
+    public init(isAtTable: Bool, answering answer: @escaping (DiceRequest) -> [Int]) {
+        self.rollDie = nil
+        self.answer = answer
+        self.isAtTable = isAtTable
     }
 
     /// Real random rolls.
@@ -24,14 +37,26 @@ public final class DiceRoller: @unchecked Sendable {
         }
     }
 
-    public func roll(_ sides: Int) -> Int {
+    /// Rolls everything in a request. A die-by-die roller gives every die's face, in term order.
+    /// A roller answering requests gives one face per die when `asksEachDie`, otherwise one total.
+    public func roll(_ request: DiceRequest) -> [Int] {
         lock.lock()
         defer { lock.unlock() }
-        return rollDie(sides)
+        if let answer { return answer(request) }
+        guard let rollDie else { return [] }
+        return request.terms.flatMap { term in (0..<max(0, term.count)).map { _ in rollDie(term.sides) } }
     }
 
-    public func roll(_ count: Int, d sides: Int) -> [Int] {
-        (0..<max(0, count)).map { _ in roll(sides) }
+    /// One die, e.g. a hit die. `purpose` is what the player is told it's for when rolling at the table.
+    public func roll(_ sides: Int, purpose: String = "Roll") -> Int {
+        roll(DiceRequest(purpose: purpose, count: 1, sides: sides)).first ?? 1
+    }
+
+    /// Several of the same die, each face kept apart.
+    public func roll(_ count: Int, d sides: Int, purpose: String = "Roll") -> [Int] {
+        guard count > 0 else { return [] }
+        let request = DiceRequest(purpose: purpose, terms: [.init(count: count, sides: sides)], keep: .each)
+        return roll(request)
     }
 }
 
@@ -44,8 +69,13 @@ public struct AbilityRoll: Codable, Hashable, Sendable {
         self.dice = dice
     }
 
-    public static func roll(using roller: DiceRoller = .random) -> AbilityRoll {
-        AbilityRoll(dice: roller.roll(4, d: 6))
+    /// The request for one score: 4d6, keeping the best three.
+    public static func request(purpose: String = "Ability score") -> DiceRequest {
+        DiceRequest(purpose: purpose, terms: [.init(count: 4, sides: 6)], keep: .dropLowest)
+    }
+
+    public static func roll(using roller: DiceRoller = .random, purpose: String = "Ability score") -> AbilityRoll {
+        AbilityRoll(dice: roller.roll(request(purpose: purpose)))
     }
 
     /// The index of the die that doesn't count.

@@ -15,6 +15,7 @@ struct CampaignDetailView: View {
 
     let code: String
     @Environment(AppModel.self) private var model
+    @Environment(\.dialogs) private var dialogs
     @State private var addingTo: CampaignMember?
     @State private var errorMessage: String?
     @State private var choosingBase: BaseChoice?
@@ -50,6 +51,7 @@ struct CampaignDetailView: View {
                 InventoryItemPicker(player: player, campaignItems: campaign.customItems) { item, quantity in
                     _ = try await model.addItem(item, quantity: quantity, to: player.id, inCampaign: code)
                 }
+                .dialogHost()
             }
             .task(id: campaign.loadoutChanges.count + campaign.inventoryChanges.count + campaign.customItemChanges.count) {
                 await model.reportStatus(inCampaign: code)
@@ -62,6 +64,7 @@ struct CampaignDetailView: View {
                     case .temporary: try await model.campaigns.giveTemporaryHitPoints(amount, to: action.player.id, inCampaign: code)
                     }
                 }
+                .dialogHost()
             }
             .sheet(item: $coinAction) { action in
                 CoinAmountSheet(action: action) { amount, coin in
@@ -70,14 +73,17 @@ struct CampaignDetailView: View {
                     case .spend: try await model.campaigns.spend(Cost(amount: amount, coin: coin), for: action.player.id, inCampaign: code)
                     }
                 }
+                .dialogHost()
             }
             .sheet(item: $campaignItemRoute) { route in
                 CampaignItemsSection.sheet(for: route, campaign: campaign) { campaignItemRoute = $0 }
+                    .dialogHost()
             }
             .sheet(item: $choosingBase) { choice in
                 BaseItemPicker(choice: choice) { base in
                     await equip(choice, as: base)
                 }
+                .dialogHost()
             }
         } else {
             ContentUnavailableView("Campaign not found", systemImage: "map")
@@ -469,7 +475,10 @@ struct CampaignDetailView: View {
             case .equip(let slot):
                 try await model.equip(entry.itemID, in: slot, for: player.id, inCampaign: code)
             case .use:
-                try await model.usePotion(entry.itemID, for: player.id, inCampaign: code)
+                // Healing and other potion dice can be rolled in the app or with real dice.
+                let dice = model.potionDice(entry.itemID, named: entry.name)
+                guard let choice = await dialogs.rollDice("Drink \(entry.name)", dice: dice) else { return }
+                try await model.usePotion(entry.itemID, for: player.id, inCampaign: code, roller: choice.roller)
             case .chooseBase:
                 let catalog = model.itemCatalog(inCampaign: code)
                 guard let item = catalog.item(id: entry.itemID) else { return }

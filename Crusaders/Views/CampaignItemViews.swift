@@ -174,10 +174,9 @@ struct SimpleItemEditor: View {
                         .accessibilityIdentifier("simpleItem.save")
                 }
             }
-            .confirmationDialog("Delete \(draft.name)?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-                Button("Delete item", role: .destructive) { delete() }
-            } message: {
-                Text("Characters who have it keep it by name.")
+            .themedDialog(isPresented: $confirmingDelete) {
+                ThemedDialog(title: "Delete \(draft.name)?", message: "Characters who have it keep it by name.", systemImage: "trash",
+                             buttons: [DialogButton(title: "Delete item", role: .destructive) { delete() }])
             }
         }
     }
@@ -337,10 +336,9 @@ struct CampaignItemEditor: View {
                         .accessibilityIdentifier("campaignItemEditor.save")
                 }
             }
-            .confirmationDialog("Delete \(draft.name)?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-                Button("Delete item", role: .destructive) { delete() }
-            } message: {
-                Text("Characters who have it keep it by name, but it stops working as a weapon or armour.")
+            .themedDialog(isPresented: $confirmingDelete) {
+                ThemedDialog(title: "Delete \(draft.name)?", message: "Characters who have it keep it by name, but it stops working as a weapon or armour.", systemImage: "trash",
+                             buttons: [DialogButton(title: "Delete item", role: .destructive) { delete() }])
             }
         }
     }

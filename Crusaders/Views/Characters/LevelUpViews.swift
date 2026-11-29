@@ -5,6 +5,7 @@ import CrusadersKit
 struct AddExperienceView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dialogs) private var dialogs
     let characterID: PlayerCharacter.ID
     let onLevelUp: (LevelUpSummary) -> Void
 
@@ -68,13 +69,18 @@ struct AddExperienceView: View {
             errorMessage = CharacterError.invalidExperience.localizedDescription
             return
         }
-        do {
-            if let summary = try model.addExperience(amount, to: characterID) {
-                onLevelUp(summary)
+        Task {
+            // Characters who roll hit points roll a hit die for each new level, in the app or with real dice.
+            guard let choice = await dialogs.rollDice("Hit points", dice: model.experienceDice(amount, to: characterID))
+            else { return }
+            do {
+                if let summary = try model.addExperience(amount, to: characterID, roller: choice.roller) {
+                    onLevelUp(summary)
+                }
+                dismiss()
+            } catch {
+                errorMessage = error.localizedDescription
             }
-            dismiss()
-        } catch {
-            errorMessage = error.localizedDescription
         }
     }
 }

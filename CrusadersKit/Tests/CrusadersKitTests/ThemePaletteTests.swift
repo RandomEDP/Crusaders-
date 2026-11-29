@@ -48,6 +48,11 @@ final class ThemePaletteTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(ThemeColor(hex: 0xFFFFFF).contrastRatio(with: ThemePalette.crimson), minimum)
     }
 
+    func testPaperTextOnCrimsonDialogButtonsMeetsAA() {
+        // Main buttons in parchment dialogs and the dice prompt use the card colour on crimson.
+        XCTAssertGreaterThanOrEqual(ThemePalette.card.contrastRatio(with: ThemePalette.crimson), minimum)
+    }
+
     func testFontsAreDistinctAndHaveFiles() {
         let names = ThemeFont.allCases.map(\.rawValue)
         XCTAssertEqual(Set(names).count, names.count)

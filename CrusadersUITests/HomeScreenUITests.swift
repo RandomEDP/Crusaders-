@@ -168,23 +168,59 @@ final class HomeScreenUITests: XCTestCase {
     }
 
     func testTappingAnAttackRollsIt() {
-        createCharacter(named: "Dara")
-        characterRow(named: "Dara").tap()
-        XCTAssertTrue(app.navigationBars["Dara"].waitForExistence(timeout: 5))
+        openAttack(on: "Dara")
+        let inApp = app.buttons["dice.inApp"]
+        XCTAssertTrue(inApp.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["dice.summary"].exists, "Shows what will be rolled")
+        inApp.tap()
+
+        // Not in a campaign, so the roll is shown here instead of going to a party chat.
+        let message = app.staticTexts["dialog.message"]
+        XCTAssertTrue(message.waitForExistence(timeout: 5))
+        XCTAssertTrue(message.label.contains("Dara attacks with Unarmed strike"))
+        XCTAssertFalse(message.label.contains("Rolled at the table"))
+        app.buttons["dialog.done"].tap()
+        XCTAssertFalse(message.waitForExistence(timeout: 1))
+    }
+
+    func testRollingAnAttackWithRealDice() {
+        openAttack(on: "Dara")
+        let atTable = app.buttons["dice.atTable"]
+        XCTAssertTrue(atTable.waitForExistence(timeout: 5))
+        atTable.tap()
+
+        // The prompt says exactly what to roll, then takes what the die shows.
+        let instruction = app.staticTexts["dice.instruction"]
+        XCTAssertTrue(instruction.waitForExistence(timeout: 5))
+        XCTAssertTrue(instruction.label.hasPrefix("Roll 1d20"), instruction.label)
+        let next = app.buttons["dice.next"]
+        XCTAssertFalse(next.isEnabled, "Nothing typed yet")
+        let die = app.textFields["dice.entry.0"]
+        die.tap()
+        die.typeText("12")
+        XCTAssertTrue(next.isEnabled)
+        next.tap()
+
+        let message = app.staticTexts["dialog.message"]
+        XCTAssertTrue(message.waitForExistence(timeout: 5))
+        XCTAssertTrue(message.label.contains("(d20: 12"), message.label)
+        XCTAssertTrue(message.label.contains("Rolled at the table"), message.label)
+        app.buttons["dialog.done"].tap()
+    }
+
+    /// Makes a character, opens their sheet and taps Unarmed strike, then Roll.
+    private func openAttack(on name: String) {
+        createCharacter(named: name)
+        characterRow(named: name).tap()
+        XCTAssertTrue(app.navigationBars[name].waitForExistence(timeout: 5))
 
         let attack = app.buttons["attack.roll.Unarmed strike"]
         scrollUntilHittable(attack)
         attack.tap()
         let roll = app.buttons["Roll"]
         XCTAssertTrue(roll.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Roll with advantage"].exists)
         roll.tap()
-
-        // Not in a campaign, so the roll is shown here instead of going to a party chat.
-        let alert = app.alerts["Rolled"]
-        XCTAssertTrue(alert.waitForExistence(timeout: 5))
-        XCTAssertTrue(alert.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Dara attacks with Unarmed strike"))
-            .firstMatch.exists)
-        alert.buttons["OK"].tap()
     }
 
     func testPointBuyAndClassPreset() {
