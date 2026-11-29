@@ -170,6 +170,18 @@ final class CampaignChatTests: XCTestCase {
         }
     }
 
+    func testICloudReasonReachesTheScreen() async throws {
+        let reason = ChatError.iCloud(step: "set up Sam's private chat (saving the share)",
+                                      reason: "iCloud rejected the request. (CloudKit error 15)")
+        let samPhone = CampaignChat(service: FailingChatService(error: reason))
+        await samPhone.load(.party, campaign: campaign, viewer: sam)
+        XCTAssertEqual(samPhone.problem(in: .party, campaign: campaign),
+                       "Couldn't set up Sam's private chat (saving the share). iCloud rejected the request. (CloudKit error 15)")
+        await assertThrows(reason) {
+            try await samPhone.send("Hi", in: .party, campaign: campaign, as: sam)
+        }
+    }
+
     func testSampleCampaignHasAWelcomeMessage() async throws {
         let sample = try XCTUnwrap(InMemoryCampaignDirectory.sampleCampaigns.first)
         var joined = sample
@@ -201,10 +213,11 @@ private struct LeakyChatService: ChatService {
 
 private struct FailingChatService: ChatService {
     struct Offline: Error {}
+    var error: Error = Offline()
     func messages(in channel: ChatChannel, campaign: Campaign, viewer: CampaignMember) async throws -> [ChatMessage] {
-        throw Offline()
+        throw error
     }
-    func send(_ message: ChatMessage, campaign: Campaign) async throws { throw Offline() }
+    func send(_ message: ChatMessage, campaign: Campaign) async throws { throw error }
 }
 
 @MainActor

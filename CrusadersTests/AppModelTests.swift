@@ -144,6 +144,36 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(CloudKitChatService.message(from: CKRecord(recordType: "ChatMessage")))
     }
 
+    func testCloudKitChatErrorsSayWhichStepFailedAndWhy() {
+        func text(_ error: Error, _ step: String = "set up Lucy's private chat (saving the share)") -> String {
+            CloudKitChatService.chatError(error, step: step).localizedDescription
+        }
+        let offline = text(CKError(.networkUnavailable), "load the party chat")
+        XCTAssertTrue(offline.hasPrefix("Couldn't load the party chat. This phone couldn't reach iCloud."), offline)
+        XCTAssertTrue(offline.contains("CloudKit error \(CKError.Code.networkUnavailable.rawValue)"), offline)
+        XCTAssertTrue(text(CKError(.notAuthenticated)).contains("isn't signed in to iCloud"))
+        XCTAssertTrue(text(CKError(.serverRejectedRequest)).contains("iCloud rejected the request"))
+
+        // A failed batch reports the real error of the item inside it.
+        let partial = CKError(.partialFailure, userInfo: [
+            CKPartialErrorsByItemIDKey: [CKRecord.ID(recordName: "cloudkit.zoneshare"): CKError(.permissionFailure)]
+        ])
+        XCTAssertTrue(text(partial).contains("CloudKit error \(CKError.Code.permissionFailure.rawValue)"), text(partial))
+
+        // Errors the app already explains pass through unchanged.
+        XCTAssertEqual(CloudKitChatService.chatError(ChatError.privateChatNotReady, step: "x"), .privateChatNotReady)
+    }
+
+    func testPrivateChatNeedsTwoDifferentICloudAccounts() throws {
+        let lucy = CKRecord.ID(recordName: "_abc123")
+        XCTAssertEqual(try CloudKitChatService.shareableUserID(lucy, playerName: "Lucy"), lucy)
+        XCTAssertThrowsError(try CloudKitChatService.shareableUserID(CKRecord.ID(recordName: CKCurrentUserDefaultName),
+                                                                     playerName: "Lucy")) { error in
+            XCTAssertTrue(error.localizedDescription.contains("same iCloud account"), error.localizedDescription)
+        }
+        XCTAssertThrowsError(try CloudKitChatService.shareableUserID(nil, playerName: "Lucy"))
+    }
+
     func testCloudKitCampaignRecordsRoundTrip() {
         let campaign = Campaign(name: "Night Below", joinCode: "042917",
                                 dungeonMaster: CampaignMember(id: "dm", name: "Dana"))
