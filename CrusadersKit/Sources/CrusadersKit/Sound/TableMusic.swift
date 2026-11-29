@@ -40,7 +40,9 @@ public struct AudioClip: Codable, Identifiable, Hashable, Sendable {
 
     /// A title from a file name: "dark_forest-ambience.mp3" → "Dark forest ambience".
     public static func title(fromFileName name: String) -> String {
-        let base = (name as NSString).deletingPathExtension
+        // Drop the extension, even from a name that is only an extension like ".mp3".
+        let stem = name.lastIndex(of: ".").map { String(name[..<$0]) } ?? name
+        let base = stem
             .replacingOccurrences(of: "_", with: " ")
             .replacingOccurrences(of: "-", with: " ")
             .split(separator: " ").joined(separator: " ")

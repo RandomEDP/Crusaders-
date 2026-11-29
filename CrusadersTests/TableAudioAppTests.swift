@@ -59,8 +59,8 @@ final class TableAudioAppTests: XCTestCase {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    private func makeAudio(_ output: RecordingSoundOutput = RecordingSoundOutput()) -> TableAudio {
-        TableAudio(output: output, defaults: defaults, folder: folder)
+    private func makeAudio(_ output: RecordingSoundOutput? = nil) -> TableAudio {
+        TableAudio(output: output ?? RecordingSoundOutput(), defaults: defaults, folder: folder)
     }
 
     private let club = AttackOption(id: "club", name: "Club", attackBonus: 3,
