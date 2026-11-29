@@ -377,6 +377,16 @@ struct CreaturePickerSheet: View {
                             .foregroundStyle(Theme.inkSoft)
                             .accessibilityIdentifier("creaturePicker.added")
                     }
+                    // Also here, not only in the toolbar: while the search field is open the toolbar's
+                    // Done can be hidden.
+                    if !added.isEmpty {
+                        Button {
+                            dismiss()
+                        } label: {
+                            Label("Done adding", systemImage: "checkmark")
+                        }
+                        .accessibilityIdentifier("creaturePicker.finish")
+                    }
                     if let errorMessage {
                         Text(errorMessage).foregroundStyle(Theme.crimson)
                     }

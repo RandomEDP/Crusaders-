@@ -70,7 +70,7 @@ final class BattleUITests: XCTestCase {
         XCTAssertTrue(goblin.waitForExistence(timeout: 5))
         goblin.tap()
         XCTAssertTrue(app.staticTexts["creaturePicker.added"].waitForExistence(timeout: 5))
-        app.buttons["creaturePicker.done"].tap()
+        app.buttons["creaturePicker.finish"].tap()
 
         let creature = app.descendants(matching: .any)["battleFolder.creature"]
         XCTAssertTrue(creature.waitForExistence(timeout: 5))
