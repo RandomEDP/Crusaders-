@@ -234,7 +234,7 @@ struct ImportedSheetSections: View {
         } header: {
             Text("Coins and equipment")
         } footer: {
-            Text("From the D&D Beyond sheet. Campaign inventories and purses are kept separately.")
+            Text("From the D&D Beyond sheet. These coins go into your purse when you open a campaign you play this character in. Campaign items are kept separately.")
         }
     }
 

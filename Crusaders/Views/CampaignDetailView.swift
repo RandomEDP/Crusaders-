@@ -90,6 +90,9 @@ struct CampaignDetailView: View {
             .task(id: campaign.loadoutChanges.count + campaign.inventoryChanges.count + campaign.customItemChanges.count) {
                 await model.reportStatus(inCampaign: code)
             }
+            .task(id: campaign.coinChanges.count) {
+                await model.bringImportedCoins(inCampaign: code)
+            }
             .sheet(item: $combatAction) { action in
                 CombatAmountSheet(action: action) { amount, type in
                     switch action.kind {

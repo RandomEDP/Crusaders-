@@ -120,6 +120,10 @@ public struct PlayerCharacter: Identifiable, Hashable, Codable, Sendable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let level = try container.decodeIfPresent(Int.self, forKey: .level) ?? 1
+        // A sheet that can't be read (saved by a newer version) never stops the character loading.
+        var importedSheet = (try? container.decodeIfPresent(ImportedSheet.self, forKey: .importedSheet)) ?? nil
+        // Sheets imported before coin lines were recognised get their "44 gp" lines moved into their coins.
+        importedSheet?.moveCoinLinesToCoins()
         self.init(
             id: try container.decode(UUID.self, forKey: .id),
             name: try container.decodeIfPresent(String.self, forKey: .name) ?? "",
@@ -146,8 +150,7 @@ public struct PlayerCharacter: Identifiable, Hashable, Codable, Sendable {
             toolProficiencies: try container.decodeIfPresent([String].self, forKey: .toolProficiencies) ?? [],
             resources: try container.decodeIfPresent([CharacterResource].self, forKey: .resources) ?? [],
             lore: (try? container.decodeIfPresent(CharacterLore.self, forKey: .lore)) ?? CharacterLore(),
-            // A sheet that can't be read (saved by a newer version) never stops the character loading.
-            importedSheet: (try? container.decodeIfPresent(ImportedSheet.self, forKey: .importedSheet)) ?? nil,
+            importedSheet: importedSheet,
             spellSlotsUsed: (try? container.decodeIfPresent([Int].self, forKey: .spellSlotsUsed)) ?? []
         )
     }

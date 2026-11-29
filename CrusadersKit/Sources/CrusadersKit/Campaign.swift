@@ -176,18 +176,30 @@ public struct Campaign: Identifiable, Hashable, Codable, Sendable {
     }
 
     /// The DM can give or take any coins. A player can spend or exchange their own coins, but never make money.
+    /// The one exception: a player brings the coins printed on their imported character sheet (see `CoinChange.isImportedCoins`).
     public func allows(_ change: CoinChange) -> Bool {
         if change.authorID == dungeonMaster.id { return true }
-        return change.authorID == change.playerID && change.valueCopper <= 0
+        guard change.authorID == change.playerID else { return false }
+        if change.isImportedCoins { return change.deltas.values.allSatisfy { $0 > 0 } }
+        return change.valueCopper <= 0
     }
 
     /// A player's coins. Changes that aren't allowed, or that would take more coins than there are, are ignored.
+    /// Only the first imported-sheet change counts, and only if it came before any other coins for that player.
     public func purse(of playerID: String) -> CoinPurse {
         var purse = CoinPurse()
+        var anyBefore = false
         for change in coinChanges where change.playerID == playerID && allows(change) {
+            if change.isImportedCoins && change.authorID != dungeonMaster.id && anyBefore { continue }
+            anyBefore = true
             if let next = purse.adding(change.deltas) { purse = next }
         }
         return purse
+    }
+
+    /// Whether a player's purse has ever had coins given, spent or brought in.
+    public func hasCoinHistory(_ playerID: String) -> Bool {
+        coinChanges.contains { $0.playerID == playerID && allows($0) }
     }
 
     // MARK: Combat

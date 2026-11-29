@@ -242,7 +242,18 @@ final class AppModel {
     /// Joins a campaign by its 6-digit code with one of the user's saved characters. The user is listed as a player.
     @discardableResult
     func joinCampaign(code: String, yourName: String, characterID: PlayerCharacter.ID?) async throws -> Campaign {
-        try await campaigns.join(code: code, yourName: yourName, character: characterID.flatMap(character(id:)))
+        let joined = try await campaigns.join(code: code, yourName: yourName, character: characterID.flatMap(character(id:)))
+        await bringImportedCoins(inCampaign: joined.joinCode)
+        return campaigns.campaign(code: joined.joinCode) ?? joined
+    }
+
+    /// On a player's phone: an imported character's coins (e.g. the 44 gp on a D&D Beyond sheet) go into their
+    /// purse in this campaign, once, if nobody has given or spent coins for them there yet.
+    func bringImportedCoins(inCampaign code: String) async {
+        guard let campaign = campaigns.campaign(code: code),
+              let characterID = campaign.player(id: campaigns.me.id)?.character?.id,
+              let coins = character(id: characterID)?.importedSheet?.coinPurse, !coins.isEmpty else { return }
+        _ = try? await campaigns.bringImportedCoins(coins, characterID: characterID, inCampaign: code)
     }
 
     /// The DM adds a Library item to a player's character inventory.

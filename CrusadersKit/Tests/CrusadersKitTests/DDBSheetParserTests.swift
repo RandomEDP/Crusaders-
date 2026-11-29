@@ -161,6 +161,46 @@ final class DDBSheetParserTests: XCTestCase {
         XCTAssertTrue(result.feats.isEmpty, "Features in a class section aren't feats")
     }
 
+    func testCoinLinesInTheEquipmentList() {
+        let cases: [(String, Int, Coin?, Int)] = [
+            ("44 gp", 1, .gp, 44), ("44 GP", 1, .gp, 44), ("44gp", 1, .gp, 44), ("1,200 cp", 1, .cp, 1_200),
+            ("Gold Pieces", 44, .gp, 44), ("gp", 12, .gp, 12), ("Gold (gp)", 3, .gp, 3), ("3 platinum coins", 1, .pp, 3),
+            ("10 sp", 2, .sp, 20), ("Electrum Piece", 1, .ep, 1), ("5 Silver", 1, .sp, 5),
+            ("Gold", 1, nil, 0), ("Silver", 3, nil, 0), ("Coin Pouch", 1, nil, 0), ("Gold Ring", 1, nil, 0),
+            ("Pouch", 1, nil, 0), ("Silvered Dagger", 1, nil, 0), ("0 gp", 1, nil, 0)
+        ]
+        for (name, quantity, coin, count) in cases {
+            let found = ImportedSheet.coins(inLine: name, quantity: quantity)
+            XCTAssertEqual(found?.0, coin, name)
+            if coin != nil { XCTAssertEqual(found?.1, count, name) }
+        }
+    }
+
+    func testCoinLinesMoveIntoTheCoinsOnImport() {
+        let equipmentPage = PDFSheetPage(index: 1, text: "FEATURES & TRAITS EQUIPMENT", fields: [
+            field("GP", "0"),
+            field("Eq Name0", "Dagger"), field("Eq Qty0", "1"),
+            field("Eq Name1", "44 gp"), field("Eq Qty1", "1"),
+            field("Eq Name2", "Silver Pieces"), field("Eq Qty2", "15")
+        ])
+        let sheet = DDBSheetParser.parse(pages: [corePage(), equipmentPage]).sheet
+        XCTAssertEqual(sheet.equipment.map(\.name), ["Dagger"])
+        XCTAssertEqual(sheet.coinPurse, CoinPurse([.gp: 44, .sp: 15]))
+    }
+
+    func testCharactersImportedBeforeGetTheirCoinLinesFixedOnLoad() throws {
+        var sheet = ImportedSheet()
+        sheet.coins = [.init(coin: .gp, count: 0)]
+        sheet.equipment = [.init(name: "Dagger", quantity: 1), .init(name: "44 gp", quantity: 1)]
+        let old = PlayerCharacter(name: "Omi", race: "", characterClass: "", importedSheet: sheet)
+        let loaded = try CharacterCoding.decode(CharacterCoding.encode(old))
+        XCTAssertEqual(loaded.importedSheet?.coinPurse, CoinPurse([.gp: 44]))
+        XCTAssertEqual(loaded.importedSheet?.equipment.map(\.name), ["Dagger"])
+        // Loading again doesn't count them twice.
+        let again = try CharacterCoding.decode(CharacterCoding.encode(loaded))
+        XCTAssertEqual(again.importedSheet?.coinPurse, CoinPurse([.gp: 44]))
+    }
+
     func testImportedSheetDecodesWithCharacterAndOldCharactersHaveNone() throws {
         var sheet = ImportedSheet(importedAt: Date(timeIntervalSince1970: 1_000))
         sheet.background = "Sage"

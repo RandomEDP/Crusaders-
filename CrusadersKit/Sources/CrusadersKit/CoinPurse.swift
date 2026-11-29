@@ -106,6 +106,42 @@ public struct CoinChange: Identifiable, Hashable, Codable, Sendable {
         self.note = note
     }
 
+    /// The note on the change that brings an imported character sheet's coins into a campaign purse.
+    public static let importedCoinsNote = "Coins from the imported character sheet"
+
+    /// Coins a player brought from their imported character sheet. Players may add these to their own purse once,
+    /// before any other coins (see `Campaign.purse(of:)`). Stored as an ordinary CoinChange record, marked by its note.
+    public var isImportedCoins: Bool { note == Self.importedCoinsNote }
+
+    /// The change that puts an imported sheet's coins into a player's purse in one campaign. Its id comes from the
+    /// campaign, player and character, so the same sheet is only ever brought once, even from two phones.
+    public static func importedCoins(_ purse: CoinPurse, playerID: String, characterID: UUID, joinCode: String,
+                                     date: Date = Date()) -> CoinChange {
+        CoinChange(id: stableID("\(joinCode)|\(playerID)|\(characterID.uuidString)"), playerID: playerID,
+                   deltas: purse.counts, authorID: playerID, date: date, note: importedCoinsNote)
+    }
+
+    /// The same UUID for the same text (two FNV-1a hashes), marked as a version 4 style UUID.
+    static func stableID(_ text: String) -> UUID {
+        func fnv(_ seed: UInt64) -> UInt64 {
+            var hash = seed
+            for byte in text.utf8 {
+                hash ^= UInt64(byte)
+                hash = hash &* 0x100_0000_01b3
+            }
+            return hash
+        }
+        var bytes: [UInt8] = []
+        for seed: UInt64 in [0xcbf2_9ce4_8422_2325, 0x8422_2325_cbf2_9ce4] {
+            let hash = fnv(seed)
+            bytes += (0..<8).map { UInt8(truncatingIfNeeded: hash >> (56 - 8 * $0)) }
+        }
+        bytes[6] = (bytes[6] & 0x0f) | 0x40
+        bytes[8] = (bytes[8] & 0x3f) | 0x80
+        return UUID(uuid: (bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+                           bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]))
+    }
+
     /// Change in total worth, in copper.
     public var valueCopper: Int {
         deltas.reduce(0) { $0 + $1.key.copperValue * $1.value }

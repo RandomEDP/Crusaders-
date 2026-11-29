@@ -372,7 +372,6 @@ private struct Reader {
             if text != nil { foundCoins = true }
             sheet.coins.append(.init(coin: coin, count: text.flatMap(SheetText.number) ?? 0))
         }
-        if !foundCoins { flag(.missing, "Coins", "No coins on the sheet. Everything was set to 0.") }
 
         var merged: [ImportedSheet.EquipmentEntry] = []
         for page in pagesOf(.features, .additionalFeatures) {
@@ -393,6 +392,9 @@ private struct Reader {
             flag(.missing, "Equipment", "Couldn't find the equipment page.")
         }
         sheet.equipment = merged
+        // Coins written as equipment lines ("44 gp") go to the coins, not the item list.
+        if sheet.moveCoinLinesToCoins() { foundCoins = true }
+        if !foundCoins { flag(.missing, "Coins", "No coins on the sheet. Everything was set to 0.") }
     }
 
     // MARK: Features
