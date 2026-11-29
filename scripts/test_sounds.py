@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 import unittest
@@ -81,6 +82,7 @@ class SynthesisTests(unittest.TestCase):
         first = SOUNDS[0]
         self.assertTrue(np.array_equal(render(first), render(first)))
 
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg is needed to encode sounds")
     def test_generate_writes_audio_and_a_manifest(self):
         from generate import generate
         with tempfile.TemporaryDirectory() as out:
