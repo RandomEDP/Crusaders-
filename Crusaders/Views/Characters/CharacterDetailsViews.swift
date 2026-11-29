@@ -204,9 +204,9 @@ struct CharacterDetailsEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .parchmentScreen()
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }.accessibilityIdentifier("details.save")
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { dismiss() } }
+                ToolbarItem(placement: .pinnedConfirmation) {
+                    Button("Save", systemImage: "checkmark") { save() }.accessibilityIdentifier("details.save")
                 }
             }
         }

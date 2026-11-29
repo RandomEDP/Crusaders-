@@ -123,19 +123,19 @@ struct CampaignFormView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if created != nil {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { dismiss() }
+                    ToolbarItem(placement: .pinnedConfirmation) {
+                        Button("Done", systemImage: "checkmark") { dismiss() }
                             .accessibilityIdentifier("campaignForm.done")
                     }
                 } else {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { dismiss() }
+                        Button("Cancel", systemImage: "xmark") { dismiss() }
                     }
-                    ToolbarItem(placement: .confirmationAction) {
+                    ToolbarItem(placement: .pinnedConfirmation) {
                         if isWorking {
                             ProgressView()
                         } else {
-                            Button(mode == .create ? "Create" : "Join") { Task { await submit() } }
+                            Button(mode == .create ? "Create" : "Join", systemImage: mode == .create ? "checkmark" : "person.badge.plus") { Task { await submit() } }
                                 .accessibilityIdentifier("campaignForm.submit")
                         }
                     }

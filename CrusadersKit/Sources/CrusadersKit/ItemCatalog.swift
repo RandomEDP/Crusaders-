@@ -86,6 +86,13 @@ public struct ItemCatalog: Sendable, Equatable {
         overrides[id] = nil
     }
 
+    /// Adds items after the built-in ones, dropping any already there with the same ids (see `adding(_:)`).
+    mutating func appendBaseItems(_ extra: [EquipmentItem], replacing ids: Set<String>) {
+        baseItems.removeAll { ids.contains($0.id) }
+        baseItems += extra
+        for id in ids { overrides[id] = nil }
+    }
+
     public mutating func replaceOverrides(_ items: [EquipmentItem]) {
         overrides = [:]
         for item in items { overrides[item.id] = item }

@@ -121,11 +121,11 @@ struct CreatureEditorView: View {
             .disabled(isSaving)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel", systemImage: "xmark") { dismiss() }
                         .accessibilityIdentifier("creatureEditor.cancel")
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(isNew ? "Add" : "Save") { save() }
+                ToolbarItem(placement: .pinnedConfirmation) {
+                    Button(isNew ? "Add" : "Save", systemImage: isNew ? "plus" : "checkmark") { save() }
                         .accessibilityIdentifier("creatureEditor.save")
                 }
             }
@@ -141,6 +141,8 @@ struct CreatureEditorView: View {
                              }])
             }
         }
+        // A centred sheet on big displays, not one stretched across.
+        .centredSheet()
     }
 
     private var title: String {

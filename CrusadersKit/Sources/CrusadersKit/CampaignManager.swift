@@ -203,7 +203,7 @@ public final class CampaignManager {
     @discardableResult
     public func equip(itemID: String, in slot: EquipSlot, base: String? = nil, for playerID: String,
                       inCampaign code: String, catalog: ItemCatalog) async throws -> Campaign {
-        try await changeLoadout(of: playerID, inCampaign: code, catalog: catalog) { loadout, inventory in
+        try await changeLoadout(of: playerID, inCampaign: code, catalog: catalog) { loadout, inventory, catalog in
             try loadout.equip(itemID, in: slot, base: base, inventory: inventory, catalog: catalog)
         }
     }
@@ -211,7 +211,7 @@ public final class CampaignManager {
     @discardableResult
     public func unequip(itemID: String, for playerID: String, inCampaign code: String,
                         catalog: ItemCatalog) async throws -> Campaign {
-        try await changeLoadout(of: playerID, inCampaign: code, catalog: catalog) { loadout, _ in
+        try await changeLoadout(of: playerID, inCampaign: code, catalog: catalog) { loadout, _, _ in
             loadout.unequip(itemID)
         }
     }
@@ -220,7 +220,7 @@ public final class CampaignManager {
     @discardableResult
     public func setUsesBothHands(_ both: Bool, for playerID: String, inCampaign code: String,
                                  catalog: ItemCatalog) async throws -> Campaign {
-        try await changeLoadout(of: playerID, inCampaign: code, catalog: catalog) { loadout, _ in
+        try await changeLoadout(of: playerID, inCampaign: code, catalog: catalog) { loadout, _, catalog in
             try loadout.setUsesBothHands(both, catalog: catalog)
         }
     }
@@ -229,7 +229,7 @@ public final class CampaignManager {
     @discardableResult
     public func attune(itemID: String, for playerID: String, inCampaign code: String,
                        catalog: ItemCatalog) async throws -> Campaign {
-        try await changeLoadout(of: playerID, inCampaign: code, catalog: catalog) { loadout, inventory in
+        try await changeLoadout(of: playerID, inCampaign: code, catalog: catalog) { loadout, inventory, catalog in
             try loadout.attune(itemID, inventory: inventory, catalog: catalog)
         }
     }
@@ -237,7 +237,7 @@ public final class CampaignManager {
     @discardableResult
     public func endAttunement(itemID: String, for playerID: String, inCampaign code: String,
                               catalog: ItemCatalog) async throws -> Campaign {
-        try await changeLoadout(of: playerID, inCampaign: code, catalog: catalog) { loadout, _ in
+        try await changeLoadout(of: playerID, inCampaign: code, catalog: catalog) { loadout, _, _ in
             loadout.endAttunement(itemID)
         }
     }
@@ -247,19 +247,64 @@ public final class CampaignManager {
         of playerID: String,
         inCampaign code: String,
         catalog: ItemCatalog,
-        _ change: (inout Loadout, [InventoryEntry]) throws -> Void
+        _ change: (inout Loadout, [InventoryEntry], ItemCatalog) throws -> Void
     ) async throws -> Campaign {
         let campaign = try requireCampaign(code)
         guard campaign.player(id: playerID) != nil else { throw CampaignError.playerNotFound }
         guard campaign.role(of: me.id) == .dungeonMaster || me.id == playerID else { throw CampaignError.notYourCharacter }
         let inventory = campaign.inventory(of: playerID)
+        let catalog = campaign.itemCatalog(base: catalog)
         var loadout = campaign.loadout(of: playerID).sanitized(inventory: inventory, catalog: catalog)
-        try change(&loadout, inventory)
+        // The change gets the Library plus this campaign's own items.
+        try change(&loadout, inventory, catalog)
         let record = LoadoutChange(playerID: playerID, loadout: loadout, authorID: me.id,
                                    date: max(Date(), (campaign.loadoutChanges.last?.date ?? .distantPast).addingTimeInterval(0.001)))
         let updated: Campaign
         do {
             updated = try await directory.record(record, inCampaignWithCode: code)
+        } catch let error as CampaignError {
+            throw error
+        } catch {
+            throw CampaignError.directoryUnavailable
+        }
+        book.upsert(updated)
+        persist()
+        return updated
+    }
+
+    // MARK: The campaign's own items
+
+    /// The DM makes a new item for this campaign, or saves changes to one. It's checked and tidied first
+    /// (see `CustomItems.validated`), and only this campaign has it. Returns the item as saved.
+    @discardableResult
+    public func saveCustomItem(_ item: EquipmentItem, inCampaign code: String) async throws -> EquipmentItem {
+        let campaign = try requireCampaign(code)
+        guard campaign.role(of: me.id) == .dungeonMaster else { throw CustomItemError.onlyDungeonMaster }
+        let checked = try CustomItems.validated(item)
+        try await record(CustomItemChange(item: checked, authorID: me.id, date: nextItemDate(campaign)), code: code)
+        return checked
+    }
+
+    /// The DM deletes one of the campaign's own items. Characters who have it keep it by name, without stats.
+    @discardableResult
+    public func deleteCustomItem(id: String, inCampaign code: String) async throws -> Campaign {
+        let campaign = try requireCampaign(code)
+        guard campaign.role(of: me.id) == .dungeonMaster else { throw CustomItemError.onlyDungeonMaster }
+        guard let item = campaign.customItem(id: id) else { throw CustomItemError.itemNotFound }
+        return try await record(CustomItemChange(item: item, isDeleted: true, authorID: me.id,
+                                                 date: nextItemDate(campaign)), code: code)
+    }
+
+    /// Now, but always after the campaign's last item version, so the newest save wins.
+    private func nextItemDate(_ campaign: Campaign) -> Date {
+        max(Date(), (campaign.customItemChanges.last?.date ?? .distantPast).addingTimeInterval(0.001))
+    }
+
+    @discardableResult
+    private func record(_ change: CustomItemChange, code: String) async throws -> Campaign {
+        let updated: Campaign
+        do {
+            updated = try await directory.record(change, inCampaignWithCode: code)
         } catch let error as CampaignError {
             throw error
         } catch {
@@ -368,7 +413,10 @@ public final class CampaignManager {
                           roller: DiceRoller = .random) async throws -> Campaign {
         let campaign = try requireCampaign(code)
         try checkCanAct(on: playerID, in: campaign)
-        guard let effect = PotionEffect.srd(itemID) else { throw CombatError.cantUseItem }
+        // A campaign's own potion works like the Library potion it was copied from.
+        guard let effect = PotionEffect.srd(campaign.customItem(id: itemID)?.traitsID ?? itemID) else {
+            throw CombatError.cantUseItem
+        }
         guard let entry = campaign.inventory(of: playerID).first(where: { $0.itemID == itemID }) else {
             throw CampaignError.itemNotInInventory
         }

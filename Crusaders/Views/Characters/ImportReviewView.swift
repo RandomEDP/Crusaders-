@@ -93,18 +93,23 @@ struct ImportReviewView: View {
                     Text("Read on this phone. Nothing was uploaded.")
                 }
             }
+            // Edits are copied into the model as they're made, so the review survives anything that
+            // rebuilds this screen (such as folding or unfolding iPhone Duo).
+            .onChange(of: draft) { _, edited in
+                model.pendingImport?.result = edited
+            }
             .navigationTitle("Import character")
             .navigationBarTitleDisplayMode(.inline)
             .parchmentScreen()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
+                    Button("Cancel", systemImage: "xmark") {
                         model.pendingImport = nil
                         dismiss()
                     }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }
+                ToolbarItem(placement: .pinnedConfirmation) {
+                    Button("Save", systemImage: "checkmark") { save() }
                         .disabled(draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .accessibilityIdentifier("import.save")
                 }
@@ -113,6 +118,8 @@ struct ImportReviewView: View {
                 .notice("Couldn't save", message: errorMessage, systemImage: "exclamationmark.circle")
             }
         }
+        // A centred sheet on big displays, not one stretched across.
+        .centredSheet()
     }
 
     private func save() {

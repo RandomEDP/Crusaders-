@@ -59,9 +59,23 @@ final class HomeScreenUITests: XCTestCase {
         XCTAssertEqual(importButton.label, "Import from D&D Beyond")
         importButton.tap()
         // The system file picker (only PDFs) appears; cancelling goes back to the list.
+        // On the iPhone Duo simulator the picker's contents aren't visible to UI tests (only the sheet
+        // around it is), so there it's closed by dragging the sheet down.
+        // On iOS 27.1 the picker's own buttons may not be visible at all, so it also counts as open
+        // once it covers the Characters list.
         let cancel = app.buttons["Cancel"]
-        XCTAssertTrue(cancel.waitForExistence(timeout: 10))
-        cancel.tap()
+        let sheet = app.otherElements["PopoverDismissRegion"].firstMatch
+        let covered = NSPredicate { _, _ in
+            cancel.exists || sheet.exists || !importButton.isHittable
+        }
+        let opened = expectation(for: covered, evaluatedWith: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [opened], timeout: 20), .completed, "the file picker should open")
+        if cancel.exists {
+            cancel.tap()
+        } else {
+            let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.03))
+            top.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)))
+        }
         XCTAssertTrue(app.navigationBars["Characters"].waitForExistence(timeout: 5))
     }
 
@@ -86,15 +100,14 @@ final class HomeScreenUITests: XCTestCase {
         app.buttons["details.save"].tap()
 
         XCTAssertTrue(element(showing: "Common, Elvish").waitForExistence(timeout: 10))
-        // Feats can sit below the fold, so scroll to it (same fix as the iPhone Duo branch).
+        // On a short display (iPhone Duo folded) Feats can sit below the fold, so scroll to it.
         let alert = element(showing: "Alert")
         scrollUntilHittable(alert)
         XCTAssertTrue(alert.exists)
 
+        // Short drags rather than swipes, so the sheet has stopped moving when Lore is tapped.
         let lore = app.buttons["sheet.lore"]
-        for _ in 0..<10 where !(lore.exists && lore.isHittable) {
-            app.swipeUp()
-        }
+        scrollUntilHittable(lore)
         lore.tap()
         XCTAssertTrue(app.navigationBars["Lore"].waitForExistence(timeout: 5))
         // Backstory is the first field (Religion and body shape sit further down the form).
@@ -102,7 +115,7 @@ final class HomeScreenUITests: XCTestCase {
         XCTAssertTrue(backstory.waitForExistence(timeout: 5))
         backstory.tap()
         backstory.typeText("Born in a storm")
-        app.navigationBars["Lore"].buttons.firstMatch.tap()
+        app.tapBack()
         XCTAssertTrue(element(showing: "Born in a storm").waitForExistence(timeout: 10))
     }
 
@@ -222,25 +235,31 @@ final class HomeScreenUITests: XCTestCase {
         let points = app.segmentedControls["newCharacter.abilityMethod"].buttons["Points"]
         scrollUntilHittable(points)
         points.tap()
-        XCTAssertTrue(element(textContaining: "27 of 27").waitForExistence(timeout: 5))
+        // On a short display (iPhone Duo folded, with its vertical bar) the points total is further down.
+        let total = element(textContaining: "27 of 27")
+        scrollUntilHittable(total)
+        XCTAssertTrue(total.waitForExistence(timeout: 5))
 
         let presets = app.buttons["newCharacter.presets"]
-        scrollUntilHittable(presets)
+        scrollUntilHittable(presets, upwards: true)
         presets.tap()
         let archer = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Archer")).firstMatch
         XCTAssertTrue(archer.waitForExistence(timeout: 5))
         archer.tap()
-        XCTAssertTrue(element(textContaining: "0 of 27").waitForExistence(timeout: 5))
+        let spent = element(textContaining: "0 of 27")
+        scrollUntilHittable(spent)
+        XCTAssertTrue(spent.waitForExistence(timeout: 5))
 
         app.buttons["newCharacter.create"].tap()
         XCTAssertTrue(characterRow(named: "Esme").waitForExistence(timeout: 5))
     }
 
-    private func scrollUntilHittable(_ element: XCUIElement) {
+    private func scrollUntilHittable(_ element: XCUIElement, upwards: Bool = false) {
         // Short drags rather than swipes, so the form doesn't fling past the control.
+        let (start, end): (CGFloat, CGFloat) = upwards ? (0.45, 0.65) : (0.75, 0.55)
         for _ in 0..<20 where !(element.exists && element.isHittable) {
-            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
-            from.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55)))
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: start))
+            from.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: end)))
         }
     }
 
@@ -374,8 +393,7 @@ final class HomeScreenUITests: XCTestCase {
         add.tap()
 
         app.buttons["itemPicker.quantity-Increment"].tap()
-        let search = app.searchFields.firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        let search = app.searchField()
         search.tap()
         search.typeText("Longsword")
         let longsword = app.buttons["itemPicker.item.longsword"]
@@ -407,8 +425,7 @@ final class HomeScreenUITests: XCTestCase {
             let add = app.buttons["inventory.add"]
             XCTAssertTrue(add.waitForExistence(timeout: 5))
             add.tap()
-            let search = app.searchFields.firstMatch
-            XCTAssertTrue(search.waitForExistence(timeout: 5))
+            let search = app.searchField()
             search.tap()
             search.typeText(query)
             let item = app.buttons["itemPicker.item.\(id)"]
@@ -492,7 +509,7 @@ final class HomeScreenUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["No messages yet."].waitForExistence(timeout: 5))
         sendChat("Welcome to the table!")
         XCTAssertTrue(app.staticTexts["Welcome to the table!"].waitForExistence(timeout: 5))
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.tapBack()
 
         // Private chat with Sam's character: narration only Sam sees.
         let whisper = app.buttons["chat.channel.whisper-ui-test-player"]
@@ -519,8 +536,12 @@ final class HomeScreenUITests: XCTestCase {
 
     /// Back to the home screen from one level down.
     private func goHome() {
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(app.buttons["home.campaigns"].waitForExistence(timeout: 5))
+        // On a big display (iPhone Duo opened) home is a sidebar that's always showing.
+        let campaigns = app.buttons["home.campaigns"]
+        for _ in 0..<4 where !(campaigns.exists && campaigns.isHittable) {
+            app.tapBack()
+        }
+        XCTAssertTrue(campaigns.waitForExistence(timeout: 5))
     }
 
     private func openCampaignForm(_ option: String) {

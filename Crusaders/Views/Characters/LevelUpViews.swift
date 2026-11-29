@@ -53,10 +53,10 @@ struct AddExperienceView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel", systemImage: "xmark") { dismiss() }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Add") { submit() }
+                ToolbarItem(placement: .pinnedConfirmation) {
+                    Button("Add", systemImage: "plus") { submit() }
                         .accessibilityIdentifier("xp.submit")
                 }
             }
@@ -116,8 +116,8 @@ struct LevelUpView: View {
             .parchmentScreen()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                ToolbarItem(placement: .pinnedConfirmation) {
+                    Button("Done", systemImage: "checkmark") { dismiss() }
                         .accessibilityIdentifier("levelUp.done")
                 }
             }

@@ -94,10 +94,10 @@ struct ItemEditorView: View {
             .disabled(isSaving)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel", systemImage: "xmark") { dismiss() }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }
+                ToolbarItem(placement: .pinnedConfirmation) {
+                    Button("Save", systemImage: "checkmark") { save() }
                         .accessibilityIdentifier("itemEditor.save")
                 }
             }
@@ -109,6 +109,8 @@ struct ItemEditorView: View {
                                                     identifier: "itemEditor.confirmReset") { reset() }])
             }
         }
+        // A centred sheet on big displays, not one stretched across.
+        .centredSheet()
     }
 
     private func save() {
@@ -179,7 +181,7 @@ struct ItemEditorView: View {
     }
 }
 
-private struct WeaponFields: View {
+struct WeaponFields: View {
     @Binding var weapon: WeaponStats
 
     var body: some View {
@@ -214,7 +216,7 @@ private struct WeaponFields: View {
     }
 }
 
-private struct ArmourFields: View {
+struct ArmourFields: View {
     @Binding var armour: ArmourStats
 
     var body: some View {

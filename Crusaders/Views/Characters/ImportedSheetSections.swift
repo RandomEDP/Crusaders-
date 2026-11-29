@@ -12,11 +12,27 @@ struct ImportedSheetSections: View {
         let error: Binding<String?>
     }
 
+    /// Which half of the sheet to show. The big display shows the two halves side by side.
+    enum Part {
+        case all
+        /// Identity, abilities, combat numbers, saves and skills.
+        case stats
+        /// Spells, coins and equipment, features.
+        case actions
+    }
+
     @Environment(AppModel.self) private var model
     let sheet: ImportedSheet
     var actions: Actions? = nil
+    var part: Part = .all
 
     var body: some View {
+        if part != .actions { stats }
+        if part != .stats { actionSections }
+    }
+
+    @ViewBuilder
+    private var stats: some View {
         Group {
             identitySection
             abilitiesSection
@@ -26,8 +42,12 @@ struct ImportedSheetSections: View {
             // On the character sheet, attacks are rolled from "Equipment and attacks".
             if actions == nil { attacksSection }
         }
-        // Background, languages, proficiencies, feats, limited uses and lore are the character's own
-        // editable fields (CharacterDetailsSections), filled in from the sheet when it was imported.
+    }
+
+    // Background, languages, proficiencies, feats, limited uses and lore are the character's own
+    // editable fields (CharacterDetailsSections), filled in from the sheet when it was imported.
+    @ViewBuilder
+    private var actionSections: some View {
         Group {
             spellsSection
             if !sheet.metamagic.isEmpty { metamagicSection }
