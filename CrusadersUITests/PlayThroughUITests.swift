@@ -247,7 +247,13 @@ final class PlayThroughUITests: XCTestCase {
         let end = app.buttons["battle.end"]
         scrollTo(end)
         end.tap()
-        tap(app.buttons["battle.confirmEnd"])
+        // On iPhone Duo the busy battle screen (it refreshes every few seconds) can swallow the first tap.
+        let confirmEnd = app.buttons["battle.confirmEnd"]
+        if !confirmEnd.waitForExistence(timeout: 5) {
+            scrollTo(end)
+            end.tap()
+        }
+        tap(confirmEnd)
         XCTAssertTrue(app.staticTexts["battle.none"].waitForExistence(timeout: 5))
 
         // Back in the campaign, the DM narrates to Sam alone.
