@@ -159,7 +159,7 @@ final class PreviewHomeLights: HomeLightsService {
     }
 }
 
-/// Used until HomeKit is switched on for the app (the HomeKit capability on the App ID, which Ethan turns on, and
+/// Used when HomeKit is switched off for the build (the HomeKit capability on the App ID, and
 /// `HOMEKIT_ENABLED` in project.yml). Touching HomeKit without it would crash the app.
 @MainActor
 @Observable
