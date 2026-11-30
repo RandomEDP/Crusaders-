@@ -255,7 +255,11 @@ final class PlayThroughUITests: XCTestCase {
         }
         end.tap()
         let confirmEnd = app.buttons["battle.confirmEnd"]
-        if !confirmEnd.waitForExistence(timeout: 5) { end.tap() }
+        if !confirmEnd.waitForExistence(timeout: 5) {
+            // Leave what's on screen in the log, to see why the dialog didn't show.
+            print("END FIGHT DEBUG frame=\(end.frame) window=\(screen)\n\(app.debugDescription)")
+            end.tap()
+        }
         tap(confirmEnd)
         XCTAssertTrue(app.staticTexts["battle.none"].waitForExistence(timeout: 5))
 
