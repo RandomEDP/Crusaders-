@@ -109,8 +109,10 @@ final class CampaignCombatRulesTests: XCTestCase {
         table.apply(event(.damage(amount: 5, type: .none), player: "p1", author: "dm", at: 1))
         table.apply(event(.healing(amount: 5), player: "p1", author: "p1", at: 2))
         table.apply(event(.damage(amount: 9, type: .none), player: "p1", author: "p2", at: 3))
-        table.apply(event(.longRest, player: "p1", author: "p1", at: 4))
-        XCTAssertEqual(table.combatState(of: "p1").events.count, 2)
+        table.apply(event(.longRest, player: "p1", author: "p2", at: 4))
+        // A player's own long rest (from their sheet) counts; someone else's doesn't.
+        table.apply(event(.longRest, player: "p1", author: "p1", at: 5))
+        XCTAssertEqual(table.combatState(of: "p1").events.count, 3)
         XCTAssertEqual(table.combatState(of: "p1").health(maxHitPoints: 10).current, 10)
         XCTAssertEqual(table.combatState(of: "p2").events, [])
     }
