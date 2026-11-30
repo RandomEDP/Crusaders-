@@ -105,7 +105,8 @@ struct CampaignDetailView: View {
                 }
                 .dialogHost()
             }
-            .task(id: campaign.loadoutChanges.count + campaign.inventoryChanges.count + campaign.customItemChanges.count) {
+            // Whenever the character's max HP or AC changes (gear, a level-up, a potion), the DM's screen hears about it.
+            .task(id: model.statusToReport(inCampaign: code)) {
                 await model.reportStatus(inCampaign: code)
             }
             .task(id: campaign.coinChanges.count) {
@@ -608,7 +609,7 @@ struct CampaignDetailView: View {
                 try await model.equip(entry.itemID, in: slot, for: player.id, inCampaign: code)
             case .use:
                 // Healing and other potion dice can be rolled in the app or with real dice.
-                let dice = model.potionDice(entry.itemID, named: entry.name)
+                let dice = model.potionDice(entry.itemID, named: entry.name, inCampaign: code)
                 guard let choice = await dialogs.rollDice("Drink \(entry.name)", dice: dice) else { return }
                 try await model.usePotion(entry.itemID, for: player.id, inCampaign: code, roller: choice.roller)
             case .chooseBase:

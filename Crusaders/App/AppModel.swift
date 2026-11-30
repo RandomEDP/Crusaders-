@@ -344,9 +344,11 @@ final class AppModel {
 
     // MARK: Combat
 
-    /// The dice drinking this potion rolls, for the dice prompt.
-    func potionDice(_ itemID: String, named name: String) -> (DiceRoller) -> Void {
-        let effect = PotionEffect.srd(itemID)
+    /// The dice drinking this potion rolls, for the dice prompt. A campaign's own potion rolls like the
+    /// Library potion it was copied from (the same lookup `CampaignManager.usePotion` makes).
+    func potionDice(_ itemID: String, named name: String, inCampaign code: String? = nil) -> (DiceRoller) -> Void {
+        let traitsID = code.flatMap { campaigns.campaign(code: $0)?.customItem(id: itemID)?.traitsID } ?? itemID
+        let effect = PotionEffect.srd(traitsID)
         return { roller in
             _ = effect?.events(itemName: name, playerID: "", authorID: "", round: 0, roller: roller)
         }
@@ -358,6 +360,15 @@ final class AppModel {
     func usePotion(_ itemID: String, for playerID: String, inCampaign code: String,
                    roller: DiceRoller? = nil) async throws -> Campaign {
         try await campaigns.usePotion(itemID: itemID, for: playerID, inCampaign: code, roller: roller ?? diceRoller)
+    }
+
+    /// The max HP and AC the player's phone would report in a campaign (nil for the DM). The campaign screen
+    /// reports again whenever this changes: new gear, a level-up, an effect starting or ending.
+    func statusToReport(inCampaign code: String) -> [Int]? {
+        guard let campaign = campaigns.campaign(code: code),
+              let characterID = campaign.player(id: campaigns.me.id)?.character?.id,
+              let sheet = sheet(for: characterID, campaignCode: code) else { return nil }
+        return [sheet.maxHitPoints, sheet.armorClass]
     }
 
     /// On a player's phone: tells the DM this character's max HP and AC in the campaign, if they changed.
