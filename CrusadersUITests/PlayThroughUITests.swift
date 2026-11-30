@@ -246,13 +246,16 @@ final class PlayThroughUITests: XCTestCase {
         // End the fight; the folder stays for next time.
         let end = app.buttons["battle.end"]
         scrollTo(end)
-        end.tap()
-        // On iPhone Duo the busy battle screen (it refreshes every few seconds) can swallow the first tap.
-        let confirmEnd = app.buttons["battle.confirmEnd"]
-        if !confirmEnd.waitForExistence(timeout: 5) {
-            scrollTo(end)
-            end.tap()
+        // The battle screen's header (Battle / Chat switch and initiative list) floats over the top of the list,
+        // so a button that has only just scrolled into view can sit underneath it. Bring it down to the middle.
+        let screen = app.windows.firstMatch.frame
+        for _ in 0..<3 where end.frame.minY < screen.minY + screen.height * 0.35 {
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+            from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)))
         }
+        end.tap()
+        let confirmEnd = app.buttons["battle.confirmEnd"]
+        if !confirmEnd.waitForExistence(timeout: 5) { end.tap() }
         tap(confirmEnd)
         XCTAssertTrue(app.staticTexts["battle.none"].waitForExistence(timeout: 5))
 
