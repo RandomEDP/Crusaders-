@@ -171,10 +171,11 @@ public struct MusicDirector: Hashable, Sendable {
     }
 }
 
-/// Everything the DM set up for the table's sound, kept on their phone as one JSON file.
+/// Everything the DM set up for the table's sound and lights, kept on their phone as one JSON file.
 public struct TableAudioLibrary: Codable, Hashable, Sendable {
     public var clips: [AudioClip]
     public var playlists: [Playlist]
+    /// Music-only fight setting from before cut scenes; cut scenes (`fightSceneID`) replace it.
     public var fightPlaylistID: UUID?
     public var afterFight: MusicDirector.AfterFight
     /// The DM's own sound for a spell, attack or ability, by `SoundBoard.key(for:)`.
@@ -183,10 +184,19 @@ public struct TableAudioLibrary: Codable, Hashable, Sendable {
     public var musicVolume: Double
     /// How far music dips while an effect plays, 0 (not at all)...1 (silent).
     public var duckDepth: Double
+    /// The DM's dashboard buttons: music + lights + a sting.
+    public var cutScenes: [CutScene]
+    /// The cut scene that runs by itself when a fight starts.
+    public var fightSceneID: UUID?
+    public var afterFightScene: SceneDirector.AfterFight
+    /// The HomeKit lights in the room where the table plays, which cut scene colours apply to.
+    public var roomLightIDs: [String]
 
     public init(clips: [AudioClip] = [], playlists: [Playlist] = [], fightPlaylistID: UUID? = nil,
                 afterFight: MusicDirector.AfterFight = .resume, cueOverrides: [String: String] = [:],
-                musicVolume: Double = 0.6, duckDepth: Double = 0.35) {
+                musicVolume: Double = 0.6, duckDepth: Double = 0.35, cutScenes: [CutScene] = [],
+                fightSceneID: UUID? = nil, afterFightScene: SceneDirector.AfterFight = .previousScene,
+                roomLightIDs: [String] = []) {
         self.clips = clips
         self.playlists = playlists
         self.fightPlaylistID = fightPlaylistID
@@ -194,13 +204,47 @@ public struct TableAudioLibrary: Codable, Hashable, Sendable {
         self.cueOverrides = cueOverrides
         self.musicVolume = musicVolume
         self.duckDepth = duckDepth
+        self.cutScenes = cutScenes
+        self.fightSceneID = fightSceneID
+        self.afterFightScene = afterFightScene
+        self.roomLightIDs = roomLightIDs
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case clips, playlists, fightPlaylistID, afterFight, cueOverrides, musicVolume, duckDepth
+        case cutScenes, fightSceneID, afterFightScene, roomLightIDs
+    }
+
+    /// Reads libraries saved by older versions too: anything missing gets its default, and a library from before
+    /// cut scenes gets starter cut scenes, with its fight music turned into the fight cut scene.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        clips = try c.decodeIfPresent([AudioClip].self, forKey: .clips) ?? []
+        playlists = try c.decodeIfPresent([Playlist].self, forKey: .playlists) ?? []
+        fightPlaylistID = try c.decodeIfPresent(UUID.self, forKey: .fightPlaylistID)
+        afterFight = try c.decodeIfPresent(MusicDirector.AfterFight.self, forKey: .afterFight) ?? .resume
+        cueOverrides = try c.decodeIfPresent([String: String].self, forKey: .cueOverrides) ?? [:]
+        musicVolume = try c.decodeIfPresent(Double.self, forKey: .musicVolume) ?? 0.6
+        duckDepth = try c.decodeIfPresent(Double.self, forKey: .duckDepth) ?? 0.35
+        fightSceneID = try c.decodeIfPresent(UUID.self, forKey: .fightSceneID)
+        afterFightScene = try c.decodeIfPresent(SceneDirector.AfterFight.self, forKey: .afterFightScene) ?? .previousScene
+        roomLightIDs = try c.decodeIfPresent([String].self, forKey: .roomLightIDs) ?? []
+        if let scenes = try c.decodeIfPresent([CutScene].self, forKey: .cutScenes) {
+            cutScenes = scenes
+        } else {
+            cutScenes = Self.starterCutScenes(for: playlists)
+            if let fight = fightPlaylistID {
+                fightSceneID = cutScenes.first { $0.music == .playlist(fight) }?.id
+                fightPlaylistID = nil
+            }
+        }
     }
 
     public func clip(_ id: UUID) -> AudioClip? { clips.first { $0.id == id } }
     public func playlist(_ id: UUID?) -> Playlist? { id.flatMap { id in playlists.first { $0.id == id } } }
     public func clips(_ kind: AudioClip.Kind) -> [AudioClip] { clips.filter { $0.kind == kind } }
 
-    /// Removes a clip and every use of it in playlists and spell sounds.
+    /// Removes a clip and every use of it in playlists, spell sounds and cut scene stings.
     public mutating func removeClip(_ id: UUID) {
         clips.removeAll { $0.id == id }
         let soundID = AudioClip.soundID(id)
@@ -208,13 +252,19 @@ public struct TableAudioLibrary: Codable, Hashable, Sendable {
             playlists[index].trackIDs.removeAll { $0 == soundID }
         }
         cueOverrides = cueOverrides.filter { $0.value != soundID }
+        for index in cutScenes.indices where cutScenes[index].stingID == soundID {
+            cutScenes[index].stingID = nil
+        }
     }
 
-    /// Removes a playlist and clears the fight settings that pointed at it.
+    /// Removes a playlist and clears the fight settings and cut scenes that pointed at it.
     public mutating func removePlaylist(_ id: UUID) {
         playlists.removeAll { $0.id == id }
         if fightPlaylistID == id { fightPlaylistID = nil }
         if afterFight == .play(id) { afterFight = .resume }
+        for index in cutScenes.indices where cutScenes[index].music == .playlist(id) {
+            cutScenes[index].music = .keep
+        }
     }
 
     /// The music volume while an effect is playing.

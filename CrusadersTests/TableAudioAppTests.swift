@@ -59,8 +59,8 @@ final class TableAudioAppTests: XCTestCase {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    private func makeAudio(_ output: RecordingSoundOutput? = nil) -> TableAudio {
-        TableAudio(output: output ?? RecordingSoundOutput(), defaults: defaults, folder: folder)
+    private func makeAudio(_ output: RecordingSoundOutput? = nil, lights: PreviewHomeLights? = nil) -> TableAudio {
+        TableAudio(output: output ?? RecordingSoundOutput(), lights: lights ?? PreviewHomeLights(), defaults: defaults, folder: folder)
     }
 
     private let club = AttackOption(id: "club", name: "Club", attackBonus: 3,
@@ -159,10 +159,11 @@ final class TableAudioAppTests: XCTestCase {
 
     // MARK: Music
 
-    func testStarterPlaylistsPlayOutOfTheBoxAndBattleIsTheFightMusic() throws {
+    func testStarterPlaylistsAndCutScenesWorkOutOfTheBox() throws {
         let audio = makeAudio()
         XCTAssertEqual(audio.library.playlists.map(\.name), ["Tavern", "Dungeon", "Forest", "Battle"])
-        XCTAssertEqual(audio.library.playlist(audio.library.fightPlaylistID)?.name, "Battle")
+        XCTAssertEqual(audio.library.cutScenes.map(\.name), ["Tavern", "Dungeon", "Forest", "Battle"])
+        XCTAssertEqual(audio.library.cutScene(audio.library.fightSceneID)?.name, "Battle")
     }
 
     func testPlaylistsPlayInOrderAndEffectsDipTheMusic() throws {
@@ -195,9 +196,9 @@ final class TableAudioAppTests: XCTestCase {
     func testFightMusicStartsWithTheFightAndTheTavernComesBack() async throws {
         let t = try await table()
         let audio = t.dm.tableAudio
-        let tavern = try XCTUnwrap(audio.library.playlists.first { $0.name == "Tavern" })
+        let tavern = try XCTUnwrap(audio.library.cutScenes.first { $0.name == "Tavern" })
         audio.hear(await t.dm.tableState(inCampaign: t.code))
-        audio.playPlaylist(tavern.id)
+        audio.runCutScene(tavern.id)
 
         let folder = try await t.dm.campaigns.createBattleFolder(named: "Session 1", inCampaign: t.code)
         let encounter = try await t.dm.campaigns.addEncounter(named: "Ambush", toFolder: folder.id, inCampaign: t.code)
@@ -208,11 +209,11 @@ final class TableAudioAppTests: XCTestCase {
         audio.hear(await t.dm.tableState(inCampaign: t.code))
         XCTAssertEqual(audio.nowPlaying?.title, "Battle")
         XCTAssertEqual(t.output.music.last, "music-battle")
+        XCTAssertEqual(audio.library.cutScene(audio.currentSceneID)?.name, "Battle", "The fight cut scene ran")
 
         _ = try await t.dm.campaigns.endFight(inCampaign: t.code)
         audio.hear(await t.dm.tableState(inCampaign: t.code))
-        XCTAssertEqual(audio.nowPlaying?.playlistID, tavern.id)
-        XCTAssertEqual(t.output.music.last, "music-tavern")
+        XCTAssertEqual(t.output.music.last, "music-tavern", "Back to the tavern music")
     }
 
     func testImportedSoundsStayOnThePhoneAndCanReplaceASpellsSound() throws {
@@ -248,5 +249,75 @@ final class TableAudioAppTests: XCTestCase {
         audio.deleteClip(clip.id)
         XCTAssertFalse(FileManager.default.fileExists(atPath: stored.path))
         XCTAssertEqual(audio.board.mainSound(for: sleep), "spell-sleep")
+    }
+
+    // MARK: Cut scenes and lights
+
+    func testACutSceneSetsMusicLightsAndASting() async throws {
+        let output = RecordingSoundOutput()
+        let lights = PreviewHomeLights()
+        let audio = makeAudio(output, lights: lights)
+        audio.update { $0.roomLightIDs = ["lamp", "strip"] }
+        let battle = try XCTUnwrap(audio.library.playlists.first { $0.name == "Battle" })
+        let scene = CutScene(name: "Ambush", symbol: "bolt", music: .playlist(battle.id), stingID: "damage-thunder",
+                             homeSceneID: "movie", homeSceneName: "Movie night", lightMood: .bloodRed)
+        audio.saveCutScene(scene)
+
+        await audio.runCutScene(scene.id)?.value
+        XCTAssertEqual(output.played.map(\.name), ["damage-thunder"])
+        XCTAssertEqual(output.music, ["music-battle"])
+        XCTAssertEqual(lights.ranScenes, ["movie"])
+        XCTAssertEqual(lights.applied.map(\.0), [.bloodRed])
+        XCTAssertEqual(lights.applied.first?.1, ["lamp", "strip"])
+        XCTAssertEqual(audio.currentSceneID, scene.id)
+        XCTAssertNil(audio.lightsProblem)
+
+        // Running it again doesn't restart the music already playing.
+        await audio.runCutScene(scene.id)?.value
+        XCTAssertEqual(output.music, ["music-battle"])
+    }
+
+    func testAMissingHomeSceneIsReported() async throws {
+        let audio = makeAudio()
+        let scene = CutScene(name: "Old", homeSceneID: "gone", homeSceneName: "Gone")
+        audio.saveCutScene(scene)
+        await audio.runCutScene(scene.id)?.value
+        XCTAssertEqual(audio.lightsProblem?.contains("Old"), true)
+    }
+
+    func testAQuietSceneLeavesTheLightsAlone() async throws {
+        let lights = PreviewHomeLights()
+        let audio = makeAudio(lights: lights)
+        let scene = CutScene(name: "Hush", music: .stop)
+        audio.saveCutScene(scene)
+        XCTAssertNil(audio.runCutScene(scene.id))
+        XCTAssertTrue(lights.ranScenes.isEmpty && lights.applied.isEmpty)
+    }
+
+    func testCutScenesAreSavedAndDeleted() {
+        let audio = makeAudio()
+        let scene = CutScene(name: "Crypt", symbol: "skull", lightMood: .torchlitDark)
+        audio.saveCutScene(scene)
+        audio.update { $0.fightSceneID = scene.id }
+        XCTAssertEqual(makeAudio().library.cutScene(scene.id), scene)
+        audio.deleteCutScene(scene.id)
+        XCTAssertNil(audio.library.fightSceneID)
+        XCTAssertNil(makeAudio().library.cutScene(scene.id))
+    }
+
+    func testHomeKitStaysOffUntilTheAppHasIt() {
+        XCTAssertTrue(HomeLightsFactory.makeDefault() is PreviewHomeLights, "Tests never touch HomeKit")
+        XCTAssertNotNil(UnavailableHomeLights().problem)
+    }
+
+    func testOnlyTheDMCanTurnOnTheTableSound() async throws {
+        let t = try await table()
+        XCTAssertTrue(t.dm.isDungeonMaster(inCampaign: t.code))
+        XCTAssertFalse(t.player.isDungeonMaster(inCampaign: t.code))
+        t.player.startTableSounds(inCampaign: t.code)
+        XCTAssertNil(t.player.tableAudio.hubCampaignCode, "A player's phone never becomes the table speaker")
+        t.dm.startTableSounds(inCampaign: t.code)
+        XCTAssertEqual(t.dm.tableAudio.hubCampaignCode, t.code)
+        t.dm.stopTableSounds()
     }
 }

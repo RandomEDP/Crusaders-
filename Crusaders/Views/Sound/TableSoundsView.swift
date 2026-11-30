@@ -13,8 +13,17 @@ struct TableSoundsView: View {
     @State private var editingPlaylist: UUID?
 
     var body: some View {
+        if model.isDungeonMaster(inCampaign: code) {
+            settings
+        } else {
+            ContentUnavailableView("Only the Dungeon Master can change sounds", systemImage: "lock")
+                .parchmentScreen()
+        }
+    }
+
+    private var settings: some View {
         @Bindable var audio = model.tableAudio
-        NavigationStack {
+        return NavigationStack {
             List {
                 speakerSection(audio)
                 nowPlayingSection(audio)
@@ -24,7 +33,6 @@ struct TableSoundsView: View {
                     }
                 }
                 playlistsSection(audio)
-                fightMusicSection(audio)
                 soundboardSection(audio)
                 if !audio.recentlyPlayed.isEmpty { justPlayedSection(audio) }
                 myMusicSection(audio)
@@ -174,27 +182,7 @@ struct TableSoundsView: View {
         } header: {
             Text("Playlists")
         } footer: {
-            Text("Tap one to play it. Music crossfades from one track to the next and loops until you stop it.")
-        }
-    }
-
-    private func fightMusicSection(_ audio: TableAudio) -> some View {
-        ThemedSection {
-            Picker("When a fight starts", selection: libraryBinding(\.fightPlaylistID)) {
-                Text("Keep the music").tag(UUID?.none)
-                ForEach(audio.library.playlists) { Text($0.name).tag(Optional($0.id)) }
-            }
-            .accessibilityIdentifier("sounds.fightPlaylist")
-            Picker("When it ends", selection: libraryBinding(\.afterFight)) {
-                Text("Go back to the earlier music").tag(MusicDirector.AfterFight.resume)
-                Text("Stop the music").tag(MusicDirector.AfterFight.stop)
-                ForEach(audio.library.playlists) { Text("Play \($0.name)").tag(MusicDirector.AfterFight.play($0.id)) }
-            }
-            .accessibilityIdentifier("sounds.afterFight")
-        } header: {
-            Text("Fight music")
-        } footer: {
-            Text("Starts by itself when you tap Start fight, while the table's sound is on.")
+            Text("Tap one to play it. Music crossfades from one track to the next and loops until you stop it. Cut scenes on the Table page pick playlists too, including the one for fights.")
         }
     }
 
