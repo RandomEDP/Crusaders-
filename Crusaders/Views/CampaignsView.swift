@@ -49,7 +49,11 @@ struct CampaignsView: View {
         }
         .navigationTitle("Campaigns")
         .parchmentScreen()
-        .task { await manager.refresh() }
+        .task {
+            await manager.refresh()
+            // Long rests and XP the DM gave while this phone was away reach the characters too.
+            for campaign in manager.campaigns { model.applyCampaignEvents(inCampaign: campaign.joinCode) }
+        }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button {
@@ -77,6 +81,15 @@ struct CampaignsView: View {
                 }
             }
             .dialogHost()
+        }
+        // A campaign whose DM deleted it drops off on refresh; say so instead of letting it vanish.
+        .themedDialog(isPresented: Binding(
+            get: { !manager.endedCampaigns.isEmpty },
+            set: { if !$0 { manager.endedCampaigns = [] } }
+        )) {
+            .notice(manager.endedCampaigns.count == 1 ? "Campaign ended" : "Campaigns ended",
+                    message: "\(ListFormatter.localizedString(byJoining: manager.endedCampaigns)) was deleted by its Dungeon Master.",
+                    systemImage: "flag.slash", identifier: "campaigns.ended")
         }
     }
 }

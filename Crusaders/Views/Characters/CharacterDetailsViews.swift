@@ -36,30 +36,31 @@ struct CharacterDetailsSections: View {
             }
         }
 
-        if !character.resources.isEmpty || hasSpellSlots {
-            ThemedSection {
-                ForEach(character.resources) { resource in
-                    ResourceRow(resource: resource) {
-                        use(resource)
-                    } restore: {
-                        model.updateCharacter(character.id) { $0.restoreResource(resource.id) }
-                    }
+        ThemedSection {
+            ForEach(character.resources) { resource in
+                ResourceRow(resource: resource) {
+                    use(resource)
+                } restore: {
+                    model.updateCharacter(character.id) { $0.restoreResource(resource.id) }
                 }
-                HStack {
-                    Button("Short rest") { model.updateCharacter(character.id) { $0.rest(long: false) } }
-                        .accessibilityIdentifier("sheet.shortRest")
-                    Spacer()
-                    Button("Long rest") { model.updateCharacter(character.id) { $0.rest(long: true) } }
-                        .accessibilityIdentifier("sheet.longRest")
-                }
-                .buttonStyle(.borderless)
-            } header: {
-                Text(character.resources.isEmpty ? "Rests" : "Limited uses")
-            } footer: {
-                Text(character.resources.isEmpty
-                     ? "A long rest brings back every spell slot."
-                     : "Tap − to use an ability. Its roll goes in the party chat. Rests bring uses and spell slots back.")
             }
+            Text("Hit dice: \(character.hitDiceRemaining) of \(character.level) left")
+                .font(.serif(.subheadline))
+                .accessibilityIdentifier("sheet.hitDice")
+            HStack {
+                Button("Short rest") { shortRest() }
+                    .accessibilityIdentifier("sheet.shortRest")
+                Spacer()
+                Button("Long rest") { Task { await model.rest(long: true, characterID: character.id) } }
+                    .accessibilityIdentifier("sheet.longRest")
+            }
+            .buttonStyle(.borderless)
+        } header: {
+            Text(character.resources.isEmpty ? "Rests" : "Limited uses and rests")
+        } footer: {
+            Text(character.resources.isEmpty
+                 ? "A short rest can spend hit dice to heal. A long rest brings back hit points, spell slots and half your hit dice."
+                 : "Tap − to use an ability. Its roll goes in the party chat. A short rest can spend hit dice to heal; rests bring uses and spell slots back.")
         }
 
         ThemedSection("Lore") {
@@ -75,6 +76,46 @@ struct CharacterDetailsSections: View {
                 Label(character.lore.isEmpty ? "Write backstory and lore" : "All lore", systemImage: "book.closed")
             }
             .accessibilityIdentifier("sheet.lore")
+        }
+    }
+
+    /// A short rest: uses that recharge on one come back, and the player can spend hit dice to heal.
+    private func shortRest() {
+        model.updateCharacter(character.id) { $0.rest(long: false) }
+        let remaining = character.hitDiceRemaining
+        guard remaining > 0 else {
+            dialogs.present(.notice("Short rest", message: "No hit dice left to spend. A long rest brings half of them back.",
+                                    systemImage: "tent", identifier: "rest.noDice"))
+            return
+        }
+        let buttons = (1...min(remaining, 4)).map { count in
+            DialogButton(title: count == 1 ? "Spend 1 hit die" : "Spend \(count) hit dice", systemImage: "dice",
+                         role: count == 1 ? .primary : .standard, identifier: "rest.spend.\(count)") {
+                spendHitDice(count)
+            }
+        }
+        dialogs.present(ThemedDialog(
+            title: "Short rest",
+            message: "Spend hit dice to heal: each one is a d\(model.sheet(for: character.id)?.hitDie ?? 8) plus your Constitution modifier. \(remaining) left.",
+            systemImage: "tent",
+            buttons: buttons,
+            cancelTitle: "Just rest",
+            identifier: "rest.dialog"
+        ))
+    }
+
+    private func spendHitDice(_ count: Int) {
+        Task {
+            do {
+                let dice = model.hitDiceDice(count, characterID: character.id)
+                guard let choice = await dialogs.rollDice("Hit dice", dice: dice) else { return }
+                let result = try await model.spendHitDice(count, characterID: character.id, campaignCode: campaignCode,
+                                                          roller: choice.roller)
+                if let outcome { outcome.wrappedValue = result }
+                if let actionError { actionError.wrappedValue = nil }
+            } catch {
+                if let actionError { actionError.wrappedValue = error.localizedDescription }
+            }
         }
     }
 

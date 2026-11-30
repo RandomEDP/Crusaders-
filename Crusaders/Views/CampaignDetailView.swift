@@ -16,6 +16,7 @@ struct CampaignDetailView: View {
     let code: String
     @Environment(AppModel.self) private var model
     @Environment(\.dialogs) private var dialogs
+    @Environment(\.dismiss) private var dismiss
     @State private var addingTo: CampaignMember?
     @State private var errorMessage: String?
     @State private var choosingBase: BaseChoice?
@@ -108,6 +109,18 @@ struct CampaignDetailView: View {
             // Whenever the character's max HP or AC changes (gear, a level-up, a potion), the DM's screen hears about it.
             .task(id: model.statusToReport(inCampaign: code)) {
                 await model.reportStatus(inCampaign: code)
+                // And the character's name and level for everyone's party list (changed since joining, maybe offline).
+                if let characterID = campaign.player(id: manager.me.id)?.character?.id {
+                    await model.syncCharacterToCampaigns(characterID)
+                }
+            }
+            // The DM's long rests and XP awards reach the character on this phone, once each.
+            .task(id: campaign.combatEvents.count) {
+                let notes = model.applyCampaignEvents(inCampaign: code)
+                if !notes.isEmpty {
+                    dialogs.present(.notice("From the Dungeon Master", message: notes.joined(separator: "\n"),
+                                            systemImage: "star", identifier: "campaign.awards"))
+                }
             }
             .task(id: campaign.coinChanges.count) {
                 await model.bringImportedCoins(inCampaign: code)
@@ -234,6 +247,47 @@ struct CampaignDetailView: View {
                     .foregroundStyle(Theme.inkSoft)
             }
         }
+
+        let isDM = manager.role(in: campaign) == .dungeonMaster
+        ThemedSection {
+            Button(role: .destructive) {
+                confirmLeaving(campaign, isDM: isDM)
+            } label: {
+                Label(isDM ? "Delete campaign" : "Leave campaign",
+                      systemImage: isDM ? "trash" : "rectangle.portrait.and.arrow.right")
+            }
+            .accessibilityIdentifier("campaign.leave")
+        } footer: {
+            Text(isDM
+                 ? "Deletes it for everyone. Players' phones drop it the next time they refresh."
+                 : "You come off the party list. Rejoin with the same code and character to pick up your items again.")
+        }
+    }
+
+    private func confirmLeaving(_ campaign: Campaign, isDM: Bool) {
+        dialogs.present(ThemedDialog(
+            title: isDM ? "Delete \(campaign.name)?" : "Leave \(campaign.name)?",
+            message: isDM ? "Nobody will be able to open or join it any more. This can't be undone."
+                          : "It leaves this phone and the DM's party list.",
+            systemImage: isDM ? "trash" : "rectangle.portrait.and.arrow.right",
+            buttons: [DialogButton(title: isDM ? "Delete campaign" : "Leave campaign",
+                                   systemImage: isDM ? "trash" : "rectangle.portrait.and.arrow.right",
+                                   role: .destructive, identifier: "campaign.confirmLeave") {
+                Task {
+                    do {
+                        if isDM {
+                            try await model.campaigns.deleteCampaign(code: code)
+                        } else {
+                            try await model.campaigns.leaveCampaign(code: code)
+                        }
+                        dismiss()
+                    } catch {
+                        errorMessage = error.localizedDescription
+                    }
+                }
+            }],
+            identifier: "campaign.leaveDialog"
+        ))
     }
 
     private func memberRow(_ member: CampaignMember, isMe: Bool, picture: Data? = nil) -> some View {
@@ -517,7 +571,7 @@ struct CampaignDetailView: View {
         }
 
         ForEach(players) { player in
-            let entries = campaign.inventory(of: player.id)
+            let entries = campaign.inventory(of: player.id, namedFrom: model.itemLibrary.catalog)
             let loadout = campaign.loadout(of: player.id).sanitized(inventory: entries, catalog: catalog)
             let canEquip = isDM || player.id == manager.me.id
             ThemedSection {

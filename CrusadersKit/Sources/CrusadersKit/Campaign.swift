@@ -148,6 +148,17 @@ public struct Campaign: Identifiable, Hashable, Codable, Sendable {
         return entries.filter { $0.quantity > 0 }
     }
 
+    /// A player's inventory with each item's current name from `catalog` (Library items plus the campaign's own),
+    /// so renaming an item renames it in every inventory. Items no longer in the catalog keep the name they were given with.
+    public func inventory(of playerID: String, namedFrom catalog: ItemCatalog) -> [InventoryEntry] {
+        let named = itemCatalog(base: catalog)
+        return inventory(of: playerID).map { entry in
+            var entry = entry
+            if let item = named.item(id: entry.itemID) { entry.name = item.inventoryName }
+            return entry
+        }
+    }
+
     /// Adds a loadout change to the log, once.
     public mutating func apply(_ change: LoadoutChange) {
         guard !loadoutChanges.contains(where: { $0.id == change.id }) else { return }
@@ -216,12 +227,12 @@ public struct Campaign: Identifiable, Hashable, Codable, Sendable {
         combatEvents.sort { ($0.date, $0.id.uuidString) < ($1.date, $1.id.uuidString) }
     }
 
-    /// The DM can do anything. A player can only affect their own character (drinking a potion,
-    /// ending an effect, reporting their stats), and can't move rounds on or take a long rest.
+    /// The DM can do anything. A player can only affect their own character (drinking a potion, spending hit dice,
+    /// a long rest, ending an effect, reporting their stats), and can't move rounds on or give themselves XP.
     public func allows(_ event: CombatEvent) -> Bool {
         if event.authorID == dungeonMaster.id { return true }
         switch event.kind {
-        case .roundsAdvanced, .longRest: return false
+        case .roundsAdvanced, .experienceAwarded: return false
         case .battleFolderSaved, .battleFolderDeleted, .fightStarted, .turnPassed, .creatureHitPoints, .fightEnded:
             return false
         case .sessionStarted: return false
@@ -242,6 +253,26 @@ public struct Campaign: Identifiable, Hashable, Codable, Sendable {
         CombatState(round: round, events: combatEvents.filter { $0.playerID == playerID && allows($0) && !Self.isBattle($0.kind) })
     }
 
+    /// Long rests and XP awards for a player's character, oldest first: things their phone applies to the
+    /// character itself (spell slots, limited uses, hit dice, experience), once each.
+    public func characterEvents(for playerID: String) -> [CombatEvent] {
+        combatEvents.filter { event in
+            guard event.playerID == playerID, allows(event) else { return false }
+            switch event.kind {
+            case .longRest, .experienceAwarded: return true
+            default: return false
+            }
+        }
+    }
+
+    /// Whether the DM already handed out a fight's experience.
+    public func experienceWasAwarded(forFight fightID: UUID) -> Bool {
+        combatEvents.contains { event in
+            guard allows(event), case .experienceAwarded(_, let id) = event.kind else { return false }
+            return id == fightID
+        }
+    }
+
     /// The player in this campaign playing a character, if any.
     public func player(playingCharacter characterID: UUID) -> CampaignMember? {
         players.first { $0.character?.id == characterID }
@@ -252,6 +283,16 @@ public struct Campaign: Identifiable, Hashable, Codable, Sendable {
         if dungeonMaster.id == memberID { return .dungeonMaster }
         if players.contains(where: { $0.id == memberID }) { return .player }
         return nil
+    }
+
+    /// How many changes the campaign's logs hold. Logs only ever grow, so a copy with fewer is an older one.
+    public var logCount: Int {
+        inventoryChanges.count + loadoutChanges.count + combatEvents.count + coinChanges.count + customItemChanges.count
+    }
+
+    /// Takes a player off the list (they left the campaign).
+    public mutating func removePlayer(id: String) {
+        players.removeAll { $0.id == id }
     }
 
     /// Adds a player, or updates their name and character if they're already listed. The DM is never added as a player.
@@ -287,6 +328,10 @@ public enum CampaignError: Error, Equatable, Sendable {
     case playerNotFound
     /// Players can only change their own character's equipment.
     case notYourCharacter
+    /// Only players leave a campaign; the DM deletes it.
+    case notAPlayer
+    /// Only the DM can delete a campaign.
+    case onlyDungeonMasterCanDelete
 }
 
 /// One line of a character's inventory, e.g. Longsword ×2.

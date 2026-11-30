@@ -119,6 +119,10 @@ public struct CombatEvent: Identifiable, Codable, Hashable, Sendable {
         /// The DM started session `number` of the campaign (playerID is empty). Shown as a line in the chat,
         /// and it gives everyone a fresh notes allowance. Older app versions can't read it and skip it.
         case sessionStarted(number: Int)
+
+        /// The DM gives playerID's character experience, e.g. their share of a fight's XP. The player's phone
+        /// adds it to the character once (see `PlayerCharacter.appliedCampaignEventIDs`).
+        case experienceAwarded(amount: Int, fightID: UUID?)
     }
 
     public let id: UUID

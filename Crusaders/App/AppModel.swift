@@ -94,6 +94,10 @@ final class AppModel {
     }
 
     private func persist(_ id: PlayerCharacter.ID) {
+        // The party list on other phones shows the character's name and level, so send changes there too.
+        if !campaigns(playing: id).isEmpty {
+            Task { await syncCharacterToCampaigns(id) }
+        }
         guard let characterStore else { return }
         do {
             if let character = roster.character(id: id) {
@@ -240,6 +244,15 @@ final class AppModel {
         roster.remove(atOffsets: offsets)
         for id in ids {
             persist(id)
+        }
+    }
+
+    /// Sends a character's current name and level to every campaign it plays in (nothing if unchanged).
+    /// Problems are ignored: the next change or opening the campaign tries again.
+    func syncCharacterToCampaigns(_ id: PlayerCharacter.ID) async {
+        guard let character = character(id: id) else { return }
+        for campaign in campaigns(playing: id) {
+            _ = try? await campaigns.updateCharacter(character, inCampaign: campaign.joinCode)
         }
     }
 
