@@ -246,12 +246,20 @@ final class PlayThroughUITests: XCTestCase {
         // End the fight; the folder stays for next time.
         let end = app.buttons["battle.end"]
         scrollTo(end)
-        // The battle screen's header (Battle / Chat switch and initiative list) floats over the top of the list,
-        // so a button that has only just scrolled into view can sit underneath it. Bring it down to the middle.
+        // Bring the button to the middle of the screen: the battle screen's header floats over the top of the list,
+        // and on iPhone Duo the bottom edge (near the hinge) doesn't take taps reliably.
         let screen = app.windows.firstMatch.frame
-        for _ in 0..<3 where end.frame.minY < screen.minY + screen.height * 0.35 {
-            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
-            from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)))
+        for _ in 0..<4 {
+            let middle = end.frame.midY
+            if middle < screen.minY + screen.height * 0.35 {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.45))
+                    .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.6)))
+            } else if middle > screen.minY + screen.height * 0.7 {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.6))
+                    .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.4)))
+            } else {
+                break
+            }
         }
         end.tap()
         let confirmEnd = app.buttons["battle.confirmEnd"]
