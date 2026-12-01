@@ -116,9 +116,11 @@ final class CampaignLibraryUITests: XCTestCase {
         row.tap()
 
         // Sessions: open the current one and write a notes page in it.
+        // The DM library sits below the party list, so it may need scrolling to before it's on screen.
+        XCTAssertTrue(app.staticTexts["campaign.code"].waitForExistence(timeout: 5))
         let sessions = app.buttons["dmLibrary.sessions"]
-        XCTAssertTrue(sessions.waitForExistence(timeout: 5))
         scrollUntilHittable(sessions)
+        XCTAssertTrue(sessions.waitForExistence(timeout: 5))
         sessions.tap()
         XCTAssertTrue(app.buttons["dmSessions.session.2"].waitForExistence(timeout: 5), "the next session is there to plan")
         app.buttons["dmSessions.session.1"].tap()
