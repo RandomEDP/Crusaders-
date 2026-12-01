@@ -53,6 +53,9 @@ final class CampaignLibraryUITests: XCTestCase {
         goHome()
 
         joinSampleCampaign()
+        // Players never see the DM library.
+        XCTAssertTrue(app.buttons["Inventory"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["dmLibrary.sessions"].exists)
         app.buttons["Inventory"].tap()
         let sheetLink = app.buttons["inventory.sheet"]
         XCTAssertTrue(sheetLink.waitForExistence(timeout: 5))
@@ -102,6 +105,85 @@ final class CampaignLibraryUITests: XCTestCase {
         type("Varrow", into: "place.name")
         app.buttons["place.save"].tap()
         XCTAssertTrue(element(labelContaining: "Varrow").waitForExistence(timeout: 5))
+    }
+
+    func testTheDMKeepsMapsSessionPagesANarrativeAndPlayerNotes() {
+        app.launchArguments = ["-resetCharacters", "-dmTestCampaign"]
+        app.launch()
+        app.buttons["home.campaigns"].tap()
+        let row = campaignRow(named: "Test Table")
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+
+        // Sessions: open the current one and write a notes page in it.
+        let sessions = app.buttons["dmLibrary.sessions"]
+        XCTAssertTrue(sessions.waitForExistence(timeout: 5))
+        scrollUntilHittable(sessions)
+        sessions.tap()
+        XCTAssertTrue(app.buttons["dmSessions.session.2"].waitForExistence(timeout: 5), "the next session is there to plan")
+        app.buttons["dmSessions.session.1"].tap()
+        app.buttons["dmSession.addPage"].tap()
+        type("Prep", into: "dmPage.title")
+        type("Goblins wait in the cave", into: "dmPage.text")
+        app.buttons["dmPage.save"].tap()
+        XCTAssertTrue(element(labelContaining: "Goblins wait in the cave").waitForExistence(timeout: 5))
+        app.buttons["dmSession.addPage"].tap()
+        type("What happened", into: "dmPage.title")
+        type("They fled", into: "dmPage.text")
+        app.buttons["dmPage.save"].tap()
+        XCTAssertTrue(element(labelContaining: "What happened").waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(identifier: "dmSession.page").count, 2)
+        app.tapBack()
+        XCTAssertTrue(element(labelContaining: "2 pages").waitForExistence(timeout: 5))
+        app.tapBack()
+
+        // Narrative: a plot thread planned for the next session shows on that session's page.
+        let narrative = app.buttons["dmLibrary.narrative"]
+        scrollUntilHittable(narrative)
+        narrative.tap()
+        app.buttons["narrative.addThread"].tap()
+        type("The duke's twin", into: "thread.title")
+        app.buttons["thread.session"].tap()
+        let sessionTwo = app.buttons["Session 2"]
+        XCTAssertTrue(sessionTwo.waitForExistence(timeout: 5))
+        sessionTwo.tap()
+        app.buttons["thread.save"].tap()
+        XCTAssertTrue(element(labelContaining: "The duke's twin").waitForExistence(timeout: 5))
+        app.tapBack()
+        scrollUntilHittable(sessions)
+        sessions.tap()
+        app.buttons["dmSessions.session.2"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["dmSession.thread"].firstMatch.waitForExistence(timeout: 5))
+        app.tapBack()
+        app.tapBack()
+
+        // Players: a private note about Sam.
+        let players = app.buttons["dmLibrary.players"]
+        scrollUntilHittable(players)
+        players.tap()
+        app.buttons["dmPlayers.player.ui-test-player"].tap()
+        app.buttons["dmPlayer.addNote"].tap()
+        type("Looking for his brother", into: "dmPage.text")
+        app.buttons["dmPage.save"].tap()
+        XCTAssertTrue(element(labelContaining: "Looking for his brother").waitForExistence(timeout: 5))
+        app.tapBack()
+        XCTAssertTrue(element(labelContaining: "1 note").waitForExistence(timeout: 5))
+        app.tapBack()
+
+        // Maps: the same map screens as a character's library.
+        let maps = app.buttons["dmLibrary.maps"]
+        scrollUntilHittable(maps)
+        maps.tap()
+        type("The Realm", into: "maps.newTitle")
+        app.buttons["maps.add"].tap()
+        XCTAssertTrue(element(labelContaining: "The Realm").waitForExistence(timeout: 5))
+        app.buttons.matching(identifier: "maps.row").firstMatch.tap()
+        let addSettlement = app.buttons["map.add.settlement"]
+        scrollUntilHittable(addSettlement)
+        addSettlement.tap()
+        type("Oakvale", into: "place.name")
+        app.buttons["place.save"].tap()
+        XCTAssertTrue(element(labelContaining: "Oakvale").waitForExistence(timeout: 5))
     }
 
     // MARK: Helpers

@@ -41,17 +41,16 @@ enum MapPictureProcessing {
     }
 }
 
-/// Every map in the character's campaign library.
+/// Every map in a character's campaign library, or in the DM's library.
 struct WorldMapsView: View {
     @Environment(AppModel.self) private var model
-    let characterID: PlayerCharacter.ID
-    let code: String
+    let owner: MapOwner
 
     @State private var newTitle = ""
     @State private var errorMessage: String?
 
     var body: some View {
-        let maps = model.campaignLibrary(for: characterID, code: code).maps
+        let maps = model.maps(of: owner).maps
         List {
             ThemedSection {
                 HStack {
@@ -69,7 +68,7 @@ struct WorldMapsView: View {
                     Text(errorMessage).foregroundStyle(Theme.crimson)
                 }
             } footer: {
-                Text("Add a photo of a map and pin the kingdoms and settlements you learn about.")
+                Text(footer)
             }
 
             if maps.isEmpty {
@@ -79,7 +78,7 @@ struct WorldMapsView: View {
             }
             ForEach(maps) { map in
                 NavigationLink {
-                    WorldMapDetailView(characterID: characterID, code: code, mapID: map.id)
+                    WorldMapDetailView(owner: owner, mapID: map.id)
                 } label: {
                     HStack(spacing: 12) {
                         MapThumbnail(picture: map.picture)
@@ -92,9 +91,7 @@ struct WorldMapsView: View {
                 .parchmentRow()
                 .swipeActions {
                     Button("Delete", systemImage: "trash", role: .destructive) {
-                        try? model.updateCampaignLibrary(for: characterID, code: code) { library, _ in
-                            library.deleteMap(map.id)
-                        }
+                        try? model.updateMaps(of: owner) { $0.deleteMap(map.id) }
                     }
                 }
                 .accessibilityIdentifier("maps.row")
@@ -102,6 +99,13 @@ struct WorldMapsView: View {
         }
         .navigationTitle("Maps")
         .parchmentScreen()
+    }
+
+    private var footer: String {
+        switch owner {
+        case .character: return "Add a photo of a map and pin the kingdoms and settlements you learn about."
+        case .dungeonMaster: return "Add your campaign's maps and pin its kingdoms and settlements. Only you can see them."
+        }
     }
 
     private func summary(_ map: WorldMap) -> String {
@@ -112,9 +116,7 @@ struct WorldMapsView: View {
 
     private func addMap() {
         do {
-            try model.updateCampaignLibrary(for: characterID, code: code) { library, _ in
-                try library.addMap(title: newTitle)
-            }
+            try model.updateMaps(of: owner) { try $0.addMap(title: newTitle) }
             newTitle = ""
             errorMessage = nil
         } catch {
@@ -149,8 +151,7 @@ struct MapThumbnail: View {
 /// One map: its picture with pins, and its kingdoms and settlements.
 struct WorldMapDetailView: View {
     @Environment(AppModel.self) private var model
-    let characterID: PlayerCharacter.ID
-    let code: String
+    let owner: MapOwner
     let mapID: UUID
 
     @State private var pickedPhoto: PhotosPickerItem?
@@ -162,7 +163,7 @@ struct WorldMapDetailView: View {
     @State private var isWorking = false
 
     var body: some View {
-        if let map = model.campaignLibrary(for: characterID, code: code).map(id: mapID) {
+        if let map = model.maps(of: owner).map(id: mapID) {
             List {
                 ThemedSection {
                     TextField("Map name", text: $newTitle)
@@ -225,9 +226,7 @@ struct WorldMapDetailView: View {
                             .contentShape(Rectangle())
                             .swipeActions {
                                 Button("Delete", systemImage: "trash", role: .destructive) {
-                                    try? model.updateCampaignLibrary(for: characterID, code: code) { library, _ in
-                                        try library.deletePlace(place.id, fromMap: mapID)
-                                    }
+                                    try? model.updateMaps(of: owner) { try $0.deletePlace(place.id, fromMap: mapID) }
                                 }
                             }
                             .accessibilityIdentifier("map.place")
@@ -250,10 +249,8 @@ struct WorldMapDetailView: View {
                 load(item)
             }
             .sheet(item: $editingPlace) { place in
-                MapPlaceEditor(place: place, canPin: map.picture != nil) { saved in
-                    try model.updateCampaignLibrary(for: characterID, code: code) { library, _ in
-                        try library.savePlace(saved, onMap: mapID)
-                    }
+                MapPlaceEditor(place: place, canPin: map.picture != nil, notePrompt: notePrompt) { saved in
+                    try model.updateMaps(of: owner) { try $0.savePlace(saved, onMap: mapID) }
                 }
                 .dialogHost()
             }
@@ -286,9 +283,7 @@ struct WorldMapDetailView: View {
 
     private func setPicture(_ picture: Data?) {
         do {
-            try model.updateCampaignLibrary(for: characterID, code: code) { library, others in
-                try library.setPicture(picture, ofMap: mapID, otherCharacterBytes: others)
-            }
+            try model.updateMaps(of: owner) { try $0.setPicture(picture, ofMap: mapID) }
             errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription
@@ -297,13 +292,18 @@ struct WorldMapDetailView: View {
 
     private func rename() {
         do {
-            try model.updateCampaignLibrary(for: characterID, code: code) { library, _ in
-                try library.renameMap(mapID, to: newTitle)
-            }
+            try model.updateMaps(of: owner) { try $0.renameMap(mapID, to: newTitle) }
             errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription
-            newTitle = model.campaignLibrary(for: characterID, code: code).map(id: mapID)?.title ?? newTitle
+            newTitle = model.maps(of: owner).map(id: mapID)?.title ?? newTitle
+        }
+    }
+
+    private var notePrompt: String {
+        switch owner {
+        case .character: return "What do you know about it?"
+        case .dungeonMaster: return "Who rules it, what's there, what the party can find"
         }
     }
 }
@@ -412,6 +412,7 @@ struct MapPlaceEditor: View {
     @Environment(\.dismiss) private var dismiss
     let original: MapPlace
     let canPin: Bool
+    let notePrompt: String
     let save: (MapPlace) throws -> Void
 
     @State private var name: String
@@ -420,9 +421,11 @@ struct MapPlaceEditor: View {
     @State private var keepPin: Bool
     @State private var errorMessage: String?
 
-    init(place: MapPlace, canPin: Bool, save: @escaping (MapPlace) throws -> Void) {
+    init(place: MapPlace, canPin: Bool, notePrompt: String = "What do you know about it?",
+         save: @escaping (MapPlace) throws -> Void) {
         self.original = place
         self.canPin = canPin
+        self.notePrompt = notePrompt
         self.save = save
         _name = State(initialValue: place.name)
         _kind = State(initialValue: place.kind)
@@ -441,7 +444,7 @@ struct MapPlaceEditor: View {
                     }
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("place.kind")
-                    TextField("What do you know about it?", text: $note, axis: .vertical)
+                    TextField(notePrompt, text: $note, axis: .vertical)
                         .lineLimit(3...10)
                         .accessibilityIdentifier("place.note")
                     if canPin && original.isPinned {

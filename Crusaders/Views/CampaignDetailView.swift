@@ -230,6 +230,11 @@ struct CampaignDetailView: View {
             memberRow(campaign.dungeonMaster, isMe: campaign.dungeonMaster.id == manager.me.id)
         }
 
+        // The DM's own maps, session notes, narrative plan and player notes. Players never see it.
+        if manager.role(in: campaign) == .dungeonMaster {
+            DungeonMasterLibrarySection(campaign: campaign)
+        }
+
         ThemedSection("Players") {
             if campaign.players.isEmpty {
                 Text("No players yet. Share the code to invite your party.")
