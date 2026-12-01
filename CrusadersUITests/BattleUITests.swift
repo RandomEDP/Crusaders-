@@ -29,6 +29,26 @@ final class BattleUITests: XCTestCase {
         XCTAssertTrue(element.exists && element.isHittable, "couldn't scroll to \(element)", file: file, line: line)
     }
 
+    /// Scrolls `element` to the middle of the screen, clear of the floating header and the Next turn bar,
+    /// which can sit over a row the list still calls hittable, then taps it.
+    private func tapInMiddle(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        scrollTo(element, file: file, line: line)
+        let screen = app.windows.firstMatch.frame
+        for _ in 0..<6 {
+            let middle = element.frame.midY
+            if middle < screen.minY + screen.height * 0.35 {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.45))
+                    .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.6)))
+            } else if middle > screen.minY + screen.height * 0.65 {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.6))
+                    .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.45)))
+            } else {
+                break
+            }
+        }
+        element.tap()
+    }
+
     private func enterName(_ name: String) {
         let field = app.textFields["nameEntry.field"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
@@ -106,9 +126,7 @@ final class BattleUITests: XCTestCase {
         waitForCorner(containing: "Goblin (now)")
 
         // The goblin's turn: roll its scimitar in the app.
-        let scimitar = app.buttons["battle.attack.Scimitar"]
-        scrollTo(scimitar)
-        scimitar.tap()
+        tapInMiddle(app.buttons["battle.attack.Scimitar"])
         let normal = app.buttons["battle.attackMode.normal"]
         XCTAssertTrue(normal.waitForExistence(timeout: 5))
         normal.tap()
@@ -161,9 +179,7 @@ final class BattleUITests: XCTestCase {
         XCTAssertTrue(chip.waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["battle.attackModeNote"].exists)
 
-        let scimitar = app.buttons["battle.attack.Scimitar"]
-        scrollTo(scimitar)
-        scimitar.tap()
+        tapInMiddle(app.buttons["battle.attack.Scimitar"])
         let disadvantage = app.buttons["battle.attackMode.disadvantage"]
         XCTAssertTrue(disadvantage.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["battle.attackMode.advantage"].exists, "advantage can still be picked")
