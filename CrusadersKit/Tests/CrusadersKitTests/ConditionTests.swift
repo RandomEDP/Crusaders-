@@ -119,7 +119,7 @@ private struct ConditionTable {
     var campaign: Campaign { dm.campaign(code: code)! }
     var fight: Fight { campaign.activeFight! }
 
-    func orc(_ id: UUID) -> Combatant { fight.combatant(id: id.uuidString)! }
+    func combatant(_ id: UUID) -> Combatant { fight.combatant(id: id.uuidString)! }
 }
 
 @MainActor
@@ -132,17 +132,17 @@ final class CampaignConditionTests: XCTestCase {
         let orcs = try await table.startFight()
         try await table.dm.addCondition(prone, rounds: nil, to: orcs[0], inCampaign: table.code)
         try await table.dm.addCondition(poisoned, rounds: 2, to: orcs[0], inCampaign: table.code)
-        XCTAssertEqual(table.orc(orcs[0]).conditions.map(\.condition.name), ["Prone", "Poisoned"])
-        XCTAssertEqual(table.orc(orcs[0]).attackMode, .disadvantage)
-        XCTAssertEqual(table.orc(orcs[1]).conditions, [], "only the one picked")
+        XCTAssertEqual(table.combatant(orcs[0]).conditions.map(\.condition.name), ["Prone", "Poisoned"])
+        XCTAssertEqual(table.combatant(orcs[0]).attackMode, .disadvantage)
+        XCTAssertEqual(table.combatant(orcs[1]).conditions, [], "only the one picked")
 
         // Giving Poisoned again starts it over rather than adding a second one.
         try await table.dm.addCondition(poisoned, rounds: 5, to: orcs[0], inCampaign: table.code)
-        XCTAssertEqual(table.orc(orcs[0]).conditions.map(\.rounds), [nil, 5])
+        XCTAssertEqual(table.combatant(orcs[0]).conditions.map(\.rounds), [nil, 5])
 
-        let proneID = try XCTUnwrap(table.orc(orcs[0]).conditions.first?.id)
+        let proneID = try XCTUnwrap(table.combatant(orcs[0]).conditions.first?.id)
         try await table.dm.removeCondition(proneID, from: orcs[0], inCampaign: table.code)
-        XCTAssertEqual(table.orc(orcs[0]).conditions.map(\.condition.name), ["Poisoned"])
+        XCTAssertEqual(table.combatant(orcs[0]).conditions.map(\.condition.name), ["Poisoned"])
         let campaign = table.campaign
         XCTAssertEqual(campaign.combatState(of: "p1").events, [], "conditions never show on a character's log")
     }
@@ -156,10 +156,10 @@ final class CampaignConditionTests: XCTestCase {
         // Three turns (orc, Aria, orc) then round 2.
         for _ in 0..<3 { try await table.dm.nextTurn(inCampaign: table.code) }
         XCTAssertEqual(table.fight.round, 2)
-        XCTAssertEqual(table.orc(orcs[0]).conditions.map(\.condition.name), ["Prone"])
-        XCTAssertEqual(table.orc(orcs[0]).conditions.first?.roundsLeft(atRound: 2), 1)
+        XCTAssertEqual(table.combatant(orcs[0]).conditions.map(\.condition.name), ["Prone"])
+        XCTAssertEqual(table.combatant(orcs[0]).conditions.first?.roundsLeft(atRound: 2), 1)
         for _ in 0..<3 { try await table.dm.nextTurn(inCampaign: table.code) }
-        XCTAssertEqual(table.orc(orcs[0]).conditions, [])
+        XCTAssertEqual(table.combatant(orcs[0]).conditions, [])
     }
 
     func testANewFightStartsWithoutConditions() async throws {
@@ -226,15 +226,15 @@ final class CampaignConditionTests: XCTestCase {
 
         // It can be given to a creature like any other.
         try await table.dm.addCondition(saved, rounds: saved.defaultRounds, to: orcs[1], inCampaign: table.code)
-        XCTAssertEqual(table.orc(orcs[1]).conditions.first?.condition.name, "Webbed")
-        XCTAssertTrue(table.orc(orcs[1]).speedIsZero)
+        XCTAssertEqual(table.combatant(orcs[1]).conditions.first?.condition.name, "Webbed")
+        XCTAssertTrue(table.combatant(orcs[1]).speedIsZero)
 
         // Changing it keeps one copy; the orc keeps the version it was given.
         var changed = saved
         changed.name = "Sticky webs"
         try await table.dm.saveCustomCondition(changed, inCampaign: table.code)
         XCTAssertEqual(table.campaign.customConditions.map(\.name), ["Sticky webs"])
-        XCTAssertEqual(table.orc(orcs[1]).conditions.first?.condition.name, "Webbed")
+        XCTAssertEqual(table.combatant(orcs[1]).conditions.first?.condition.name, "Webbed")
 
         // Names must be new, lengths and AC changes sensible.
         var clash = BattleCondition.newCustom()
@@ -267,7 +267,7 @@ final class CampaignConditionTests: XCTestCase {
         // Deleting it leaves the orc's copy until the fight ends.
         try await table.dm.deleteCustomCondition(saved.id, inCampaign: table.code)
         XCTAssertEqual(table.campaign.customConditions, [])
-        XCTAssertEqual(table.orc(orcs[1]).conditions.count, 1)
+        XCTAssertEqual(table.combatant(orcs[1]).conditions.count, 1)
         await assertThrows(BattleError.conditionNotFound) {
             try await table.dm.deleteCustomCondition(saved.id, inCampaign: table.code)
         }
