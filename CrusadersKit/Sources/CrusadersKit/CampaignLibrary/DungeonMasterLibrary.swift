@@ -394,13 +394,17 @@ public struct DungeonMasterLibraryRecord: Codable, Hashable, Sendable {
     }
 
     public static func writingID(code: String) -> UUID {
-        // A stable UUID from the code (FNV-1a, so it's the same on every device and version).
-        var bytes = [UInt8](repeating: 0, count: 16)
-        var hash: UInt64 = 0xcbf29ce484222325
-        for (index, byte) in Array("crusaders-dm-library-\(code)".utf8).enumerated() {
-            hash = (hash ^ UInt64(byte)) &* 0x100000001b3
-            bytes[index % 16] ^= UInt8(truncatingIfNeeded: hash >> 24)
+        // A stable UUID from the code: two 64-bit FNV-1a hashes with different starting values fill its
+        // 16 bytes, so it's the same on every device and version and different for every code.
+        func fnv1a(_ seed: UInt64) -> UInt64 {
+            var hash = seed
+            for byte in "crusaders-dm-library-\(code)".utf8 {
+                hash = (hash ^ UInt64(byte)) &* 0x100000001b3
+            }
+            return hash
         }
+        let halves = [fnv1a(0xcbf29ce484222325), fnv1a(0x84222325cbf29ce4)]
+        var bytes = halves.flatMap { half in (0..<8).map { UInt8(truncatingIfNeeded: half >> (8 * UInt64($0))) } }
         bytes[6] = (bytes[6] & 0x0F) | 0x80 // a "custom" (version 8) UUID
         bytes[8] = (bytes[8] & 0x3F) | 0x80
         return UUID(uuid: (bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
