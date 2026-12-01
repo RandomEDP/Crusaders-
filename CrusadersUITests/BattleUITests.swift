@@ -31,8 +31,9 @@ final class BattleUITests: XCTestCase {
 
     /// Scrolls `element` to the middle of the screen, clear of the floating header and the Next turn bar,
     /// which can sit over a row the list still calls hittable, then taps it.
-    private func tapInMiddle(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        scrollTo(element, file: file, line: line)
+    private func tapInMiddle(_ element: XCUIElement, upwards: Bool = false,
+                             file: StaticString = #filePath, line: UInt = #line) {
+        scrollTo(element, upwards: upwards, file: file, line: line)
         let screen = app.windows.firstMatch.frame
         for _ in 0..<6 {
             let middle = element.frame.midY
@@ -198,9 +199,7 @@ final class BattleUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 8), .completed)
 
         // Tapping the goblin's row closes its drop-down.
-        let row = app.buttons["battle.order.Goblin"]
-        scrollTo(row, upwards: true)
-        row.tap()
+        tapInMiddle(app.buttons["battle.order.Goblin"], upwards: true)
         let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: hp)
         XCTAssertEqual(XCTWaiter().wait(for: [closed], timeout: 5), .completed)
     }
