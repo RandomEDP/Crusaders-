@@ -160,13 +160,20 @@ final class CreaturesUITests: XCTestCase {
     // MARK: Custom creatures
 
     func testCreaturesListHasNoAddButtonAndCustomCreaturesSitBelowIt() {
-        let app = launch(creator: true)
-        XCTAssertFalse(app.buttons["creatures.add"].exists)
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments.append("-creatorMode")
+        app.launch()
+        app.buttons["home.library"].tap()
         let creatures = app.buttons["library.creatures"]
         let custom = app.buttons["library.customCreatures"]
+        XCTAssertTrue(creatures.waitForExistence(timeout: 5))
         XCTAssertTrue(custom.waitForExistence(timeout: 5))
         XCTAssertGreaterThan(custom.frame.minY, creatures.frame.minY)
+
+        creatures.tap()
+        XCTAssertTrue(app.navigationBars["Creatures"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["creatures.add"].exists)
     }
 
     func testPlayerSeesCustomCreaturesReadOnly() {
