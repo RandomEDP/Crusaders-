@@ -123,6 +123,16 @@ public struct CombatEvent: Identifiable, Codable, Hashable, Sendable {
         /// The DM gives playerID's character experience, e.g. their share of a fight's XP. The player's phone
         /// adds it to the character once (see `PlayerCharacter.appliedCampaignEventIDs`).
         case experienceAwarded(amount: Int, fightID: UUID?)
+
+        // Conditions (see Battles/Conditions.swift). All the DM's (playerID is empty). Older app versions skip them.
+
+        /// The DM gave one of the fight's creatures a condition, e.g. Poisoned for 3 rounds.
+        case creatureConditionAdded(fightID: UUID, creatureID: UUID, condition: AppliedCondition)
+        /// The DM took a condition off a creature before it ran out.
+        case creatureConditionRemoved(fightID: UUID, creatureID: UUID, appliedID: UUID)
+        /// A new version of a condition the DM made for the campaign, e.g. "Webbed".
+        case customConditionSaved(BattleCondition)
+        case customConditionDeleted(conditionID: String)
     }
 
     public let id: UUID

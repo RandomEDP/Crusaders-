@@ -87,8 +87,11 @@ extension AttackOption {
 }
 
 extension Creature {
-    /// Every action in the stat block that can be tapped to roll.
+    /// Every action in the stat block that can be tapped to roll: set up in the creature form, or read from its text.
     public var attackOptions: [AttackOption] {
-        actions.enumerated().compactMap { AttackOption(creatureAction: $1, index: $0) }
+        actions.enumerated().compactMap { index, feature in
+            if let roll = feature.roll { return AttackOption(creatureAction: feature, roll: roll, index: index) }
+            return AttackOption(creatureAction: feature, index: index)
+        }
     }
 }

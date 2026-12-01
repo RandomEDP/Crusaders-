@@ -68,6 +68,37 @@ extension AppModel {
         return roller.isAtTable ? text + "\n🎲 Rolled at the table" : text
     }
 
+    /// The dice a creature's multiattack rolls, for the dice prompt. Changes nothing.
+    func creatureMultiattackDice(_ multiattack: CreatureMultiattack, modes: [RollMode]) -> (DiceRoller) -> Void {
+        { roller in _ = multiattack.roll(modes: modes, using: roller) }
+    }
+
+    /// Rolls every attack in a creature's multiattack for the DM. Nothing is posted: the DM decides whether to share it.
+    func rollCreatureMultiattack(_ multiattack: CreatureMultiattack, by name: String, modes: [RollMode],
+                                 roller: DiceRoller? = nil) -> String {
+        let roller = roller ?? diceRoller
+        let results = multiattack.roll(modes: modes, using: roller)
+        let text = CreatureMultiattack.chatText(results, characterName: name, name: multiattack.name)
+        return roller.isAtTable ? text + "\n🎲 Rolled at the table" : text
+    }
+
+    /// The drop-down open on a campaign's battle screen: the one the DM picked, else whoever's turn it is.
+    /// Nil when the DM closed it.
+    func openCombatant(in fight: Fight, campaign code: String) -> Combatant? {
+        if let id = battleFocus[code] {
+            return id == Self.noBattleFocus ? nil : fight.combatant(id: id) ?? fight.current
+        }
+        return fight.current
+    }
+
+    /// Opens a combatant's drop-down, or closes it if it's the one open.
+    func toggleCombatant(_ id: String, in fight: Fight, campaign code: String) {
+        battleFocus[code] = openCombatant(in: fight, campaign: code)?.id == id ? Self.noBattleFocus : id
+    }
+
+    /// Stored in `battleFocus` when the DM closed every drop-down.
+    static let noBattleFocus = ""
+
     /// Posts a roll the DM chose to share in the party chat.
     func shareInPartyChat(_ text: String, inCampaign code: String) async -> ActionOutcome {
         await post(text, campaign: campaigns.campaign(code: code))

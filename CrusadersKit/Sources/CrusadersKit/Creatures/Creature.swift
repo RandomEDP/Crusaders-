@@ -52,10 +52,14 @@ public struct CreatureFeature: Codable, Hashable, Sendable, Identifiable {
     public var id: String { name + "\n" + description }
     public var name: String
     public var description: String
+    /// For an action set up as a button in the creature form: its kind and numbers. Nil for traits and for
+    /// built-in actions, which are read from their text.
+    public var roll: CreatureActionRoll?
 
-    public init(name: String, description: String) {
+    public init(name: String, description: String, roll: CreatureActionRoll? = nil) {
         self.name = name
         self.description = description
+        self.roll = roll
     }
 }
 
@@ -119,6 +123,8 @@ public struct Creature: Identifiable, Codable, Hashable, Sendable {
     /// E.g. "30 ft., fly 60 ft.".
     public var speed: String
     public var abilities: AbilityScores
+    /// Added to its initiative roll. Nil follows its Dexterity modifier (see `initiativeBonus`).
+    public var initiativeModifier: Int?
     public var savingThrows: String?
     public var skills: String?
     public var damageVulnerabilities: String?
@@ -141,7 +147,7 @@ public struct Creature: Identifiable, Codable, Hashable, Sendable {
         id: String, name: String, size: CreatureSize, type: CreatureType, subtype: String? = nil,
         alignment: String = "unaligned", armorClass: Int = 10, armorNote: String? = nil,
         hitPoints: Int = 1, hitDice: String = "1d8", speed: String = "30 ft.",
-        abilities: AbilityScores = AbilityScores(), savingThrows: String? = nil, skills: String? = nil,
+        abilities: AbilityScores = AbilityScores(), initiativeModifier: Int? = nil, savingThrows: String? = nil, skills: String? = nil,
         damageVulnerabilities: String? = nil, damageResistances: String? = nil, damageImmunities: String? = nil,
         conditionImmunities: String? = nil, senses: String = "passive Perception 10", languages: String = "—",
         challengeRating: Double = 0, traits: [CreatureFeature] = [], actions: [CreatureFeature] = [],
@@ -160,6 +166,7 @@ public struct Creature: Identifiable, Codable, Hashable, Sendable {
         self.hitDice = hitDice
         self.speed = speed
         self.abilities = abilities
+        self.initiativeModifier = initiativeModifier
         self.savingThrows = savingThrows
         self.skills = skills
         self.damageVulnerabilities = damageVulnerabilities
@@ -180,7 +187,8 @@ public struct Creature: Identifiable, Codable, Hashable, Sendable {
     /// A blank creature for the creator to fill in, with a new unique id. Its hit points are a flat number.
     public static func newCustom(id: String = Creature.customPrefix + UUID().uuidString.lowercased()) -> Creature {
         Creature(id: id, name: "", size: .medium, type: .humanoid, alignment: "neutral", hitPoints: 10, hitDice: "",
-                 actions: [CreatureFeature(name: "Club", description: "Melee Weapon Attack: +2 to hit, reach 5 ft., one target. Hit: 2 (1d4) bludgeoning damage.")])
+                 actions: [CreatureFeature(name: "Club", description: "").withRoll(
+                CreatureActionRoll(kind: .attack, attackBonus: 2, damage: "1d4", damageType: "bludgeoning"))])
     }
 
     /// Whether the creator added this creature (rather than it coming from the SRD).
@@ -228,6 +236,19 @@ public struct Creature: Identifiable, Codable, Hashable, Sendable {
     /// "7 (2d6)", or just "7" for flat hit points.
     public var hitPointsText: String {
         hitDice.isEmpty ? "\(hitPoints)" : "\(hitPoints) (\(hitDice))"
+    }
+
+    /// "+2", or "+2 (Dex)" while it follows the Dexterity modifier.
+    public var initiativeText: String {
+        let bonus = AbilityScores.signed(initiativeBonus)
+        return initiativeModifier == nil ? "\(bonus) (Dex)" : bonus
+    }
+
+    /// Whether the stat block says it can't be given a condition, e.g. "poisoned" in "poisoned, frightened".
+    public func isImmune(toCondition name: String) -> Bool {
+        guard let immunities = conditionImmunities?.lowercased(), !name.isEmpty else { return false }
+        let words = immunities.components(separatedBy: CharacterSet.letters.inverted).filter { !$0.isEmpty }
+        return words.contains(name.lowercased())
     }
 
     /// "14 (+2)".

@@ -9,6 +9,14 @@ public enum CreatureValidationError: Error, Equatable {
     case emptySpeed
     case unnamedFeature
     case pictureTooLarge
+    case initiativeOutOfRange
+    /// An action's damage isn't dice such as "1d6 + 2".
+    case unreadableDamage(action: String)
+    /// An attack's to-hit bonus or a save's DC is out of range.
+    case actionNumbersOutOfRange(action: String)
+    /// A multiattack uses no actions, or one the creature doesn't have.
+    case emptyMultiattack(action: String)
+    case unknownMultiattackAction(action: String, uses: String)
 }
 
 extension CreatureValidationError: LocalizedError {
@@ -22,6 +30,13 @@ extension CreatureValidationError: LocalizedError {
         case .emptySpeed: return "Give the creature a speed, such as 30 ft."
         case .unnamedFeature: return "Every trait and action needs a name."
         case .pictureTooLarge: return PictureLimits.tooLargeMessage
+        case .initiativeOutOfRange: return "The initiative modifier must be between −10 and +20."
+        case .unreadableDamage(let action): return "\(action): write the damage as dice, such as 1d6 + 2."
+        case .actionNumbersOutOfRange(let action):
+            return "\(action): the to-hit bonus must be between −5 and +30, and a save DC between 1 and 30."
+        case .emptyMultiattack(let action): return "\(action): pick at least one attack for it to use."
+        case .unknownMultiattackAction(let action, let uses):
+            return "\(action) uses \(uses), but the creature has no attack called that."
         }
     }
 }
@@ -57,9 +72,13 @@ public enum CreatureValidator {
         }
         guard ChallengeRating.isValid(c.challengeRating) else { throw CreatureValidationError.invalidChallengeRating }
         guard !c.speed.isEmpty else { throw CreatureValidationError.emptySpeed }
+        if let modifier = c.initiativeModifier, !(-10...20).contains(modifier) {
+            throw CreatureValidationError.initiativeOutOfRange
+        }
 
         c.traits = try features(c.traits)
         c.actions = try features(c.actions)
+        try checkActions(c)
         c.reactions = try features(c.reactions)
         c.legendaryActions = try features(c.legendaryActions)
         return c
@@ -72,7 +91,40 @@ public enum CreatureValidator {
             let description = trim(feature.description)
             if name.isEmpty && description.isEmpty { return nil }
             guard !name.isEmpty else { throw CreatureValidationError.unnamedFeature }
-            return CreatureFeature(name: name, description: description)
+            var roll = feature.roll
+            if var tidy = roll {
+                tidy.distance = trim(tidy.distance)
+                tidy.target = trim(tidy.target)
+                tidy.damage = trim(tidy.damage)
+                tidy.damageType = trim(tidy.damageType).lowercased()
+                tidy.extraDamage = trim(tidy.extraDamage)
+                tidy.extraDamageType = trim(tidy.extraDamageType).lowercased()
+                tidy.steps = tidy.steps.filter { $0.count > 0 }
+                roll = tidy
+            }
+            return CreatureFeature(name: name, description: description, roll: roll)
+        }
+    }
+
+    /// Action buttons need readable damage, sensible numbers, and multiattacks that use the creature's own attacks.
+    private static func checkActions(_ creature: Creature) throws {
+        let attackNames = creature.attackOptions.map { $0.name.lowercased() }
+        for action in creature.actions {
+            guard let roll = action.roll else { continue }
+            switch roll.kind {
+            case .attack, .savingThrow:
+                guard roll.damageIsReadable else { throw CreatureValidationError.unreadableDamage(action: action.name) }
+                guard (-5...30).contains(roll.attackBonus), (1...30).contains(roll.saveDC) else {
+                    throw CreatureValidationError.actionNumbersOutOfRange(action: action.name)
+                }
+            case .multiattack:
+                guard !roll.steps.isEmpty else { throw CreatureValidationError.emptyMultiattack(action: action.name) }
+                for step in roll.steps where !attackNames.contains(step.actionName.lowercased()) {
+                    throw CreatureValidationError.unknownMultiattackAction(action: action.name, uses: step.actionName)
+                }
+            case .other:
+                break
+            }
         }
     }
 

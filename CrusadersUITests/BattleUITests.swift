@@ -19,11 +19,12 @@ final class BattleUITests: XCTestCase {
     }
 
     /// Scrolls the list with short drags (a swipe flings past rows) until `element` is on screen.
-    private func scrollTo(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+    private func scrollTo(_ element: XCUIElement, upwards: Bool = false, file: StaticString = #filePath, line: UInt = #line) {
         let list = app.collectionViews.firstMatch
+        let (from, to) = upwards ? (0.4, 0.75) : (0.75, 0.35)
         for _ in 0..<12 where !(element.exists && element.isHittable) {
-            let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
-            start.press(forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)))
+            let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: from))
+            start.press(forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: to)))
         }
         XCTAssertTrue(element.exists && element.isHittable, "couldn't scroll to \(element)", file: file, line: line)
     }
@@ -128,6 +129,64 @@ final class BattleUITests: XCTestCase {
         // Next turn wraps to Thorin in round 2.
         app.buttons["battle.nextTurn"].tap()
         waitForCorner(containing: "round 2")
+    }
+
+    private func waitFor(_ element: XCUIElement, labelContaining text: String,
+                         file: StaticString = #filePath, line: UInt = #line) {
+        let found = expectation(for: NSPredicate(format: "label CONTAINS %@", text), evaluatedWith: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [found], timeout: 8), .completed,
+                       "\(element.exists ? element.label : "nothing") doesn't say \(text)", file: file, line: line)
+    }
+
+    func testTheCreaturesDropDownChangesHPGivesStatusEffectsAndRolls() {
+        planAndStartAnAmbush()
+        XCTAssertTrue(corner.waitForExistence(timeout: 5))
+        waitForCorner(containing: "Goblin (now)")
+
+        // On its turn the goblin's drop-down is open under its row. −1 takes a hit point straight off.
+        let hp = app.staticTexts["battle.creatureHP"]
+        scrollTo(hp)
+        XCTAssertTrue(hp.label.contains("7 / 7 HP"), hp.label)
+        app.buttons["battle.creatureMinusOne"].tap()
+        waitFor(hp, labelContaining: "6 / 7 HP")
+
+        // Blinded: the chip shows, and its attacks get disadvantage.
+        let add = app.buttons["battle.addCondition"]
+        scrollTo(add)
+        add.tap()
+        let blinded = app.buttons["conditionPicker.condition.Blinded"]
+        XCTAssertTrue(blinded.waitForExistence(timeout: 5))
+        blinded.tap()
+        let chip = app.buttons["battle.condition.Blinded"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["battle.attackModeNote"].exists)
+
+        let scimitar = app.buttons["battle.attack.Scimitar"]
+        scrollTo(scimitar)
+        scimitar.tap()
+        let disadvantage = app.buttons["battle.attackMode.disadvantage"]
+        XCTAssertTrue(disadvantage.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["battle.attackMode.advantage"].exists, "advantage can still be picked")
+        disadvantage.tap()
+        let inApp = app.buttons["dice.inApp"]
+        XCTAssertTrue(inApp.waitForExistence(timeout: 5))
+        inApp.tap()
+        let roll = app.staticTexts["battle.lastRoll"]
+        XCTAssertTrue(roll.waitForExistence(timeout: 5))
+        XCTAssertTrue(roll.label.contains("Goblin attacks with Scimitar"), roll.label)
+
+        // Tapping the chip takes it off again.
+        scrollTo(chip, upwards: true)
+        chip.tap()
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: chip)
+        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 8), .completed)
+
+        // Tapping the goblin's row closes its drop-down.
+        let row = app.buttons["battle.order.Goblin"]
+        scrollTo(row, upwards: true)
+        row.tap()
+        let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: hp)
+        XCTAssertEqual(XCTWaiter().wait(for: [closed], timeout: 5), .completed)
     }
 
     func testTheCampaignScreenHasAShortcutBackIntoTheFight() {
