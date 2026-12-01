@@ -33,7 +33,7 @@ struct LibraryView: View {
                         HStack {
                             Text("Creatures")
                             Spacer()
-                            Text("\(model.creatureLibrary.catalog.count)").foregroundStyle(Theme.inkSoft)
+                            Text("\(model.creatureLibrary.catalog.builtInCount)").foregroundStyle(Theme.inkSoft)
                         }
                     } icon: {
                         Image(systemName: "pawprint")
@@ -42,6 +42,25 @@ struct LibraryView: View {
                 .accessibilityIdentifier("library.creatures")
             } footer: {
                 Text("Monsters, beasts and people to fight or befriend, with full stat blocks.")
+            }
+
+            ThemedSection {
+                NavigationLink {
+                    CustomCreaturesView()
+                } label: {
+                    Label {
+                        HStack {
+                            Text("Custom creatures")
+                            Spacer()
+                            Text("\(model.creatureLibrary.catalog.customCreatures.count)").foregroundStyle(Theme.inkSoft)
+                        }
+                    } icon: {
+                        Image(systemName: "star.circle")
+                    }
+                }
+                .accessibilityIdentifier("library.customCreatures")
+            } footer: {
+                Text("Creatures and NPCs made for this game, sorted into the creator's own categories.")
             }
 
             ThemedSection {

@@ -11,6 +11,7 @@ struct CreatureEditorView: View {
     @State private var errorMessage: String?
     @State private var isSaving = false
     @State private var confirmingRemove = false
+    @State private var isNamingCategory = false
     private let isNew: Bool
     /// Called after the creator deletes their own creature, so the detail screen can close too.
     private let onDelete: () -> Void
@@ -97,6 +98,14 @@ struct CreatureEditorView: View {
                 }
 
                 ThemedSection("Details") {
+                    if draft.isCustom {
+                        Picker("Category", selection: categorySelection(catalog)) {
+                            Text("None").tag("")
+                            ForEach(categoryChoices(catalog), id: \.self) { Text($0).tag($0) }
+                            Text("New category…").tag(Self.newCategoryTag)
+                        }
+                        .accessibilityIdentifier("creatureEditor.category")
+                    }
                     Stepper("Initiative modifier: \(AbilityScores.signed(draft.initiativeBonus))",
                             value: Binding(get: { draft.initiativeBonus }, set: { draft.initiativeModifier = $0 }),
                             in: -10...20)
@@ -180,6 +189,13 @@ struct CreatureEditorView: View {
                         .accessibilityIdentifier("creatureEditor.save")
                 }
             }
+            .sheet(isPresented: $isNamingCategory) {
+                NameEntrySheet(title: "New category", placeholder: "e.g. Dinosaurs or NPC ally", confirmTitle: "Use") { name in
+                    // Saved to the library's category list along with the creature.
+                    draft.category = try CreatureCategories.validated(name, existing: catalog.categories)
+                }
+                .dialogHost()
+            }
             .themedDialog(isPresented: $confirmingRemove) {
                 ThemedDialog(title: canDelete ? "Delete this creature?" : "Reset this creature?",
                              message: canDelete
@@ -194,6 +210,28 @@ struct CreatureEditorView: View {
         }
         // A centred sheet on big displays, not one stretched across.
         .centredSheet()
+    }
+
+    /// Picker tag for "New category…", which asks for a name instead of picking one.
+    private static let newCategoryTag = "\u{1}new-category"
+
+    /// The library's categories, plus a new one typed in this form that isn't saved yet.
+    private func categoryChoices(_ catalog: CreatureCatalog) -> [String] {
+        guard let category = draft.category, catalog.category(named: category) == nil else { return catalog.categories }
+        return CreatureCategories.sorted(catalog.categories + [category])
+    }
+
+    private func categorySelection(_ catalog: CreatureCatalog) -> Binding<String> {
+        Binding(
+            get: { draft.category.map { catalog.category(named: $0) ?? $0 } ?? "" },
+            set: { tag in
+                if tag == Self.newCategoryTag {
+                    isNamingCategory = true
+                } else {
+                    draft.category = tag.isEmpty ? nil : tag
+                }
+            }
+        )
     }
 
     private var title: String {

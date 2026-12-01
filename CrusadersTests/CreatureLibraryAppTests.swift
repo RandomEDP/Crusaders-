@@ -59,4 +59,25 @@ final class CreatureLibraryAppTests: XCTestCase {
         XCTAssertEqual(CloudKitCreatureStore.decode(record), dragon)
         XCTAssertNil(CloudKitCreatureStore.decode(CKRecord(recordType: CloudKitCreatureStore.recordType)))
     }
+
+    func testCategoryListRecordIsNotReadAsACreature() {
+        XCTAssertEqual(CloudKitCreatureStore.categoriesRecordID.recordName, "creature-categories-list")
+        let record = CKRecord(recordType: CloudKitCreatureStore.recordType, recordID: CloudKitCreatureStore.categoriesRecordID)
+        record["payload"] = #"{"categories":["Dinosaurs"]}"# as CKRecordValue
+        XCTAssertNil(CloudKitCreatureStore.decode(record))
+    }
+
+    func testCreatorModeSortsCustomCreaturesIntoCategories() async throws {
+        let library = CreatureLibrary.makeDefault(arguments: ["-creatorMode"])
+        await library.refresh()
+        try await library.addCategory(named: "Dinosaurs")
+        var raptor = Creature.newCustom(category: "Dinosaurs")
+        raptor.name = "Raptor"
+        raptor.type = .beast
+        try await library.save(raptor)
+
+        XCTAssertEqual(library.catalog.customSections().map(\.title), ["Dinosaurs"])
+        XCTAssertEqual(library.catalog.customSections().first?.creatures.map(\.name), ["Raptor"])
+        XCTAssertFalse(library.catalog.sections(matching: "raptor", includeCustom: false).flatMap(\.creatures).contains { $0.name == "Raptor" })
+    }
 }

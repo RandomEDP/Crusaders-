@@ -25,11 +25,24 @@ public struct CreatureSection: Identifiable, Hashable, Sendable {
     public let creatures: [Creature]
 }
 
+/// One drop-down header in Library > Custom creatures: one of the creator's categories, or Uncategorised.
+public struct CustomCreatureSection: Identifiable, Hashable, Sendable {
+    /// The category's name, or "" for Uncategorised.
+    public var id: String { category ?? "" }
+    /// Nil for Uncategorised.
+    public let category: String?
+    public let creatures: [Creature]
+
+    public var title: String { category ?? "Uncategorised" }
+}
+
 /// Built-in creatures, with the creator's edits laid over them and the creator's own creatures added.
 public struct CreatureCatalog: Sendable, Equatable {
     public private(set) var baseCreatures: [Creature]
     /// Creator records keyed by id: edits of SRD creatures, and new creatures.
     public private(set) var entries: [String: Creature]
+    /// The creator's category list as saved, including categories with no creatures in them yet.
+    public private(set) var savedCategories: [String] = []
 
     public init(baseCreatures: [Creature], entries: [Creature] = []) {
         self.baseCreatures = baseCreatures
@@ -48,6 +61,9 @@ public struct CreatureCatalog: Sendable, Equatable {
     }
 
     public var count: Int { creatures.count }
+
+    /// How many SRD creatures there are (the creator's own live under Custom creatures).
+    public var builtInCount: Int { baseCreatures.count }
 
     /// The creator's own creatures (not from the SRD).
     public var customCreatures: [Creature] {
@@ -87,13 +103,55 @@ public struct CreatureCatalog: Sendable, Equatable {
         for creature in creatures { entries[creature.id] = creature }
     }
 
+    /// Every category: the saved list plus any a creature uses, alphabetical.
+    public var categories: [String] {
+        CreatureCategories.sorted(savedCategories + customCreatures.compactMap(\.category))
+    }
+
+    /// The category's name as the library spells it, or nil if there's no such category.
+    public func category(named name: String) -> String? {
+        categories.first { CreatureCategories.same($0, CreatureCategories.tidy(name)) }
+    }
+
+    /// The creator's creatures in a category (nil for Uncategorised).
+    public func customCreatures(in category: String?) -> [Creature] {
+        customCreatures.filter { creature in
+            switch (creature.category, category) {
+            case (nil, nil): return true
+            case let (own?, wanted?): return CreatureCategories.same(own, wanted)
+            default: return false
+            }
+        }
+    }
+
+    public mutating func replaceCategories(_ names: [String]) {
+        savedCategories = CreatureCategories.sorted(names)
+    }
+
     /// Creatures under their type headers, filtered by a search query on name, type, subtype or CR ("cr 5").
-    public func sections(matching query: String = "") -> [CreatureSection] {
-        let matching = creatures.filter { Self.matches($0, query: query) }
+    /// `includeCustom: false` leaves out the creator's own creatures, which Library > Custom creatures lists.
+    public func sections(matching query: String = "", includeCustom: Bool = true) -> [CreatureSection] {
+        let matching = creatures.filter {
+            (includeCustom || original(id: $0.id) != nil) && Self.matches($0, query: query)
+        }
         return CreatureType.allCases.compactMap { type in
             let ofType = matching.filter { $0.type == type }
             return ofType.isEmpty ? nil : CreatureSection(type: type, creatures: ofType)
         }
+    }
+
+    /// The creator's creatures under their category headers (alphabetical, Uncategorised last), filtered by a
+    /// search on name, type, subtype, CR or category. Empty categories show while nothing is searched for.
+    public func customSections(matching query: String = "") -> [CustomCreatureSection] {
+        let searching = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let named: [CustomCreatureSection] = categories.compactMap { category in
+            let categoryMatches = searching && category.localizedCaseInsensitiveContains(query.trimmingCharacters(in: .whitespacesAndNewlines))
+            let inCategory = customCreatures(in: category).filter { categoryMatches || Self.matches($0, query: query) }
+            if searching && inCategory.isEmpty && !categoryMatches { return nil }
+            return CustomCreatureSection(category: category, creatures: inCategory)
+        }
+        let loose = customCreatures(in: nil).filter { Self.matches($0, query: query) }
+        return loose.isEmpty ? named : named + [CustomCreatureSection(category: nil, creatures: loose)]
     }
 
     static func matches(_ creature: Creature, query: String) -> Bool {

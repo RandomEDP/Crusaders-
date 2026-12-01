@@ -65,6 +65,8 @@ struct CreatureDetailView: View {
                             Label("Added by the creator", systemImage: "star.circle")
                                 .foregroundStyle(Theme.inkSoft)
                                 .accessibilityIdentifier("creature.detail.custom")
+                            LabeledContent("Category", value: creature.category ?? "Uncategorised")
+                                .accessibilityIdentifier("creature.detail.category")
                         }
                     } else if library.catalog.isEdited(creature.id) {
                         ThemedSection {
