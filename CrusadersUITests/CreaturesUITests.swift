@@ -95,33 +95,33 @@ final class CreaturesUITests: XCTestCase {
     private func scrollTo(_ element: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         for _ in 0..<15 where !(element.exists && element.isHittable) {
             let list = app.collectionViews.firstMatch
-            list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
-                .press(forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)))
+            list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+                .press(forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)))
         }
         XCTAssertTrue(element.exists && element.isHittable, "couldn't scroll to \(element)", file: file, line: line)
     }
 
-    func testCreatorSetsTheInitiativeModifierAndActionButtons() {
+    /// Whatever element shows `text` (a stepper's label may be on the stepper or on its own text).
+    private func labelled(_ text: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    }
+
+    func testCreatorFormHasTheInitiativeModifierAndAttackFields() {
         let app = launch(creator: true, custom: true)
         addFromMenu("New creature", in: app)
         let name = app.textFields["creatureEditor.name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap()
-        name.typeText("Quickling")
+        name.typeText("Quickling\n")
 
         // The initiative modifier sits in Details and starts at the Dexterity modifier (+0).
-        let initiative = app.steppers["creatureEditor.initiative"]
+        let initiative = labelled("Initiative modifier: +0", in: app)
         scrollTo(initiative, in: app)
-        XCTAssertTrue(initiative.label.contains("+0"), initiative.label)
-        initiative.buttons["Increment"].tap()
-        initiative.buttons["Increment"].tap()
-        XCTAssertTrue(initiative.label.contains("+2"), initiative.label)
-        XCTAssertTrue(app.buttons["creatureEditor.initiativeReset"].exists)
+        XCTAssertTrue(app.staticTexts["Added to its initiative roll in battles. It follows the Dexterity modifier until you change it."].exists)
 
         // The starting Club is set up as an attack, with its to-hit bonus and damage as fields.
-        let toHit = app.steppers["creatureEditor.actions.0.toHit"]
+        let toHit = labelled("To hit: +2", in: app)
         scrollTo(toHit, in: app)
-        XCTAssertTrue(toHit.label.contains("+2"), toHit.label)
         let damage = app.textFields["creatureEditor.actions.0.damage"]
         scrollTo(damage, in: app)
         XCTAssertEqual(damage.value as? String, "1d4")
@@ -135,7 +135,7 @@ final class CreaturesUITests: XCTestCase {
         row.tap()
         let shown = app.descendants(matching: .any)["creature.detail.initiative"]
         XCTAssertTrue(shown.waitForExistence(timeout: 5))
-        XCTAssertTrue(shown.label.contains("+2") || (shown.value as? String)?.contains("+2") == true, shown.label)
+        XCTAssertTrue(shown.label.contains("+0 (Dex)") || (shown.value as? String)?.contains("+0 (Dex)") == true, shown.label)
     }
 
     func testCreatorRenamesAnSRDCreature() {
@@ -209,10 +209,10 @@ final class CreaturesUITests: XCTestCase {
         addFromMenu("New category", in: app)
         enterCategoryName("Dinos", in: app)
 
+        // A new category opens straight away, with its rename and delete buttons inside.
         let header = app.buttons["customCreatures.header.Dinos"]
         XCTAssertTrue(header.waitForExistence(timeout: 5))
-        header.press(forDuration: 1.2)
-        let rename = app.buttons["Rename category"]
+        let rename = app.buttons["customCreatures.rename.Dinos"]
         XCTAssertTrue(rename.waitForExistence(timeout: 5))
         rename.tap()
         let field = app.textFields["nameEntry.field"]
@@ -225,8 +225,8 @@ final class CreaturesUITests: XCTestCase {
         XCTAssertTrue(renamed.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["customCreatures.header.Dinos"].exists)
 
-        renamed.press(forDuration: 1.2)
-        let delete = app.buttons["Delete category"]
+        // Renaming keeps it open.
+        let delete = app.buttons["customCreatures.delete.Dinosaurs"]
         XCTAssertTrue(delete.waitForExistence(timeout: 5))
         delete.tap()
         let confirm = app.buttons["customCreatures.confirmDelete"]

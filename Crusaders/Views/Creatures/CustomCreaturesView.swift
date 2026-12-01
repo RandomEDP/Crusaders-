@@ -74,6 +74,24 @@ struct CustomCreaturesView: View {
                             .buttonStyle(.borderless)
                             .contentShape(Rectangle())
                             .accessibilityIdentifier("customCreatures.addTo.\(headerID(section))")
+                            if let category = section.category {
+                                Button {
+                                    sheet = .rename(category)
+                                } label: {
+                                    Label("Rename category", systemImage: "pencil")
+                                }
+                                .buttonStyle(.borderless)
+                                .contentShape(Rectangle())
+                                .accessibilityIdentifier("customCreatures.rename.\(category)")
+                                Button(role: .destructive) {
+                                    deleting = category
+                                } label: {
+                                    Label("Delete category", systemImage: "trash")
+                                }
+                                .buttonStyle(.borderless)
+                                .contentShape(Rectangle())
+                                .accessibilityIdentifier("customCreatures.delete.\(category)")
+                            }
                         }
                     }
                 } header: {
@@ -92,7 +110,7 @@ struct CustomCreaturesView: View {
             if library.isCreator && !sections.isEmpty && !searching {
                 ThemedSection {
                 } footer: {
-                    Text("Long-press a category to rename or delete it. Deleting a category keeps its creatures under Uncategorised.")
+                    Text("Open a category to rename or delete it, or long-press its name. Deleting a category keeps its creatures under Uncategorised.")
                 }
             }
         }
