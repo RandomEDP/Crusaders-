@@ -2,6 +2,12 @@ import SwiftUI
 import CrusadersKit
 
 extension View {
+    /// One row of a creature's drop-down: indented and tinted, so the rows under the creature read as one block.
+    func dropDownRow() -> some View {
+        padding(.leading, 14)
+            .listRowBackground(Theme.parchment.opacity(0.85))
+    }
+
     /// The inset card a drop-down sits in, under its row in the initiative order.
     func dropDownPanel() -> some View {
         padding(12)
@@ -29,35 +35,57 @@ struct CreatureDropDown: View {
     @State private var isSharing = false
     @State private var isWorking = false
 
+    /// Each part is its own list row (tinted as one block), so every button in it takes its own taps.
     var body: some View {
         let creature = model.creature(for: battleCreature)
-        VStack(alignment: .leading, spacing: 16) {
-            hitPoints(creature)
-            Divider()
-            statusEffects
-            Divider()
-            if let lastRoll = model.battleRolls[code] {
-                rollBox(lastRoll)
-            }
-            if let creature {
-                actions(creature)
-                DisclosureGroup("Stat block") {
-                    StatBlockText(creature: creature)
-                }
-                .font(.serif(.subheadline))
-                .tint(Theme.ink)
-                .accessibilityIdentifier("battle.statBlock")
-            } else {
-                Text("This creature isn't in the Library any more, so only its hit points and AC are here.")
-                    .font(.serif(.footnote))
-                    .foregroundStyle(Theme.inkSoft)
-            }
-            Text("Rolls stay on your phone unless you share them.")
-                .font(.serif(.caption))
-                .foregroundStyle(Theme.inkSoft)
+        hitPoints(creature).dropDownRow()
+        statusEffects.dropDownRow()
+        if let lastRoll = model.battleRolls[code] {
+            rollBox(lastRoll).dropDownRow()
         }
-        .dropDownPanel()
-        .accessibilityIdentifier("battle.dropDown.\(combatant.name)")
+        if let creature {
+            let multiattacks = creature.multiattacks
+            let attacks = creature.attackOptions
+            Text("Actions").font(.serifBold(.subheadline)).dropDownRow()
+            ForEach(multiattacks) { multiattack in
+                actionButton(name: multiattack.name, detail: multiattack.summary,
+                             badge: "× \(multiattack.attacks.count)", identifier: "battle.multiattack.\(multiattack.name)") {
+                    chooseHowToMultiattack(multiattack)
+                }
+                .dropDownRow()
+            }
+            ForEach(attacks) { attack in
+                actionButton(name: attack.name,
+                             detail: attack.damage.map { [$0.text, attack.damageType].compactMap { $0 }.joined(separator: " ") },
+                             badge: attack.attackBonus.map(AbilityScores.signed) ?? attack.saveText ?? "",
+                             identifier: "battle.attack.\(attack.name)") {
+                    chooseHowToAttack(attack)
+                }
+                .dropDownRow()
+            }
+            if multiattacks.isEmpty && attacks.isEmpty {
+                Text("Nothing to roll. Actions set up as attacks or saving throws in Library > Creatures show here as buttons.")
+                    .font(.serif(.caption))
+                    .foregroundStyle(Theme.inkSoft)
+                    .dropDownRow()
+            }
+            DisclosureGroup("Stat block") {
+                StatBlockText(creature: creature)
+            }
+            .font(.serif(.subheadline))
+            .tint(Theme.ink)
+            .accessibilityIdentifier("battle.statBlock")
+            .dropDownRow()
+        } else {
+            Text("This creature isn't in the Library any more, so only its hit points and AC are here.")
+                .font(.serif(.footnote))
+                .foregroundStyle(Theme.inkSoft)
+                .dropDownRow()
+        }
+        Text("Rolls stay on your phone unless you share them.")
+            .font(.serif(.caption))
+            .foregroundStyle(Theme.inkSoft)
+            .dropDownRow()
     }
 
     // MARK: Hit points
@@ -254,34 +282,6 @@ struct CreatureDropDown: View {
     }
 
     // MARK: Actions
-
-    @ViewBuilder
-    private func actions(_ creature: Creature) -> some View {
-        let multiattacks = creature.multiattacks
-        let attacks = creature.attackOptions
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Actions").font(.serifBold(.subheadline))
-            ForEach(multiattacks) { multiattack in
-                actionButton(name: multiattack.name, detail: multiattack.summary,
-                             badge: "× \(multiattack.attacks.count)", identifier: "battle.multiattack.\(multiattack.name)") {
-                    chooseHowToMultiattack(multiattack)
-                }
-            }
-            ForEach(attacks) { attack in
-                actionButton(name: attack.name,
-                             detail: attack.damage.map { [$0.text, attack.damageType].compactMap { $0 }.joined(separator: " ") },
-                             badge: attack.attackBonus.map(AbilityScores.signed) ?? attack.saveText ?? "",
-                             identifier: "battle.attack.\(attack.name)") {
-                    chooseHowToAttack(attack)
-                }
-            }
-            if multiattacks.isEmpty && attacks.isEmpty {
-                Text("Nothing to roll. Actions set up as attacks or saving throws in Library > Creatures show here as buttons.")
-                    .font(.serif(.caption))
-                    .foregroundStyle(Theme.inkSoft)
-            }
-        }
-    }
 
     private func actionButton(name: String, detail: String?, badge: String, identifier: String,
                               action: @escaping () -> Void) -> some View {
