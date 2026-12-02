@@ -28,11 +28,23 @@ class CloudKitShareSetupTests(unittest.TestCase):
         record = setup.create_record_body("z", "r")
         self.assertTrue(record["operations"][0]["createShortGUID"])
         self.assertEqual(record["operations"][0]["record"]["recordType"], "WhisperMessage")
-        share = setup.create_share_body("z", "r", "tag2")["operations"][0]["record"]
-        self.assertEqual(share["recordType"].lower(), "cloudkit.share")
-        self.assertEqual(share["forRecord"], {"recordName": "r", "recordChangeTag": "tag2"})
+        share = setup.create_share_body("z", "r", "tag2", short_guid="abc")["operations"][0]["record"]
+        self.assertEqual(share["recordType"], "cloudkit.share")
+        self.assertEqual(share["forRecord"], {"recordName": "r", "zoneID": {"zoneName": "z"},
+                                              "recordChangeTag": "tag2", "shortGUID": "abc"})
         self.assertEqual(share["publicPermission"], "NONE")
         self.assertEqual(share["participants"], [])
+
+    def test_record_and_share_can_be_saved_in_one_atomic_request(self):
+        body = setup.record_and_share_body("z", "r")
+        self.assertTrue(body["atomic"])
+        self.assertEqual([op["record"]["recordType"] for op in body["operations"]], ["WhisperMessage", "cloudkit.share"])
+        self.assertNotIn("recordChangeTag", body["operations"][1]["record"]["forRecord"])
+
+    def test_tries_several_ways_with_separate_records(self):
+        names = [name for _, name in setup.share_attempts("z")]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertGreaterEqual(len(names), 2)
 
     def test_finds_item_errors(self):
         self.assertIsNone(setup.first_error({"records": [{"recordName": "r"}]}))

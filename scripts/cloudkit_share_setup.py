@@ -75,20 +75,46 @@ def create_record_body(zone: str, record_name: str) -> dict:
     }
 
 
-def create_share_body(zone: str, record_name: str, change_tag: str) -> dict:
+def share_operation(zone: str, record_name: str, change_tag: str | None, record_type: str = "cloudkit.share",
+                    short_guid: str | None = None) -> dict:
+    """One `create` operation for a private share (no public access, no participants) of `record_name`."""
+    for_record: dict = {"recordName": record_name, "zoneID": {"zoneName": zone}}
+    if change_tag:
+        for_record["recordChangeTag"] = change_tag
+    if short_guid:
+        for_record["shortGUID"] = short_guid
     return {
-        "zoneID": {"zoneName": zone},
-        "operations": [{
-            "operationType": "create",
-            "record": {
-                "recordType": "cloudKit.share",  # spelled as in Apple's Web Services reference
-                "fields": {},
-                "forRecord": {"recordName": record_name, "recordChangeTag": change_tag},
-                "publicPermission": "NONE",
-                "participants": [],
-            },
-        }],
+        "operationType": "create",
+        "record": {
+            "recordType": record_type,
+            "fields": {},
+            "forRecord": for_record,
+            "publicPermission": "NONE",
+            "participants": [],
+        },
     }
+
+
+def create_share_body(zone: str, record_name: str, change_tag: str | None, record_type: str = "cloudkit.share",
+                      short_guid: str | None = None) -> dict:
+    return {"zoneID": {"zoneName": zone},
+            "operations": [share_operation(zone, record_name, change_tag, record_type, short_guid)]}
+
+
+def record_and_share_body(zone: str, record_name: str) -> dict:
+    """The root record and its share in one atomic request, the way the iOS SDK saves them."""
+    body = create_record_body(zone, record_name)
+    body["atomic"] = True
+    body["operations"].append(share_operation(zone, record_name, None))
+    return body
+
+
+def share_attempts(zone: str) -> list[tuple[str, str]]:
+    """Different ways to save the share, tried in order until one works, so one sign-in is enough.
+    Each uses its own root record. Returns (label, root record name)."""
+    return [("record and share in one request", "schema-setup-a"),
+            ("share after the record", "schema-setup-b"),
+            ("share after the record (cloudKit.share spelling)", "schema-setup-c")]
 
 
 def first_error(response: dict) -> str | None:
@@ -157,20 +183,35 @@ def main() -> int:
         return 1
 
     zone = f"schema-setup-{int(time.time())}"
-    record_name = "schema-setup-record"
     try:
         result = session.call("zones/modify", create_zone_body(zone))
         if error := first_error(result):
             print("Couldn't make the zone:", error)
             return 1
-        result = session.call("records/modify", create_record_body(zone, record_name))
-        if error := first_error(result):
-            print("Couldn't save the record:", error)
-            return 1
-        tag = result["records"][0].get("recordChangeTag", "")
-        result = session.call("records/modify", create_share_body(zone, record_name, tag))
-        if error := first_error(result):
-            print("Couldn't save the share:", error)
+        saved = False
+        for label, record_name in share_attempts(zone):
+            if record_name == "schema-setup-a":
+                result = session.call("records/modify", record_and_share_body(zone, record_name))
+            else:
+                created = session.call("records/modify", create_record_body(zone, record_name))
+                if error := first_error(created):
+                    print(f"Attempt '{label}': couldn't save the record: {error}")
+                    continue
+                root = created["records"][0]
+                print(f"Attempt '{label}': saved record {root.get('recordName')} "
+                      f"(zone {root.get('zoneID', {}).get('zoneName')}, shortGUID {root.get('shortGUID')})")
+                record_type = "cloudKit.share" if "spelling" in label else "cloudkit.share"
+                result = session.call("records/modify", create_share_body(
+                    zone, root.get("recordName", record_name), root.get("recordChangeTag"), record_type,
+                    root.get("shortGUID")))
+            if error := first_error(result):
+                print(f"Attempt '{label}': couldn't save the share: {error}")
+                continue
+            print(f"Attempt '{label}' worked.")
+            saved = True
+            break
+        if not saved:
+            print("No way of saving the share worked. Send Claude this log.")
             return 1
         print("Done. A share was saved in Development, so cloudkit.share is now in the Development schema.")
         print("Next: CloudKit Console > Schema > Deploy Schema Changes to Production.")
