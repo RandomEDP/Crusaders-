@@ -1,16 +1,16 @@
 import SwiftUI
 import CrusadersKit
 
-/// Library > Creatures: every SRD creature plus the creator's own, under collapsible type headers.
+/// Library > Creatures: every SRD creature (with the creator's edits) under collapsible type headers.
+/// The creator's own creatures live in Library > Custom creatures (`CustomCreaturesView`).
 struct CreaturesView: View {
     @Environment(AppModel.self) private var model
     @State private var query = ""
     @State private var expanded: Set<CreatureType> = []
-    @State private var isAdding = false
 
     var body: some View {
         let library = model.creatureLibrary
-        let sections = library.catalog.sections(matching: query)
+        let sections = library.catalog.sections(matching: query, includeCustom: false)
         List {
             if let error = library.syncError {
                 ThemedSection {
@@ -63,22 +63,6 @@ struct CreaturesView: View {
         .searchable(text: $query, prompt: "Search creatures")
         .navigationTitle("Creatures")
         .parchmentScreen()
-        .toolbar {
-            if library.isCreator {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        isAdding = true
-                    } label: {
-                        Label("New creature", systemImage: "plus")
-                    }
-                    .accessibilityIdentifier("creatures.add")
-                }
-            }
-        }
-        .sheet(isPresented: $isAdding) {
-            CreatureEditorView(creature: .newCustom(), isNew: true)
-                .dialogHost()
-        }
         .overlay(alignment: .top) {
             if library.isLoading && library.catalog.entries.isEmpty {
                 ProgressView().padding(.top, 8)

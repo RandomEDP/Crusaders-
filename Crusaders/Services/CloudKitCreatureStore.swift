@@ -7,6 +7,11 @@ import CrusadersKit
 /// - `creatureID` (String): the creature's id (SRD ids like `goblin`, or `custom-<uuid>` for new ones)
 /// - `payload` (String): the full creature as JSON
 ///
+/// The creator's category list (Library > Custom creatures) is one more `CreatureEntry` record, named
+/// `creature-categories-list`, with `creatureID` `_categories` and `payload` `{"categories":[...]}`. Its payload
+/// isn't a creature, so `loadCreatures` skips it. Each creature's own category is inside its payload, so the
+/// categories need no CloudKit schema change.
+///
 /// Removing the record puts an SRD creature back to its built-in stats, or deletes a creature the creator added.
 /// CloudKit Dashboard setup is described in README.md (Library creatures).
 struct CloudKitCreatureStore: CreatureStore {
@@ -49,6 +54,33 @@ struct CloudKitCreatureStore: CreatureStore {
             }
         } catch let error as CKError where error.code == .unknownItem {
             // Nothing saved for this creature.
+        }
+    }
+
+    static let categoriesRecordID = CKRecord.ID(recordName: "creature-categories-list")
+
+    private struct CategoryList: Codable {
+        var categories: [String]
+    }
+
+    func loadCategories() async throws -> [String] {
+        do {
+            let record = try await database.record(for: Self.categoriesRecordID)
+            guard let payload = record["payload"] as? String else { return [] }
+            return try JSONDecoder().decode(CategoryList.self, from: Data(payload.utf8)).categories
+        } catch let error as CKError where error.code == .unknownItem {
+            return []
+        }
+    }
+
+    func saveCategories(_ names: [String]) async throws {
+        let record = CKRecord(recordType: Self.recordType, recordID: Self.categoriesRecordID)
+        record["creatureID"] = "_categories" as CKRecordValue
+        let payload = try JSONEncoder().encode(CategoryList(categories: names))
+        record["payload"] = String(decoding: payload, as: UTF8.self) as CKRecordValue
+        let result = try await database.modifyRecords(saving: [record], deleting: [], savePolicy: .allKeys)
+        if let saveResult = result.saveResults[record.recordID] {
+            _ = try saveResult.get()
         }
     }
 

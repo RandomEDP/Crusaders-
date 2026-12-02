@@ -22,6 +22,10 @@ struct CreatureDetailView: View {
                         Text(creature.typeLine)
                             .font(.serifItalic(.body))
                             .accessibilityIdentifier("creature.detail.type")
+                        if library.catalog.isCustom(creature.id) {
+                            LabeledContent("Category", value: creature.category ?? "Uncategorised")
+                                .accessibilityIdentifier("creature.detail.category")
+                        }
                         LabeledContent("Armour Class", value: creature.armorClassText)
                             .accessibilityIdentifier("creature.detail.ac")
                         LabeledContent("Hit Points", value: creature.hitPointsText)

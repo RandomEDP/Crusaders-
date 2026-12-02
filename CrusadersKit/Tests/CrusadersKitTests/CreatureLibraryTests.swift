@@ -161,4 +161,6 @@ private struct FailingCreatureStore: CreatureStore {
     func loadCreatures() async throws -> [Creature] { throw Failure() }
     func save(_ creature: Creature) async throws { throw Failure() }
     func remove(creatureID: String) async throws { throw Failure() }
+    func loadCategories() async throws -> [String] { throw Failure() }
+    func saveCategories(_ names: [String]) async throws { throw Failure() }
 }

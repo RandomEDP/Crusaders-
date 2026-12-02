@@ -9,6 +9,7 @@ public enum CreatureValidationError: Error, Equatable {
     case emptySpeed
     case unnamedFeature
     case pictureTooLarge
+    case categoryTooLong
     case initiativeOutOfRange
     /// An action's damage isn't dice such as "1d6 + 2".
     case unreadableDamage(action: String)
@@ -30,6 +31,7 @@ extension CreatureValidationError: LocalizedError {
         case .emptySpeed: return "Give the creature a speed, such as 30 ft."
         case .unnamedFeature: return "Every trait and action needs a name."
         case .pictureTooLarge: return PictureLimits.tooLargeMessage
+        case .categoryTooLong: return CreatureCategoryError.tooLong.errorDescription ?? ""
         case .initiativeOutOfRange: return "The initiative modifier must be between −10 and +20."
         case .unreadableDamage(let action): return "\(action): write the damage as dice, such as 1d6 + 2."
         case .actionNumbersOutOfRange(let action):
@@ -62,8 +64,13 @@ public enum CreatureValidator {
         c.damageImmunities = optional(c.damageImmunities)
         c.conditionImmunities = optional(c.conditionImmunities)
         c.description = optional(c.description)
+        let category = CreatureCategories.tidy(c.category ?? "")
+        c.category = c.isCustom && !category.isEmpty ? category : nil
 
         guard !c.name.isEmpty else { throw CreatureValidationError.emptyName }
+        if let category = c.category, category.count > CreatureCategories.maxLength {
+            throw CreatureValidationError.categoryTooLong
+        }
         guard PictureLimits.accepts(c.picture) else { throw CreatureValidationError.pictureTooLarge }
         guard (1...30).contains(c.armorClass) else { throw CreatureValidationError.armorClassOutOfRange }
         guard (1...1000).contains(c.hitPoints) else { throw CreatureValidationError.hitPointsOutOfRange }

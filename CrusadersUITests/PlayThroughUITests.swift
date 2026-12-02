@@ -120,12 +120,13 @@ final class PlayThroughUITests: XCTestCase {
 
         // Before the session: add a homebrew creature to the Library.
         app.buttons["home.library"].tap()
-        tap(app.buttons["library.creatures"])
-        XCTAssertTrue(app.navigationBars["Creatures"].waitForExistence(timeout: 5))
-        tap(app.buttons["creatures.add"])
+        tap(app.buttons["library.customCreatures"])
+        XCTAssertTrue(app.navigationBars["Custom creatures"].waitForExistence(timeout: 5))
+        tap(app.buttons["customCreatures.add"])
+        tap(app.buttons["New creature"])
         type("Ember Imp", into: app.textFields["creatureEditor.name"])
         app.buttons["creatureEditor.save"].tap()
-        XCTAssertTrue(app.navigationBars["Creatures"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Custom creatures"].waitForExistence(timeout: 5))
         goHome()
 
         // Open the campaign.

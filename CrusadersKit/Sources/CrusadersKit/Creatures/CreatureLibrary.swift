@@ -7,15 +7,26 @@ public protocol CreatureStore: Sendable {
     func loadCreatures() async throws -> [Creature]
     func save(_ creature: Creature) async throws
     func remove(creatureID: String) async throws
+    /// The creator's creature categories (see `CreatureCategories`). Empty when none were saved yet.
+    func loadCategories() async throws -> [String]
+    func saveCategories(_ names: [String]) async throws
 }
 
 /// Keeps the creator's creatures in memory. Used by tests, previews, UI tests and builds without iCloud.
 public actor InMemoryCreatureStore: CreatureStore {
     private var stored: [String: Creature]
+    private var categories: [String]
     public private(set) var saveCount = 0
 
-    public init(creatures: [Creature] = []) {
+    public init(creatures: [Creature] = [], categories: [String] = []) {
         stored = Dictionary(creatures.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        self.categories = categories
+    }
+
+    public func loadCategories() async throws -> [String] { categories }
+
+    public func saveCategories(_ names: [String]) async throws {
+        categories = names
     }
 
     public func loadCreatures() async throws -> [Creature] {
@@ -61,6 +72,7 @@ public final class CreatureLibrary {
         creatorStatus = await creatorAccess.currentStatus()
         do {
             catalog.replaceEntries(try await store.loadCreatures())
+            catalog.replaceCategories(try await store.loadCategories())
             syncError = nil
         } catch {
             syncError = "Couldn't load the creator's creatures. Showing the built-in list."
@@ -73,7 +85,16 @@ public final class CreatureLibrary {
         guard isCreator else { throw CreatureLibraryError.notCreator }
         let original = catalog.original(id: edited.id)
         guard original != nil || edited.isCustom else { throw CreatureLibraryError.unknownCreature }
-        let creature = try CreatureValidator.validated(edited).keepingHitDice(from: original)
+        var creature = try CreatureValidator.validated(edited).keepingHitDice(from: original)
+        // A category typed with different capitals joins the one there is; a new one joins the list.
+        var newCategory: String?
+        if let category = creature.category {
+            if let existing = catalog.category(named: category) {
+                creature.category = existing
+            } else {
+                newCategory = category
+            }
+        }
         do {
             if creature == original {
                 try await store.remove(creatureID: creature.id)
@@ -82,10 +103,65 @@ public final class CreatureLibrary {
                 try await store.save(creature)
                 catalog.apply(creature)
             }
+            if let newCategory {
+                let names = catalog.savedCategories + [newCategory]
+                try await store.saveCategories(CreatureCategories.sorted(names))
+                catalog.replaceCategories(names)
+            }
         } catch {
             throw CreatureLibraryError.saveFailed
         }
         return creature
+    }
+
+    /// Adds an empty category to Library > Custom creatures. Returns its tidied name.
+    @discardableResult
+    public func addCategory(named name: String) async throws -> String {
+        guard isCreator else { throw CreatureLibraryError.notCreator }
+        let category = try CreatureCategories.validated(name, existing: catalog.categories)
+        try await saveCategoryList(catalog.categories + [category])
+        return category
+    }
+
+    /// Renames a category and moves its creatures with it. Returns the tidied new name.
+    @discardableResult
+    public func renameCategory(_ old: String, to name: String) async throws -> String {
+        guard isCreator else { throw CreatureLibraryError.notCreator }
+        guard let current = catalog.category(named: old) else { throw CreatureCategoryError.unknownCategory }
+        let category = try CreatureCategories.validated(name, existing: catalog.categories, renaming: current)
+        try await saveCategoryList(catalog.categories.filter { $0 != current } + [category])
+        try await moveCreatures(from: current, to: category)
+        return category
+    }
+
+    /// Deletes a category. Its creatures stay, under Uncategorised.
+    public func deleteCategory(_ name: String) async throws {
+        guard isCreator else { throw CreatureLibraryError.notCreator }
+        guard let current = catalog.category(named: name) else { throw CreatureCategoryError.unknownCategory }
+        try await moveCreatures(from: current, to: nil)
+        try await saveCategoryList(catalog.categories.filter { $0 != current })
+    }
+
+    private func saveCategoryList(_ names: [String]) async throws {
+        let sorted = CreatureCategories.sorted(names)
+        do {
+            try await store.saveCategories(sorted)
+        } catch {
+            throw CreatureLibraryError.saveFailed
+        }
+        catalog.replaceCategories(sorted)
+    }
+
+    private func moveCreatures(from category: String, to newCategory: String?) async throws {
+        for var creature in catalog.customCreatures(in: category) {
+            creature.category = newCategory
+            do {
+                try await store.save(creature)
+            } catch {
+                throw CreatureLibraryError.saveFailed
+            }
+            catalog.apply(creature)
+        }
     }
 
     /// Puts an SRD creature back to its built-in values, or deletes one the creator added.

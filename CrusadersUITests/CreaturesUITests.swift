@@ -1,18 +1,40 @@
 import XCTest
 
-/// Library > Creatures: type headers, stat blocks, and the creator adding and editing creatures.
+/// Library > Creatures and Custom creatures: type headers, stat blocks, the creator adding and editing creatures,
+/// and the creator's own categories.
 final class CreaturesUITests: XCTestCase {
-    private func launch(creator: Bool) -> XCUIApplication {
+    private func launch(creator: Bool, custom: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         if creator { app.launchArguments.append("-creatorMode") }
         app.launch()
         app.buttons["home.library"].tap()
-        let creatures = app.buttons["library.creatures"]
+        let creatures = app.buttons[custom ? "library.customCreatures" : "library.creatures"]
         XCTAssertTrue(creatures.waitForExistence(timeout: 5))
         creatures.tap()
-        XCTAssertTrue(app.navigationBars["Creatures"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars[custom ? "Custom creatures" : "Creatures"].waitForExistence(timeout: 5))
         return app
+    }
+
+    /// Opens the + menu on Custom creatures and picks "New creature" or "New category".
+    private func addFromMenu(_ choice: String, in app: XCUIApplication) {
+        let add = app.buttons["customCreatures.add"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.tap()
+        let item = app.buttons[choice]
+        XCTAssertTrue(item.waitForExistence(timeout: 5))
+        item.tap()
+    }
+
+    /// Types a category name into the name sheet and saves it.
+    private func enterCategoryName(_ name: String, in app: XCUIApplication) {
+        let field = app.textFields["nameEntry.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText(name)
+        app.buttons["nameEntry.save"].tap()
+        let closed = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: field)
+        wait(for: [closed], timeout: 5)
     }
 
     private func search(_ text: String, in app: XCUIApplication) {
@@ -45,10 +67,8 @@ final class CreaturesUITests: XCTestCase {
     }
 
     func testCreatorAddsANewCreature() {
-        let app = launch(creator: true)
-        let add = app.buttons["creatures.add"]
-        XCTAssertTrue(add.waitForExistence(timeout: 5))
-        add.tap()
+        let app = launch(creator: true, custom: true)
+        addFromMenu("New creature", in: app)
 
         let name = app.textFields["creatureEditor.name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
@@ -62,7 +82,7 @@ final class CreaturesUITests: XCTestCase {
 
         let closed = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: name)
         wait(for: [closed], timeout: 5)
-        XCTAssertTrue(app.navigationBars["Creatures"].exists)
+        XCTAssertTrue(app.navigationBars["Custom creatures"].exists)
         search("Ember", in: app)
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Ember Imp")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))
@@ -87,10 +107,8 @@ final class CreaturesUITests: XCTestCase {
     }
 
     func testCreatorFormHasTheInitiativeModifierAndAttackFields() {
-        let app = launch(creator: true)
-        let add = app.buttons["creatures.add"]
-        XCTAssertTrue(add.waitForExistence(timeout: 5))
-        add.tap()
+        let app = launch(creator: true, custom: true)
+        addFromMenu("New creature", in: app)
         let name = app.textFields["creatureEditor.name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap()
@@ -137,5 +155,91 @@ final class CreaturesUITests: XCTestCase {
         app.buttons["creatureEditor.save"].tap()
 
         XCTAssertTrue(app.navigationBars["Goblin Chief"].waitForExistence(timeout: 5))
+    }
+
+    // MARK: Custom creatures
+
+    func testCreaturesListHasNoAddButtonAndCustomCreaturesSitBelowIt() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments.append("-creatorMode")
+        app.launch()
+        app.buttons["home.library"].tap()
+        let creatures = app.buttons["library.creatures"]
+        let custom = app.buttons["library.customCreatures"]
+        XCTAssertTrue(creatures.waitForExistence(timeout: 5))
+        XCTAssertTrue(custom.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(custom.frame.minY, creatures.frame.minY)
+
+        creatures.tap()
+        XCTAssertTrue(app.navigationBars["Creatures"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["creatures.add"].exists)
+    }
+
+    func testPlayerSeesCustomCreaturesReadOnly() {
+        let app = launch(creator: false, custom: true)
+        XCTAssertFalse(app.buttons["customCreatures.add"].exists)
+        XCTAssertTrue(app.staticTexts["No custom creatures yet"].waitForExistence(timeout: 5))
+    }
+
+    func testCreatorMakesACategoryAndAddsACreatureToIt() {
+        let app = launch(creator: true, custom: true)
+        addFromMenu("New category", in: app)
+        enterCategoryName("Dinosaurs", in: app)
+
+        // The new, empty category shows open, with a button to add a creature straight into it.
+        let header = app.buttons["customCreatures.header.Dinosaurs"]
+        XCTAssertTrue(header.waitForExistence(timeout: 5))
+        let addHere = app.buttons["customCreatures.addTo.Dinosaurs"]
+        XCTAssertTrue(addHere.waitForExistence(timeout: 5))
+        addHere.tap()
+
+        let name = app.textFields["creatureEditor.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText("Raptor")
+        app.buttons["creatureEditor.save"].tap()
+        let closed = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: name)
+        wait(for: [closed], timeout: 5)
+
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Raptor")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+        let category = app.descendants(matching: .any)["creature.detail.category"]
+        XCTAssertTrue(category.waitForExistence(timeout: 5))
+        XCTAssertTrue(category.label.contains("Dinosaurs") || (category.value as? String)?.contains("Dinosaurs") == true,
+                      category.label)
+    }
+
+    func testCreatorRenamesAndDeletesACategory() {
+        let app = launch(creator: true, custom: true)
+        addFromMenu("New category", in: app)
+        enterCategoryName("Dinos", in: app)
+
+        // A new category opens straight away, with its rename and delete buttons inside.
+        let header = app.buttons["customCreatures.header.Dinos"]
+        XCTAssertTrue(header.waitForExistence(timeout: 5))
+        let rename = app.buttons["customCreatures.rename.Dinos"]
+        XCTAssertTrue(rename.waitForExistence(timeout: 5))
+        rename.tap()
+        let field = app.textFields["nameEntry.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("aurs")
+        app.buttons["nameEntry.save"].tap()
+
+        let renamed = app.buttons["customCreatures.header.Dinosaurs"]
+        XCTAssertTrue(renamed.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["customCreatures.header.Dinos"].exists)
+
+        // Renaming keeps it open.
+        let delete = app.buttons["customCreatures.delete.Dinosaurs"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        delete.tap()
+        let confirm = app.buttons["customCreatures.confirmDelete"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: renamed)
+        wait(for: [gone], timeout: 5)
     }
 }

@@ -142,6 +142,9 @@ public struct Creature: Identifiable, Codable, Hashable, Sendable {
     public var description: String?
     /// A small JPEG the creator picked (see `PictureLimits`). Nil shows the creature type's icon.
     public var picture: Data?
+    /// The creator's own category for a creature they made, e.g. "Dinosaurs" or "NPC ally".
+    /// Nil puts it under Uncategorised. Always nil for SRD creatures.
+    public var category: String?
 
     public init(
         id: String, name: String, size: CreatureSize, type: CreatureType, subtype: String? = nil,
@@ -152,7 +155,7 @@ public struct Creature: Identifiable, Codable, Hashable, Sendable {
         conditionImmunities: String? = nil, senses: String = "passive Perception 10", languages: String = "—",
         challengeRating: Double = 0, traits: [CreatureFeature] = [], actions: [CreatureFeature] = [],
         reactions: [CreatureFeature] = [], legendaryActions: [CreatureFeature] = [], description: String? = nil,
-        picture: Data? = nil
+        picture: Data? = nil, category: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -182,13 +185,17 @@ public struct Creature: Identifiable, Codable, Hashable, Sendable {
         self.legendaryActions = legendaryActions
         self.description = description
         self.picture = picture
+        self.category = category
     }
 
     /// A blank creature for the creator to fill in, with a new unique id. Its hit points are a flat number.
-    public static func newCustom(id: String = Creature.customPrefix + UUID().uuidString.lowercased()) -> Creature {
-        Creature(id: id, name: "", size: .medium, type: .humanoid, alignment: "neutral", hitPoints: 10, hitDice: "",
+    public static func newCustom(id: String = Creature.customPrefix + UUID().uuidString.lowercased(),
+                                 category: String? = nil) -> Creature {
+        var creature = Creature(id: id, name: "", size: .medium, type: .humanoid, alignment: "neutral", hitPoints: 10, hitDice: "",
                  actions: [CreatureFeature(name: "Club", description: "").withRoll(
                 CreatureActionRoll(kind: .attack, attackBonus: 2, damage: "1d4", damageType: "bludgeoning"))])
+        creature.category = category
+        return creature
     }
 
     /// Whether the creator added this creature (rather than it coming from the SRD).
