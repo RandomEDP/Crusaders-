@@ -77,10 +77,19 @@ public struct Combatant: Identifiable, Hashable, Sendable {
     public var hitPoints: Int?
     /// A creature's conditions that haven't run out.
     public var conditions: [AppliedCondition]
+    /// Set for a party mount in the fight. Its `creature` is set too (see `Mount.battleCreature`), so the DM
+    /// gets the same drop-down as for the encounter's creatures.
+    public var mount: Mount?
+    /// For a mount: the player riding it. For a player: the mount they're riding.
+    public var riderID: String?
+    public var mountName: String?
+    /// A controlled mount acts on its rider's turn instead of taking its own.
+    public var followsRider: Bool
 
     public init(id: String, name: String, creature: BattleCreature? = nil, player: CampaignMember? = nil,
                 initiative: Int?, initiativeBonus: Int = 0, initiativeNatural: Int? = nil, hitPoints: Int? = nil,
-                conditions: [AppliedCondition] = []) {
+                conditions: [AppliedCondition] = [], mount: Mount? = nil, riderID: String? = nil,
+                mountName: String? = nil, followsRider: Bool = false) {
         self.id = id
         self.name = name
         self.creature = creature
@@ -90,6 +99,10 @@ public struct Combatant: Identifiable, Hashable, Sendable {
         self.initiativeNatural = initiativeNatural
         self.hitPoints = hitPoints
         self.conditions = conditions
+        self.mount = mount
+        self.riderID = riderID
+        self.mountName = mountName
+        self.followsRider = followsRider
     }
 
     /// "17 (d20 14 + 3)", or just "17" when the d20 isn't known.
@@ -102,6 +115,11 @@ public struct Combatant: Identifiable, Hashable, Sendable {
     }
 
     public var isCreature: Bool { creature != nil }
+
+    public var isMount: Bool { mount != nil }
+
+    /// Gets turns of its own: everyone with initiative who isn't defeated and isn't a controlled mount.
+    public var takesTurns: Bool { initiative != nil && !isDefeated && !followsRider }
 
     /// A creature at 0 hit points is out of the fight and loses its turns.
     public var isDefeated: Bool { (hitPoints ?? 1) <= 0 }
@@ -129,7 +147,7 @@ public struct Fight: Identifiable, Hashable, Sendable {
 
     public init(start: FightStart, combatants: [Combatant], round: Int = 1, pointer: String? = nil) {
         self.start = start
-        self.combatants = Self.sorted(combatants)
+        self.combatants = Self.placingMountsWithRiders(Self.sorted(combatants))
         self.round = max(1, round)
         self.pointer = pointer
     }
@@ -148,6 +166,20 @@ public struct Fight: Identifiable, Hashable, Sendable {
         }
     }
 
+    /// Controlled mounts go straight after their riders, since they act on the riders' turns.
+    static func placingMountsWithRiders(_ sorted: [Combatant]) -> [Combatant] {
+        let following = sorted.filter { $0.followsRider }
+        guard !following.isEmpty else { return sorted }
+        var result: [Combatant] = []
+        for combatant in sorted where !combatant.followsRider {
+            result.append(combatant)
+            result += following.filter { $0.riderID == combatant.id }
+        }
+        // A controlled mount whose rider isn't listed still shows up.
+        result += following.filter { mount in !result.contains { $0.id == mount.id } }
+        return result
+    }
+
     public func combatant(id: String) -> Combatant? {
         combatants.first { $0.id == id }
     }
@@ -155,11 +187,11 @@ public struct Fight: Identifiable, Hashable, Sendable {
     /// Everyone with initiative, in order, including defeated creatures.
     public var ranked: [Combatant] { combatants.filter { $0.initiative != nil } }
 
-    /// Players who haven't rolled initiative yet.
-    public var waiting: [Combatant] { combatants.filter { $0.initiative == nil } }
+    /// Players (and independent mounts) who haven't rolled initiative yet.
+    public var waiting: [Combatant] { combatants.filter { $0.initiative == nil && !$0.followsRider } }
 
-    /// Who takes turns: everyone with initiative who isn't defeated.
-    public var turnOrder: [Combatant] { ranked.filter { !$0.isDefeated } }
+    /// Who takes turns: everyone with initiative who isn't defeated. Controlled mounts go on their riders' turns.
+    public var turnOrder: [Combatant] { ranked.filter(\.takesTurns) }
 
     /// Whose turn it is. If that creature was just defeated, the turn is the next one still standing.
     public var current: Combatant? {
@@ -167,7 +199,7 @@ public struct Fight: Identifiable, Hashable, Sendable {
         guard let pointer, let index = ranked.firstIndex(where: { $0.id == pointer }) else { return turnOrder.first }
         for step in 0..<ranked.count {
             let candidate = ranked[(index + step) % ranked.count]
-            if !candidate.isDefeated { return candidate }
+            if candidate.takesTurns { return candidate }
         }
         return nil
     }
@@ -203,9 +235,9 @@ public struct Fight: Identifiable, Hashable, Sendable {
         return (last, round - 1)
     }
 
-    /// The fight is won when every creature is down.
+    /// The fight is won when every creature is down (the party's mounts don't count).
     public var allCreaturesDefeated: Bool {
-        let creatures = combatants.filter(\.isCreature)
+        let creatures = combatants.filter { $0.isCreature && !$0.isMount }
         return !creatures.isEmpty && creatures.allSatisfy(\.isDefeated)
     }
 
@@ -223,7 +255,8 @@ extension Campaign {
         switch kind {
         case .battleFolderSaved, .battleFolderDeleted, .fightStarted, .initiativeRolled,
              .turnPassed, .creatureHitPoints, .fightEnded,
-             .creatureConditionAdded, .creatureConditionRemoved, .customConditionSaved, .customConditionDeleted:
+             .creatureConditionAdded, .creatureConditionRemoved, .customConditionSaved, .customConditionDeleted,
+             .mountInitiativeRolled:
             return true
         default:
             return false
@@ -256,6 +289,8 @@ extension Campaign {
         var conditions: [UUID: [AppliedCondition]] = [:]
         var pointer: String?
         var round = 1
+        var mountRolls: [UUID: (total: Int, natural: Int?)] = [:]
+        let mountStates = mounts
         for event in combatEvents where allows(event) {
             switch event.kind {
             case .fightStarted(let started):
@@ -263,6 +298,7 @@ extension Campaign {
                 playerRolls = [:]
                 playerNaturals = [:]
                 conditions = [:]
+                mountRolls = [:]
                 pointer = nil
                 round = 1
                 hitPoints = Dictionary(started.creatures.map { ($0.id, $0.maxHitPoints) }, uniquingKeysWith: { a, _ in a })
@@ -278,8 +314,11 @@ extension Campaign {
                 guard let max = start?.creatures.first(where: { $0.id == creatureID })?.maxHitPoints,
                       let now = hitPoints[creatureID] else { break }
                 hitPoints[creatureID] = Swift.min(max, Swift.max(0, now + change))
+            case .mountInitiativeRolled(let id, let mountID, let total, let natural) where id == start?.fightID:
+                mountRolls[mountID] = (total, natural)
             case .creatureConditionAdded(let id, let creatureID, let applied) where id == start?.fightID:
-                guard start?.creatures.contains(where: { $0.id == creatureID }) == true else { break }
+                guard start?.creatures.contains(where: { $0.id == creatureID }) == true
+                        || mountStates.contains(where: { $0.id == creatureID }) else { break }
                 // Giving the same condition again starts it over.
                 conditions[creatureID, default: []].removeAll { $0.condition.id == applied.condition.id }
                 conditions[creatureID, default: []].append(applied)
@@ -305,7 +344,24 @@ extension Campaign {
         for id in playerIDs {
             guard let member = player(id: id) else { continue }
             combatants.append(Combatant(id: id, name: member.character?.name ?? member.name, player: member,
-                                        initiative: playerRolls[id], initiativeNatural: playerNaturals[id]))
+                                        initiative: playerRolls[id], initiativeNatural: playerNaturals[id],
+                                        riderID: nil, mountName: mountStates.first { $0.riderID == id }?.mount.name))
+        }
+        // The party's mounts: any ridden by someone in the fight, and any that rolled initiative in it.
+        for state in mountStates {
+            let rider = state.riderID.flatMap { id in playerIDs.contains(id) ? id : nil }
+            let roll = mountRolls[state.id]
+            guard rider != nil || roll != nil else { continue }
+            let follows = rider != nil && state.control == .controlled
+            let riderInitiative = rider.flatMap { playerRolls[$0] }
+            combatants.append(Combatant(id: state.id.uuidString, name: state.mount.name,
+                                        creature: state.mount.battleCreature,
+                                        initiative: follows ? riderInitiative : roll?.total,
+                                        initiativeBonus: state.mount.initiativeBonus,
+                                        initiativeNatural: follows ? rider.flatMap { playerNaturals[$0] } : roll?.natural,
+                                        hitPoints: state.hitPoints,
+                                        conditions: (conditions[state.id] ?? []).filter { $0.isActive(atRound: round) },
+                                        mount: state.mount, riderID: rider, followsRider: follows))
         }
         return Fight(start: start, combatants: combatants, round: round, pointer: pointer)
     }

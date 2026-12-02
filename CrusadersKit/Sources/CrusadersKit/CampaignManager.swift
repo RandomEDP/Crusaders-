@@ -555,7 +555,7 @@ public final class CampaignManager {
         return campaign
     }
 
-    private func send(_ change: InventoryChange, code: String) async throws -> Campaign {
+    func send(_ change: InventoryChange, code: String) async throws -> Campaign {
         let updated: Campaign
         do {
             updated = try await directory.record(change, inCampaignWithCode: code)

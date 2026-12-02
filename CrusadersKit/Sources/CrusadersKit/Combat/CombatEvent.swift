@@ -133,6 +133,24 @@ public struct CombatEvent: Identifiable, Codable, Hashable, Sendable {
         /// A new version of a condition the DM made for the campaign, e.g. "Webbed".
         case customConditionSaved(BattleCondition)
         case customConditionDeleted(conditionID: String)
+
+        // Mounts (see Mounts/). Older app versions skip them.
+
+        /// A new version of a mount the DM gave the party or one character: new, renamed or given to someone else
+        /// (playerID is empty).
+        case mountSaved(Mount)
+        /// The DM took a mount away: it was sold, ran off or died (playerID is empty).
+        case mountReleased(mountID: UUID)
+        /// Damage (negative) or healing (positive) for a mount, in or out of a fight (playerID is empty).
+        case mountHitPoints(mountID: UUID, change: Int)
+        /// playerID's character got into the saddle, controlling the mount or letting it act on its own.
+        case mounted(mountID: UUID, control: MountControl)
+        /// playerID's character got off the mount.
+        case dismounted(mountID: UUID)
+        /// Items put into or taken out of a mount's saddlebags, by the DM or a player who can use the mount.
+        case saddlebagChanged(SaddlebagChange)
+        /// An independent mount's initiative in a fight, rolled by the app or typed in by the DM (playerID is empty).
+        case mountInitiativeRolled(fightID: UUID, mountID: UUID, total: Int, natural: Int?)
     }
 
     public let id: UUID

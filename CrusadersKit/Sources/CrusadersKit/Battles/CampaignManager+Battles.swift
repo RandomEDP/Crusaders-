@@ -88,6 +88,8 @@ extension CampaignManager {
         }
         events.append(CombatEvent(playerID: "", kind: .fightStarted(start), authorID: me.id,
                                   date: date.addingTimeInterval(0.001), note: "\(encounter.name) started"))
+        // Independent mounts keep their own place in the order, so they roll too.
+        events += mountInitiativeEvents(for: start.fightID, in: campaign, roller: roller, date: date)
         return try await record(events, code: code)
     }
 
@@ -97,6 +99,9 @@ extension CampaignManager {
                               inCampaign code: String) async throws -> Campaign {
         let campaign = try requireCampaign(code)
         guard let fight = campaign.activeFight else { throw BattleError.noFight }
+        if let mountID = UUID(uuidString: playerID), fight.combatant(id: playerID)?.isMount == true {
+            return try await setMountInitiative(mountID, total: total, natural: natural, inCampaign: code)
+        }
         guard campaign.player(id: playerID) != nil else { throw BattleError.notInFight }
         guard campaign.role(of: me.id) == .dungeonMaster || me.id == playerID else { throw CombatError.notYourCharacter }
         guard Self.initiativeRange.contains(total) else { throw BattleError.invalidInitiative }
@@ -143,6 +148,8 @@ extension CampaignManager {
         guard change != 0 else { throw BattleError.invalidAmount }
         guard let fight = campaign.activeFight else { throw BattleError.noFight }
         guard let creature = fight.combatant(id: creatureID.uuidString), creature.isCreature else { throw BattleError.notInFight }
+        // A mount's hit points last beyond the fight.
+        if creature.isMount { return try await changeMountHitPoints(creatureID, by: change, inCampaign: code) }
         let note = change < 0 ? "\(creature.name) took \(-change) damage" : "\(creature.name) regained \(change) HP"
         return try await record([CombatEvent(playerID: "", kind: .creatureHitPoints(fightID: fight.id, creatureID: creatureID,
                                                                                     change: change),
