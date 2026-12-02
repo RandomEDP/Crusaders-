@@ -305,9 +305,16 @@ final class TableAudioAppTests: XCTestCase {
         XCTAssertNil(makeAudio().library.cutScene(scene.id))
     }
 
-    func testHomeKitStaysOffUntilTheAppHasIt() {
+    func testTestsNeverTouchHomeKit() {
         XCTAssertTrue(HomeLightsFactory.makeDefault() is PreviewHomeLights, "Tests never touch HomeKit")
         XCTAssertNotNil(UnavailableHomeLights().problem)
+    }
+
+    func testTheAppShipsWithHomeKitLightsOn() throws {
+        // The App ID has the HomeKit capability, so the build turns the lights on and says why it asks for the Home.
+        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CrusadersHomeKitEnabled") as? String, "YES")
+        let reason = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "NSHomeKitUsageDescription") as? String)
+        XCTAssertFalse(reason.isEmpty)
     }
 
     func testOnlyTheDMCanTurnOnTheTableSound() async throws {
