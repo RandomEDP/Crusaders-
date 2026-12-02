@@ -14,6 +14,7 @@ struct CustomCreaturesView: View {
     var body: some View {
         let library = model.creatureLibrary
         let sections = library.catalog.customSections(matching: query)
+        let mounts = library.catalog.customMounts(matching: query)
         let searching = !query.trimmingCharacters(in: .whitespaces).isEmpty
         List {
             if let error = library.syncError {
@@ -31,7 +32,11 @@ struct CustomCreaturesView: View {
                 }
             }
 
-            if sections.isEmpty {
+            if !mounts.isEmpty || (library.isCreator && !searching) {
+                mountsSection(mounts, isCreator: library.isCreator)
+            }
+
+            if sections.isEmpty && mounts.isEmpty {
                 if searching {
                     ContentUnavailableView.search(text: query)
                         .listRowBackground(Color.clear)
@@ -219,6 +224,36 @@ struct CustomCreaturesView: View {
             } catch {
                 errorMessage = error.localizedDescription
             }
+        }
+    }
+}
+
+extension CustomCreaturesView {
+    /// Every mount the creator made, on its own above the categories. The DM gives these to a campaign's group.
+    fileprivate func mountsSection(_ mounts: [Creature], isCreator: Bool) -> some View {
+        ThemedSection {
+            ForEach(mounts) { creature in
+                NavigationLink {
+                    CreatureDetailView(creatureID: creature.id)
+                } label: {
+                    CreatureRow(creature: creature, isEdited: false, isCustom: false)
+                }
+                .accessibilityIdentifier("creature.\(creature.id)")
+            }
+            if isCreator {
+                Button {
+                    sheet = .newMount
+                } label: {
+                    Label("Add a mount", systemImage: "plus.circle")
+                }
+                .buttonStyle(.borderless)
+                .contentShape(Rectangle())
+                .accessibilityIdentifier("customCreatures.addMount")
+            }
+        } header: {
+            Text("Mounts")
+        } footer: {
+            Text("Mounts level up with XP. In a campaign, the DM gives them to the group from the Mounts tab.")
         }
     }
 }

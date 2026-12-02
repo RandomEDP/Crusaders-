@@ -352,7 +352,8 @@ extension Campaign {
             let rider = state.riderID.flatMap { id in playerIDs.contains(id) ? id : nil }
             let roll = mountRolls[state.id]
             guard rider != nil || roll != nil else { continue }
-            let follows = rider != nil && state.control == .controlled
+            // Spino's house rule: a mount always takes its own turn on its own initiative, ridden or not.
+            let follows = false
             let riderInitiative = rider.flatMap { playerRolls[$0] }
             combatants.append(Combatant(id: state.id.uuidString, name: state.mount.name,
                                         creature: state.mount.battleCreature,

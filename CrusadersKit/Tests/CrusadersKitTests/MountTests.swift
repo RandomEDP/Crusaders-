@@ -120,15 +120,28 @@ final class MountRulesTests: XCTestCase {
         XCTAssertEqual(MountControl.controlledActions, ["Dash", "Disengage", "Dodge"])
         XCTAssertFalse(MountControl.controlled.rule.isEmpty)
         XCTAssertFalse(MountControl.independent.rule.isEmpty)
-        XCTAssertTrue(Mount.suggestedCreatureIDs.contains("riding-horse"))
+    }
+
+    func testMountsHaveTheirOwnSectionUnderCustomCreatures() throws {
+        var pig = Creature.newMount(category: "Farm")
+        pig.name = "War Pig"
+        pig = try CreatureValidator.validated(pig)
+        XCTAssertNil(pig.category)
+        var imp = Creature.newCustom(category: "Fiends")
+        imp.name = "Ember Imp"
+        imp = try CreatureValidator.validated(imp)
+        var catalog = CreatureCatalog(baseCreatures: [horse])
+        catalog.replaceEntries([pig, imp])
+        XCTAssertEqual(catalog.customMounts().map(\.name), ["War Pig"])
+        XCTAssertEqual(catalog.customMounts(matching: "imp"), [])
+        XCTAssertEqual(catalog.customSections().flatMap(\.creatures).map(\.name), ["Ember Imp"])
     }
 
     func testANewMountIsALargeBeastThatLevelsUp() throws {
-        let blank = Creature.newMount(category: "Mounts")
+        let blank = Creature.newMount()
         XCTAssertTrue(blank.isCustom)
         XCTAssertEqual(blank.size, .large)
         XCTAssertEqual(blank.mount, .default)
-        XCTAssertEqual(blank.category, "Mounts")
         var named = blank
         named.name = "Thunderhoof"
         let saved = try CreatureValidator.validated(named)
@@ -504,7 +517,7 @@ final class CampaignMountTests: XCTestCase {
         }
     }
 
-    func testAControlledMountActsOnItsRidersTurn() async throws {
+    func testARiddenMountAlwaysKeepsItsOwnInitiative() async throws {
         let table = MountTable()
         try await table.setUp()
         let bramble = try await table.dm.giveMount(horse, named: "Bramble", controlledBy: "p1", inCampaign: table.code)
@@ -515,23 +528,29 @@ final class CampaignMountTests: XCTestCase {
         try await table.dm.setInitiative(15, for: "p1", inCampaign: table.code)
         try await table.dm.setInitiative(5, for: "p2", inCampaign: table.code)
 
-        var fight = try XCTUnwrap(table.dmCampaign.activeFight)
-        XCTAssertEqual(fight.ranked.map(\.name), ["Aria", "Bramble", "Goblin", "Bram"])
-        XCTAssertEqual(fight.turnOrder.map(\.name), ["Aria", "Goblin", "Bram"])
+        let fight = try XCTUnwrap(table.dmCampaign.activeFight)
+        XCTAssertEqual(fight.ranked.map(\.name), ["Aria", "Goblin", "Bram", "Bramble"])
+        XCTAssertEqual(fight.turnOrder.map(\.name), ["Aria", "Goblin", "Bram", "Bramble"])
         XCTAssertEqual(fight.waiting, [])
         let mount = try XCTUnwrap(fight.combatant(id: bramble.id.uuidString))
-        XCTAssertTrue(mount.followsRider)
+        XCTAssertFalse(mount.followsRider)
         XCTAssertEqual(mount.riderID, "p1")
-        XCTAssertEqual(mount.initiative, 15)
+        XCTAssertEqual(mount.initiative, 3)
         XCTAssertEqual(fight.combatant(id: "p1")?.mountName, "Bramble")
-        XCTAssertEqual(fight.nextTurn?.combatant.name, "Goblin")
+    }
 
-        // Letting it act on its own puts it back on its own roll.
-        await table.player1.refresh()
-        try await table.player1.ride(bramble.id, control: .independent, inCampaign: table.code)
-        await table.dm.refresh()
-        fight = try XCTUnwrap(table.dmCampaign.activeFight)
-        XCTAssertEqual(fight.ranked.map(\.name), ["Aria", "Goblin", "Bram", "Bramble"])
+    func testControlledMountsCanStillBePlacedUnderTheirRiders() {
+        // Kept for a table that wants the 5e rule back: a mount marked as following its rider sits under them.
+        let start = FightStart(folderID: UUID(), encounterID: UUID(), name: "T", creatures: [], creatureInitiatives: [], playerIDs: [])
+        let mount = Mount(horse, name: "Bramble")
+        let fight = Fight(start: start, combatants: [
+            Combatant(id: "p1", name: "Aria", player: CampaignMember(id: "p1", name: "Sam"), initiative: 15),
+            Combatant(id: "g", name: "Goblin", creature: mount.battleCreature, initiative: 12, hitPoints: 7),
+            Combatant(id: "m", name: "Bramble", creature: mount.battleCreature, initiative: 15, hitPoints: 13,
+                      mount: mount, riderID: "p1", followsRider: true)
+        ])
+        XCTAssertEqual(fight.ranked.map(\.name), ["Aria", "Bramble", "Goblin"])
+        XCTAssertEqual(fight.turnOrder.map(\.name), ["Aria", "Goblin"])
     }
 
     func testAMountsWoundsAndConditionsInAFight() async throws {

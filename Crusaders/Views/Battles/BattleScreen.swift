@@ -346,9 +346,7 @@ struct BattleScreen: View {
                 Text(mountLine(combatant, mount: mount, campaign: campaign))
                     .font(.serifBold(.subheadline))
                     .accessibilityIdentifier("battle.mountRider")
-                Text(combatant.followsRider
-                     ? "Controlled: it acts on its rider's turn and can only \(MountControl.controlledActions.joined(separator: ", ")). Its wounds last after the fight."
-                     : "Independent: it takes its own turn and acts as it likes. Its wounds last after the fight.")
+                Text(mountRule(combatant, mount: mount, campaign: campaign))
                     .font(.serif(.caption))
                     .foregroundStyle(Theme.inkSoft)
             }
@@ -386,6 +384,14 @@ struct BattleScreen: View {
             }
             .dropDownPanel()
         }
+    }
+
+    private func mountRule(_ combatant: Combatant, mount: Mount, campaign: Campaign) -> String {
+        let controlled = combatant.riderID != nil && campaign.mount(id: mount.id)?.control == .controlled
+        let rule = controlled
+            ? "Controlled by its rider: on its turn it can only \(MountControl.controlledActions.joined(separator: ", "))."
+            : "It acts as it likes on its turn."
+        return rule + " Its wounds last after the fight."
     }
 
     private func mountLine(_ combatant: Combatant, mount: Mount, campaign: Campaign) -> String {

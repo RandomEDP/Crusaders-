@@ -5,8 +5,8 @@ import Foundation
 // combat rules (SRD 5.1, "Mounted Combat"):
 // - Mounting or dismounting costs half your speed, once per move.
 // - The mount must be at least one size larger than its rider.
-// - A controlled mount acts on its rider's initiative and can only Dash, Disengage or Dodge.
-// - An independent mount keeps its own initiative and acts as it likes.
+// - A controlled mount can only Dash, Disengage or Dodge; an independent one acts as it likes.
+// - House rule (Spino): every mount always rolls and keeps its own initiative, even a controlled one.
 // - If the mount is knocked prone or drops to 0 hit points, the rider falls off and lands prone.
 // Everything is saved as combat events (see CampaignManager+Mounts.swift), so iCloud needs no new record type.
 
@@ -72,12 +72,6 @@ public struct Mount: Identifiable, Codable, Hashable, Sendable {
                   controllerID: controllerID, progression: creature.mount ?? .default, createdAt: createdAt)
     }
 
-    /// Library creatures that make good mounts, listed first when the DM picks one. All are in the SRD.
-    public static let suggestedCreatureIDs = [
-        "riding-horse", "warhorse", "pony", "mule", "draft-horse", "camel", "mastiff", "giant-goat", "giant-lizard",
-        "axe-beak", "dire-wolf", "giant-elk", "elephant", "hippogriff", "griffon", "pegasus", "giant-eagle",
-        "giant-owl", "nightmare", "warhorse-skeleton"
-    ]
 
     /// Whether this player controls it: rides it and rolls its attacks. The DM controls it until handing it over.
     public func isUsable(by playerID: String) -> Bool {
@@ -153,9 +147,9 @@ public enum MountControl: String, Codable, CaseIterable, Hashable, Identifiable,
     public var rule: String {
         switch self {
         case .controlled:
-            return "It acts on your turn and moves where you direct it. Its only actions are Dash, Disengage and Dodge."
+            return "It moves where you direct it. Its only actions are Dash, Disengage and Dodge."
         case .independent:
-            return "It keeps its own place in the initiative order and acts as it likes, including attacking."
+            return "It acts as it likes on its turn, including attacking."
         }
     }
 

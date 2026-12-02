@@ -237,7 +237,6 @@ extension CampaignManager {
     }
 
     /// The initiative rolls for the group's mounts when a fight starts: every one still standing joins in.
-    /// (One ridden as a controlled mount acts on its rider's turn instead, but keeps its roll for if that changes.)
     func mountInitiativeEvents(for fightID: UUID, in campaign: Campaign, roller: DiceRoller, date: Date) -> [CombatEvent] {
         campaign.mounts.enumerated().compactMap { index, state in
             guard !state.isDown else { return nil }

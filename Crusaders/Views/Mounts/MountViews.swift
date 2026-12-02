@@ -13,7 +13,7 @@ struct MountsSection: View {
         let mounts = campaign.mounts
         ThemedSection {
             if mounts.isEmpty {
-                Text(isDM ? "No mounts yet. Give the group one of your mounts from Library > Custom creatures, or any creature."
+                Text(isDM ? "No mounts yet. Give the group one of the mounts from Library > Custom creatures > Mounts."
                           : "No mounts yet. The Dungeon Master gives them out.")
                     .foregroundStyle(Theme.inkSoft)
                     .accessibilityIdentifier("mounts.none")
@@ -819,41 +819,26 @@ struct GiveMountSheet: View {
         }
     }
 
+    /// The creator's mounts from Library > Custom creatures > Mounts.
     private var picker: some View {
-        let catalog = model.creatureLibrary.catalog
-        let matches: (Creature) -> Bool = { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
-        let yours = catalog.customCreatures.filter { $0.mount != nil && matches($0) }
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-        let yourIDs = Set(yours.map(\.id))
-        let suggested = Mount.suggestedCreatureIDs.compactMap(catalog.creature(id:)).filter { matches($0) && !yourIDs.contains($0.id) }
-        let shown = yourIDs.union(suggested.map(\.id))
-        let others = catalog.creatures.filter { matches($0) && !shown.contains($0.id) }
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let mounts = model.creatureLibrary.catalog.customMounts(matching: query)
         return List {
             ThemedSection {
-                if yours.isEmpty {
-                    Text("Make mounts with their own levels in Library > Custom creatures > New mount.")
+                if mounts.isEmpty {
+                    Text(query.isEmpty ? "No mounts yet. Add them in Library > Custom creatures > Mounts."
+                                       : "No mounts match \"\(query)\".")
                         .font(.serif(.footnote))
                         .foregroundStyle(Theme.inkSoft)
+                        .accessibilityIdentifier("giveMount.none")
                 }
-                ForEach(yours) { creatureRow($0) }
+                ForEach(mounts) { creatureRow($0) }
             } header: {
-                Text("Your mounts")
-            }
-            if !suggested.isEmpty {
-                ThemedSection {
-                    ForEach(suggested) { creatureRow($0) }
-                } header: {
-                    Text("Good mounts from the SRD")
-                } footer: {
-                    Text("These level up to 5 on the character XP table. A mount must be at least one size larger than its rider.")
-                }
-            }
-            ThemedSection(suggested.isEmpty ? "Creatures" : "Any creature") {
-                ForEach(others) { creatureRow($0) }
+                Text("Mounts")
+            } footer: {
+                Text("A mount must be at least one size larger than its rider.")
             }
         }
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search creatures")
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search mounts")
         .navigationTitle("Give a mount")
     }
 

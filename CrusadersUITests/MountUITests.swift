@@ -1,6 +1,6 @@
 import XCTest
 
-/// The DM gives the group a mount from the Mounts tab, adds XP to fill its gauge, hands control to a player and
+/// The creator makes a mount in Library > Custom creatures, then as DM gives it to the group from the Mounts tab, adds XP to fill its gauge, hands control to a player and
 /// takes it back.
 final class MountUITests: XCTestCase {
     private var app: XCUIApplication!
@@ -8,10 +8,44 @@ final class MountUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
         app = XCUIApplication()
-        // You're "Dana", DM of "Test Table" with one player, Sam (Thorin).
-        app.launchArguments = ["-resetCharacters", "-dmTestCampaign"]
+        // You're "Dana", DM of "Test Table" with one player, Sam (Thorin), and the Library's creator.
+        app.launchArguments = ["-resetCharacters", "-dmTestCampaign", "-creatorMode"]
         app.launch()
-        app.buttons["home.campaigns"].tap()
+    }
+
+    /// Library > Custom creatures > New mount: a mount called `name` with the default levels.
+    private func makeMountInLibrary(_ name: String) {
+        app.buttons["home.library"].tap()
+        let custom = app.buttons["library.customCreatures"]
+        XCTAssertTrue(custom.waitForExistence(timeout: 5))
+        custom.tap()
+        let add = app.buttons["customCreatures.add"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.tap()
+        let newMount = app.buttons["New mount"]
+        XCTAssertTrue(newMount.waitForExistence(timeout: 5))
+        newMount.tap()
+
+        let field = app.textFields["creatureEditor.name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText(name)
+        app.buttons["creatureEditor.save"].tap()
+        let closed = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: field)
+        wait(for: [closed], timeout: 5)
+
+        // It's listed under Mounts, not in a category.
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Mounts"].exists)
+    }
+
+    private func openTestTableMounts() {
+        let campaigns = app.buttons["home.campaigns"]
+        for _ in 0..<4 where !(campaigns.exists && campaigns.isHittable) {
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+        }
+        campaigns.tap()
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Test Table")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         row.tap()
@@ -36,16 +70,16 @@ final class MountUITests: XCTestCase {
     }
 
     func testTheDMGivesAMountAddsXPAndHandsOverControl() {
+        makeMountInLibrary("Bramble")
+        openTestTableMounts()
         XCTAssertTrue(app.staticTexts["mounts.none"].waitForExistence(timeout: 5))
         app.buttons["mounts.give"].tap()
 
-        let horse = app.buttons["giveMount.creature.riding-horse"]
-        XCTAssertTrue(horse.waitForExistence(timeout: 5))
-        horse.tap()
-        let name = app.textFields["mountForm.name"]
-        XCTAssertTrue(name.waitForExistence(timeout: 5))
-        name.tap()
-        name.typeText("Bramble")
+        // Only the mounts from Library > Custom creatures > Mounts are offered.
+        let choice = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "giveMount.creature.")).firstMatch
+        XCTAssertTrue(choice.waitForExistence(timeout: 5))
+        XCTAssertTrue(choice.label.hasPrefix("Bramble"), choice.label)
+        choice.tap()
         let save = app.buttons["mountForm.save"]
         scrollTo(save)
         save.tap()
@@ -87,6 +121,6 @@ final class MountUITests: XCTestCase {
         // Back on the Mounts tab the row shows the level.
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(row.waitForExistence(timeout: 5))
-        XCTAssertTrue(row.label.contains("Level 2 Riding Horse"), row.label)
+        XCTAssertTrue(row.label.contains("Level 2 Bramble"), row.label)
     }
 }

@@ -102,7 +102,7 @@ struct CreatureEditorView: View {
                 }
 
                 ThemedSection("Details") {
-                    if draft.isCustom {
+                    if draft.isCustom && draft.mount == nil {
                         Picker("Category", selection: categorySelection(catalog)) {
                             Text("None").tag("")
                             ForEach(categoryChoices(catalog), id: \.self) { Text($0).tag($0) }

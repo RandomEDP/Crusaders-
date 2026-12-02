@@ -86,6 +86,8 @@ public enum CreatureValidator {
         }
 
         if let mount = c.mount, !mount.isValid { throw CreatureValidationError.invalidMountProgression }
+        // Mounts have their own section, not a category.
+        if c.mount != nil { c.category = nil }
 
         c.traits = try features(c.traits)
         c.actions = try features(c.actions)
