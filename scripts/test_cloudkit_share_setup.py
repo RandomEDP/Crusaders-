@@ -24,15 +24,31 @@ class CloudKitShareSetupTests(unittest.TestCase):
         self.assertIn("ckWebAuthToken=ab%2Bc%2Fd%3D%3D", url)
         self.assertNotIn("ckWebAuthToken", setup.endpoint("users/current", "api", None))
 
-    def test_share_is_private_and_points_at_the_short_guid_record(self):
-        record = setup.create_record_body("z", "r")
-        self.assertTrue(record["operations"][0]["createShortGUID"])
-        self.assertEqual(record["operations"][0]["record"]["recordType"], "WhisperMessage")
-        share = setup.create_share_body("z", "r", "tag2")["operations"][0]["record"]
-        self.assertEqual(share["recordType"].lower(), "cloudkit.share")
-        self.assertEqual(share["forRecord"], {"recordName": "r", "recordChangeTag": "tag2"})
+    def test_short_guid_is_requested_in_the_record_dictionary(self):
+        operation = setup.create_record_body("z", "r")["operations"][0]
+        self.assertNotIn("createShortGUID", operation)
+        self.assertTrue(operation["record"]["createShortGUID"])
+        self.assertEqual(operation["record"]["recordType"], "WhisperMessage")
+
+    def test_share_is_private_and_points_at_the_record(self):
+        share = setup.create_share_body("z", "r", "tag2", short_guid="abc")["operations"][0]["record"]
+        self.assertEqual(share["recordType"], "cloudkit.share")
+        self.assertEqual(share["forRecord"], {"recordName": "r", "zoneID": {"zoneName": "z"},
+                                              "recordChangeTag": "tag2", "shortGUID": "abc"})
         self.assertEqual(share["publicPermission"], "NONE")
         self.assertEqual(share["participants"], [])
+
+    def test_first_attempt_matches_apples_documented_example(self):
+        first = setup.share_attempts()[0]
+        body = setup.create_share_body("z", "r", "2", first["record_type"], None, first["with_zone"])
+        self.assertEqual(body["zoneID"], {"zoneName": "z"})
+        record = body["operations"][0]["record"]
+        self.assertEqual(record["recordType"], "cloudKit.share")
+        self.assertEqual(record["forRecord"], {"recordName": "r", "recordChangeTag": "2"})
+
+    def test_attempts_use_separate_records(self):
+        names = [attempt["record"] for attempt in setup.share_attempts()]
+        self.assertEqual(len(names), len(set(names)))
 
     def test_finds_item_errors(self):
         self.assertIsNone(setup.first_error({"records": [{"recordName": "r"}]}))
