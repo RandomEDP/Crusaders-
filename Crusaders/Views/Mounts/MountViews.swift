@@ -33,6 +33,10 @@ struct MountsSection: View {
                     Label("Give a mount", systemImage: "plus")
                 }
                 .accessibilityIdentifier("mounts.give")
+                .sheet(isPresented: $isGiving) {
+                    GiveMountSheet(code: campaign.joinCode)
+                        .dialogHost()
+                }
             }
         } header: {
             Text("The group's mounts")
@@ -41,10 +45,6 @@ struct MountsSection: View {
                 Text(isDM ? "Tap a mount to give a player control of it, add XP, or change its hit points."
                           : "Tap a mount to ride it, roll its attacks or use its saddlebags. The Dungeon Master decides who controls each one.")
             }
-        }
-        .sheet(isPresented: $isGiving) {
-            GiveMountSheet(code: campaign.joinCode)
-                .dialogHost()
         }
     }
 }
@@ -133,8 +133,8 @@ struct MountDetailView: View {
                             .parchmentRow()
                     }
                     overview(state, campaign: campaign, isDM: isDM)
-                    experience(state, isDM: isDM)
-                    if isDM { control(state, campaign: campaign) }
+                    experienceSection(state, isDM: isDM)
+                    if isDM { controlSection(state, campaign: campaign) }
                     riding(state, campaign: campaign, isDM: isDM, me: me)
                     if isDM || state.mount.isUsable(by: me) {
                         attacks(state, campaign: campaign, isDM: isDM)
@@ -274,7 +274,7 @@ struct MountDetailView: View {
 
     // MARK: Experience
 
-    private func experience(_ state: MountState, isDM: Bool) -> some View {
+    private func experienceSection(_ state: MountState, isDM: Bool) -> some View {
         let progress = state.progress
         return ThemedSection {
             VStack(alignment: .leading, spacing: 6) {
@@ -308,7 +308,7 @@ struct MountDetailView: View {
     // MARK: Control (the DM's)
 
     @ViewBuilder
-    private func control(_ state: MountState, campaign: Campaign) -> some View {
+    private func controlSection(_ state: MountState, campaign: Campaign) -> some View {
         ThemedSection {
             Menu {
                 ForEach(campaign.players.filter { $0.id != state.mount.controllerID }) { player in
