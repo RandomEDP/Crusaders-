@@ -17,7 +17,8 @@ public struct BattleCreature: Identifiable, Codable, Hashable, Sendable {
     public var name: String
     public var armorClass: Int
     public var maxHitPoints: Int
-    /// Added to its initiative roll: its Dexterity modifier.
+    /// Added to its initiative roll: its initiative modifier (Dexterity unless the creature form sets one).
+    /// Refreshed from the Library when the fight starts.
     public var initiativeBonus: Int
 
     public init(id: UUID = UUID(), creatureID: String, creatureName: String, name: String,
@@ -34,7 +35,7 @@ public struct BattleCreature: Identifiable, Codable, Hashable, Sendable {
     public init(_ creature: Creature, name: String? = nil, id: UUID = UUID()) {
         self.init(id: id, creatureID: creature.id, creatureName: creature.name, name: name ?? creature.name,
                   armorClass: creature.armorClass, maxHitPoints: creature.hitPoints,
-                  initiativeBonus: creature.abilities.modifier(.dex))
+                  initiativeBonus: creature.initiativeBonus)
     }
 }
 
@@ -144,6 +145,13 @@ public enum BattleError: Error, Equatable, Sendable {
     /// Initiative totals are whole numbers between -10 and 50.
     case invalidInitiative
     case invalidAmount
+    /// A condition's length is 1 to 600 rounds.
+    case invalidRounds
+    /// A condition needs a name that isn't already a 5e condition's.
+    case conditionNameTaken
+    case conditionNotFound
+    /// An AC change from a condition is between -10 and +10.
+    case invalidArmorClassChange
 }
 
 extension BattleError: LocalizedError {
@@ -158,6 +166,10 @@ extension BattleError: LocalizedError {
         case .notInFight: return "They aren't in this fight."
         case .invalidInitiative: return "Enter an initiative between -10 and 50."
         case .invalidAmount: return "Enter an amount of 1 or more."
+        case .invalidRounds: return "A condition lasts between 1 and 600 rounds (an hour)."
+        case .conditionNameTaken: return "There's already a condition with that name."
+        case .conditionNotFound: return "That condition no longer exists."
+        case .invalidArmorClassChange: return "The AC change must be between −10 and +10."
         }
     }
 }

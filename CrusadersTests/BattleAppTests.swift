@@ -89,6 +89,66 @@ final class BattleAppTests: XCTestCase {
         XCTAssertEqual(outcome.postedTo, "Tomb")
     }
 
+    func testTheDMRollsAMultiattackInOneGo() throws {
+        let model = makeModel(InMemoryCampaignDirectory(), chat: InMemoryChatService())
+        let bite = AttackOption(id: "b", name: "Bite", attackBonus: 4, damage: DamageDice(count: 1, sides: 6), damageType: "piercing")
+        let claw = AttackOption(id: "c", name: "Claw", attackBonus: 4, damage: DamageDice(count: 1, sides: 4), damageType: "slashing")
+        let multi = CreatureMultiattack(id: "m", name: "Multiattack", attacks: [bite, claw])
+        XCTAssertEqual(TableRollSession.plannedRequests(for: model.creatureMultiattackDice(multi, modes: [.normal, .disadvantage]))
+                        .map(\.shorthand),
+                       ["1d20 + 4", "1d6", "2d20 (keep the lower) + 4", "1d4"])
+        let text = model.rollCreatureMultiattack(multi, by: "Wolf", modes: [.normal, .normal], roller: .sequence([10, 3, 11, 2]))
+        XCTAssertEqual(text, """
+            ⚔️ Wolf uses Multiattack
+
+            ⚔️ Wolf attacks with Bite
+            To hit: 14 (d20: 10 + 4)
+            Damage: 3 piercing (1d6: [3])
+
+            ⚔️ Wolf attacks with Claw
+            To hit: 15 (d20: 11 + 4)
+            Damage: 2 slashing (1d4: [2])
+            """)
+    }
+
+    func testOneDropDownIsOpenAtATime() throws {
+        let model = makeModel(InMemoryCampaignDirectory(), chat: InMemoryChatService())
+        let start = FightStart(folderID: UUID(), encounterID: UUID(), name: "Ambush", creatures: [],
+                               creatureInitiatives: [], playerIDs: [])
+        let fight = Fight(start: start, combatants: [
+            Combatant(id: "a", name: "Goblin", initiative: 15),
+            Combatant(id: "b", name: "Wolf", initiative: 12)
+        ])
+        // Whoever's turn it is starts open.
+        XCTAssertEqual(model.openCombatant(in: fight, campaign: "1")?.name, "Goblin")
+        model.toggleCombatant("b", in: fight, campaign: "1")
+        XCTAssertEqual(model.openCombatant(in: fight, campaign: "1")?.name, "Wolf")
+        model.toggleCombatant("b", in: fight, campaign: "1")
+        XCTAssertNil(model.openCombatant(in: fight, campaign: "1"), "tapping the open one closes it")
+        model.toggleCombatant("a", in: fight, campaign: "1")
+        XCTAssertEqual(model.openCombatant(in: fight, campaign: "1")?.name, "Goblin")
+        XCTAssertEqual(model.openCombatant(in: fight, campaign: "2")?.name, "Goblin", "each campaign has its own")
+        // Next turn clears the choice, so the new turn's drop-down opens.
+        model.battleFocus["1"] = nil
+        XCTAssertEqual(model.openCombatant(in: fight, campaign: "1")?.name, "Goblin")
+    }
+
+    func testStartingAFightFromTheAppUsesTheLibrarysInitiativeModifier() async throws {
+        let directory = InMemoryCampaignDirectory()
+        let dm = makeModel(directory, chat: InMemoryChatService(), roller: .sequence([10]))
+        let code = try await dm.createCampaign(name: "Tomb", yourName: "Dana").joinCode
+        var quick = goblin
+        quick.initiativeModifier = 6
+        let catalog = CreatureCatalog(baseCreatures: [goblin], entries: [quick])
+        let folder = try await dm.campaigns.createBattleFolder(named: "Session 1", inCampaign: code)
+        let encounter = try await dm.campaigns.addEncounter(named: "Ambush", toFolder: folder.id, inCampaign: code)
+        try await dm.campaigns.addCreature(goblin, toEncounter: encounter, inFolder: folder.id, inCampaign: code)
+        try await dm.campaigns.startFight(encounter, inFolder: folder.id, inCampaign: code, library: catalog, roller: dm.diceRoller)
+        let fight = try XCTUnwrap(dm.campaigns.campaign(code: code)?.activeFight)
+        XCTAssertEqual(fight.combatants.first?.initiative, 16, "10 + the +6 set in the creature form, not Dex +2")
+        XCTAssertEqual(fight.combatants.first?.initiativeText, "16 (d20 10 + 6)")
+    }
+
     func testTheBattleScreenRemembersItsPane() {
         let model = makeModel(InMemoryCampaignDirectory(), chat: InMemoryChatService())
         XCTAssertEqual(model.battlePane(inCampaign: "1"), .battle)

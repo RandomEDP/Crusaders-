@@ -69,16 +69,17 @@ extension CampaignManager {
 
     // MARK: Fights
 
-    /// Starts a fight: every creature rolls initiative (a d20 plus its Dexterity modifier) and each player is
-    /// asked to roll theirs. A fight that was still going ends first.
+    /// Starts a fight: every creature rolls initiative (a d20 plus its initiative modifier, taken from `library`
+    /// when given) and each player is asked to roll theirs. A fight that was still going ends first.
     @discardableResult
     public func startFight(_ encounterID: UUID, inFolder folderID: UUID, inCampaign code: String,
-                           roller: DiceRoller = .random) async throws -> Campaign {
+                           library: CreatureCatalog? = nil, roller: DiceRoller = .random) async throws -> Campaign {
         let campaign = try requireDungeonMaster(code)
         guard let folder = campaign.battleFolder(id: folderID) else { throw BattleError.folderNotFound }
         guard let encounter = folder.encounter(id: encounterID) else { throw BattleError.encounterNotFound }
         guard !encounter.creatures.isEmpty else { throw BattleError.noCreatures }
-        let start = FightStart.rolling(encounter, folderID: folderID, playerIDs: campaign.players.map(\.id), roller: roller)
+        let start = FightStart.rolling(encounter, folderID: folderID, playerIDs: campaign.players.map(\.id),
+                                       library: library, roller: roller)
         let date = nextDate(campaign)
         var events: [CombatEvent] = []
         if let old = campaign.activeFight {
@@ -154,6 +155,67 @@ extension CampaignManager {
         guard let fight = campaign.activeFight else { throw BattleError.noFight }
         return try await record([CombatEvent(playerID: "", kind: .fightEnded(fightID: fight.id), authorID: me.id,
                                              date: nextDate(campaign), note: "\(fight.name) ended")], code: code)
+    }
+
+    // MARK: Conditions
+
+    /// Gives one of the fight's creatures a condition for `rounds` rounds (nil: until removed). Giving one it
+    /// already has starts it over.
+    @discardableResult
+    public func addCondition(_ condition: BattleCondition, rounds: Int?, to creatureID: UUID,
+                             inCampaign code: String) async throws -> Campaign {
+        let campaign = try requireDungeonMaster(code)
+        guard let fight = campaign.activeFight else { throw BattleError.noFight }
+        guard let creature = fight.combatant(id: creatureID.uuidString), creature.isCreature else { throw BattleError.notInFight }
+        if let rounds, !BattleCondition.roundsRange.contains(rounds) { throw BattleError.invalidRounds }
+        let applied = AppliedCondition(condition: condition, startRound: fight.round, rounds: rounds)
+        return try await record([CombatEvent(playerID: "", kind: .creatureConditionAdded(fightID: fight.id, creatureID: creatureID,
+                                                                                         condition: applied),
+                                             authorID: me.id, date: nextDate(campaign),
+                                             note: "\(creature.name) is \(condition.name.lowercased())")], code: code)
+    }
+
+    /// Takes a condition off a creature before it runs out.
+    @discardableResult
+    public func removeCondition(_ appliedID: UUID, from creatureID: UUID, inCampaign code: String) async throws -> Campaign {
+        let campaign = try requireDungeonMaster(code)
+        guard let fight = campaign.activeFight else { throw BattleError.noFight }
+        guard let creature = fight.combatant(id: creatureID.uuidString),
+              let applied = creature.conditions.first(where: { $0.id == appliedID }) else { throw BattleError.conditionNotFound }
+        return try await record([CombatEvent(playerID: "", kind: .creatureConditionRemoved(fightID: fight.id, creatureID: creatureID,
+                                                                                           appliedID: appliedID),
+                                             authorID: me.id, date: nextDate(campaign),
+                                             note: "\(creature.name) is no longer \(applied.condition.name.lowercased())")], code: code)
+    }
+
+    /// Saves a condition the DM made (new or changed) to the campaign, so it can be given to creatures.
+    @discardableResult
+    public func saveCustomCondition(_ condition: BattleCondition, inCampaign code: String) async throws -> BattleCondition {
+        let campaign = try requireDungeonMaster(code)
+        var cleaned = condition
+        cleaned.name = try Self.cleanBattleName(condition.name)
+        cleaned.details = condition.details.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard cleaned.isCustom else { throw BattleError.conditionNameTaken }
+        let taken = campaign.conditionChoices.contains {
+            $0.id != cleaned.id && $0.name.caseInsensitiveCompare(cleaned.name) == .orderedSame
+        }
+        guard !taken else { throw BattleError.conditionNameTaken }
+        if let rounds = cleaned.defaultRounds, !BattleCondition.roundsRange.contains(rounds) { throw BattleError.invalidRounds }
+        guard BattleCondition.armorClassRange.contains(cleaned.effects.armorClassChange) else {
+            throw BattleError.invalidArmorClassChange
+        }
+        _ = try await record([CombatEvent(playerID: "", kind: .customConditionSaved(cleaned), authorID: me.id,
+                                          date: nextDate(campaign))], code: code)
+        return cleaned
+    }
+
+    /// Deletes a condition the DM made. Creatures that already have it keep it until it runs out or is removed.
+    @discardableResult
+    public func deleteCustomCondition(_ conditionID: String, inCampaign code: String) async throws -> Campaign {
+        let campaign = try requireDungeonMaster(code)
+        guard campaign.customConditions.contains(where: { $0.id == conditionID }) else { throw BattleError.conditionNotFound }
+        return try await record([CombatEvent(playerID: "", kind: .customConditionDeleted(conditionID: conditionID),
+                                             authorID: me.id, date: nextDate(campaign))], code: code)
     }
 
     // MARK: Helpers

@@ -34,6 +34,8 @@ struct CreatureDetailView: View {
                     }
 
                     ThemedSection {
+                        LabeledContent("Initiative", value: creature.initiativeText)
+                            .accessibilityIdentifier("creature.detail.initiative")
                         optionalRow("Saving Throws", creature.savingThrows)
                         optionalRow("Skills", creature.skills)
                         optionalRow("Damage Vulnerabilities", creature.damageVulnerabilities)

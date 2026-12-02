@@ -5,7 +5,7 @@ public struct CreatureInitiative: Codable, Hashable, Sendable {
     public var creatureID: UUID
     /// What the d20 showed.
     public var natural: Int
-    /// The d20 plus the creature's Dexterity modifier.
+    /// The d20 plus the creature's initiative modifier (its Dexterity modifier unless the creature form sets one).
     public var total: Int
 
     public init(creatureID: UUID, natural: Int, total: Int) {
@@ -38,15 +38,22 @@ public struct FightStart: Codable, Hashable, Sendable {
         self.playerIDs = playerIDs
     }
 
-    /// Starts `encounter`, rolling a d20 plus Dexterity modifier for every creature.
+    /// Starts `encounter`, rolling a d20 plus the initiative modifier for every creature. With `library`, each
+    /// creature's modifier comes from its Library stat block as it is now (it may have changed since the creature
+    /// was added to the fight); otherwise from the copy kept in the encounter.
     public static func rolling(_ encounter: Encounter, folderID: UUID, playerIDs: [String],
-                               fightID: UUID = UUID(), roller: DiceRoller) -> FightStart {
-        let rolls = encounter.creatures.map { creature -> CreatureInitiative in
+                               fightID: UUID = UUID(), library: CreatureCatalog? = nil, roller: DiceRoller) -> FightStart {
+        let creatures = encounter.creatures.map { creature -> BattleCreature in
+            var updated = creature
+            if let current = library?.creature(id: creature.creatureID) { updated.initiativeBonus = current.initiativeBonus }
+            return updated
+        }
+        let rolls = creatures.map { creature -> CreatureInitiative in
             let natural = roller.roll(20, purpose: "\(creature.name) initiative")
             return CreatureInitiative(creatureID: creature.id, natural: natural, total: natural + creature.initiativeBonus)
         }
         return FightStart(fightID: fightID, folderID: folderID, encounterID: encounter.id, name: encounter.name,
-                          creatures: encounter.creatures, creatureInitiatives: rolls, playerIDs: playerIDs)
+                          creatures: creatures, creatureInitiatives: rolls, playerIDs: playerIDs)
     }
 }
 
@@ -62,20 +69,36 @@ public struct Combatant: Identifiable, Hashable, Sendable {
     public var player: CampaignMember?
     /// Nil until the player has rolled.
     public var initiative: Int?
-    /// Breaks ties: the higher Dexterity modifier goes first.
+    /// Breaks ties: the higher initiative modifier goes first.
     public var initiativeBonus: Int
+    /// What the d20 showed, when known.
+    public var initiativeNatural: Int?
     /// A creature's hit points now. Nil for players (their hit points are on the Combat tab).
     public var hitPoints: Int?
+    /// A creature's conditions that haven't run out.
+    public var conditions: [AppliedCondition]
 
     public init(id: String, name: String, creature: BattleCreature? = nil, player: CampaignMember? = nil,
-                initiative: Int?, initiativeBonus: Int = 0, hitPoints: Int? = nil) {
+                initiative: Int?, initiativeBonus: Int = 0, initiativeNatural: Int? = nil, hitPoints: Int? = nil,
+                conditions: [AppliedCondition] = []) {
         self.id = id
         self.name = name
         self.creature = creature
         self.player = player
         self.initiative = initiative
         self.initiativeBonus = initiativeBonus
+        self.initiativeNatural = initiativeNatural
         self.hitPoints = hitPoints
+        self.conditions = conditions
+    }
+
+    /// "17 (d20 14 + 3)", or just "17" when the d20 isn't known.
+    public var initiativeText: String? {
+        guard let initiative else { return nil }
+        guard let natural = initiativeNatural else { return "\(initiative)" }
+        let bonus = initiative - natural
+        let sign = bonus < 0 ? "−" : "+"
+        return "\(initiative) (d20 \(natural) \(sign) \(abs(bonus)))"
     }
 
     public var isCreature: Bool { creature != nil }
@@ -199,7 +222,8 @@ extension Campaign {
     static func isBattle(_ kind: CombatEvent.Kind) -> Bool {
         switch kind {
         case .battleFolderSaved, .battleFolderDeleted, .fightStarted, .initiativeRolled,
-             .turnPassed, .creatureHitPoints, .fightEnded:
+             .turnPassed, .creatureHitPoints, .fightEnded,
+             .creatureConditionAdded, .creatureConditionRemoved, .customConditionSaved, .customConditionDeleted:
             return true
         default:
             return false
@@ -227,7 +251,9 @@ extension Campaign {
     public var activeFight: Fight? {
         var start: FightStart?
         var playerRolls: [String: Int] = [:]
+        var playerNaturals: [String: Int] = [:]
         var hitPoints: [UUID: Int] = [:]
+        var conditions: [UUID: [AppliedCondition]] = [:]
         var pointer: String?
         var round = 1
         for event in combatEvents where allows(event) {
@@ -235,13 +261,16 @@ extension Campaign {
             case .fightStarted(let started):
                 start = started
                 playerRolls = [:]
+                playerNaturals = [:]
+                conditions = [:]
                 pointer = nil
                 round = 1
                 hitPoints = Dictionary(started.creatures.map { ($0.id, $0.maxHitPoints) }, uniquingKeysWith: { a, _ in a })
             case .fightEnded(let id) where id == start?.fightID:
                 start = nil
-            case .initiativeRolled(let id, let total, _) where id == start?.fightID:
+            case .initiativeRolled(let id, let total, let natural) where id == start?.fightID:
                 playerRolls[event.playerID] = total
+                playerNaturals[event.playerID] = natural
             case .turnPassed(let id, let combatantID, let newRound) where id == start?.fightID:
                 pointer = combatantID
                 round = newRound
@@ -249,6 +278,13 @@ extension Campaign {
                 guard let max = start?.creatures.first(where: { $0.id == creatureID })?.maxHitPoints,
                       let now = hitPoints[creatureID] else { break }
                 hitPoints[creatureID] = Swift.min(max, Swift.max(0, now + change))
+            case .creatureConditionAdded(let id, let creatureID, let applied) where id == start?.fightID:
+                guard start?.creatures.contains(where: { $0.id == creatureID }) == true else { break }
+                // Giving the same condition again starts it over.
+                conditions[creatureID, default: []].removeAll { $0.condition.id == applied.condition.id }
+                conditions[creatureID, default: []].append(applied)
+            case .creatureConditionRemoved(let id, let creatureID, let appliedID) where id == start?.fightID:
+                conditions[creatureID]?.removeAll { $0.id == appliedID }
             default:
                 break
             }
@@ -256,9 +292,12 @@ extension Campaign {
         guard let start else { return nil }
 
         var combatants: [Combatant] = start.creatures.map { creature in
-            Combatant(id: creature.id.uuidString, name: creature.name, creature: creature,
-                      initiative: start.creatureInitiatives.first { $0.creatureID == creature.id }?.total,
-                      initiativeBonus: creature.initiativeBonus, hitPoints: hitPoints[creature.id] ?? creature.maxHitPoints)
+            let roll = start.creatureInitiatives.first { $0.creatureID == creature.id }
+            return Combatant(id: creature.id.uuidString, name: creature.name, creature: creature,
+                             initiative: roll?.total, initiativeBonus: creature.initiativeBonus,
+                             initiativeNatural: roll?.natural,
+                             hitPoints: hitPoints[creature.id] ?? creature.maxHitPoints,
+                             conditions: (conditions[creature.id] ?? []).filter { $0.isActive(atRound: round) })
         }
         // Everyone in the party when it started, then anyone who joined since (so they're asked to roll too).
         var playerIDs = start.playerIDs
@@ -266,7 +305,7 @@ extension Campaign {
         for id in playerIDs {
             guard let member = player(id: id) else { continue }
             combatants.append(Combatant(id: id, name: member.character?.name ?? member.name, player: member,
-                                        initiative: playerRolls[id]))
+                                        initiative: playerRolls[id], initiativeNatural: playerNaturals[id]))
         }
         return Fight(start: start, combatants: combatants, round: round, pointer: pointer)
     }

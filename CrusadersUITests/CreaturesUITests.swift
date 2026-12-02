@@ -71,6 +71,55 @@ final class CreaturesUITests: XCTestCase {
         XCTAssertTrue(app.buttons["creature.edit"].exists)
     }
 
+    /// Swipes the form up until `element` can be tapped.
+    private func scrollTo(_ element: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        for _ in 0..<15 where !(element.exists && element.isHittable) {
+            let list = app.collectionViews.firstMatch
+            list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+                .press(forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)))
+        }
+        XCTAssertTrue(element.exists && element.isHittable, "couldn't scroll to \(element)", file: file, line: line)
+    }
+
+    /// Whatever element shows `text` (a stepper's label may be on the stepper or on its own text).
+    private func labelled(_ text: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    }
+
+    func testCreatorFormHasTheInitiativeModifierAndAttackFields() {
+        let app = launch(creator: true)
+        let add = app.buttons["creatures.add"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.tap()
+        let name = app.textFields["creatureEditor.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText("Quickling\n")
+
+        // The initiative modifier sits in Details and starts at the Dexterity modifier (+0).
+        let initiative = labelled("Initiative modifier: +0", in: app)
+        scrollTo(initiative, in: app)
+        XCTAssertTrue(app.staticTexts["Added to its initiative roll in battles. It follows the Dexterity modifier until you change it."].exists)
+
+        // The starting Club is set up as an attack, with its to-hit bonus and damage as fields.
+        let toHit = labelled("To hit: +2", in: app)
+        scrollTo(toHit, in: app)
+        let damage = app.textFields["creatureEditor.actions.0.damage"]
+        scrollTo(damage, in: app)
+        XCTAssertEqual(damage.value as? String, "1d4")
+        app.buttons["creatureEditor.save"].tap()
+
+        let closed = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: name)
+        wait(for: [closed], timeout: 5)
+        search("Quickling", in: app)
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Quickling")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+        let shown = app.descendants(matching: .any)["creature.detail.initiative"]
+        XCTAssertTrue(shown.waitForExistence(timeout: 5))
+        XCTAssertTrue(shown.label.contains("+0 (Dex)") || (shown.value as? String)?.contains("+0 (Dex)") == true, shown.label)
+    }
+
     func testCreatorRenamesAnSRDCreature() {
         let app = launch(creator: true)
         search("Goblin", in: app)

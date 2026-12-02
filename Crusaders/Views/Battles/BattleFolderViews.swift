@@ -342,7 +342,8 @@ struct BattleFolderView: View {
         isWorking = true
         defer { isWorking = false }
         do {
-            try await model.campaigns.startFight(encounter.id, inFolder: folderID, inCampaign: code, roller: model.diceRoller)
+            try await model.campaigns.startFight(encounter.id, inFolder: folderID, inCampaign: code,
+                                                library: model.creatureLibrary.catalog, roller: model.diceRoller)
             errorMessage = nil
             showsFight = true
         } catch {

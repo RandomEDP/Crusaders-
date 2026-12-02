@@ -6,6 +6,8 @@ struct CreatureEditorView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var draft: Creature
+    /// The creature as it was opened, so actions the creator didn't touch are saved as they were.
+    private let original: Creature
     @State private var errorMessage: String?
     @State private var isSaving = false
     @State private var confirmingRemove = false
@@ -14,7 +16,9 @@ struct CreatureEditorView: View {
     private let onDelete: () -> Void
 
     init(creature: Creature, isNew: Bool, onDelete: @escaping () -> Void = {}) {
-        _draft = State(initialValue: creature)
+        // Built-in actions are only text: fill in their numbers so they show as buttons to set up.
+        _draft = State(initialValue: creature.withActionNumbersFilledIn())
+        original = creature
         self.isNew = isNew
         self.onDelete = onDelete
     }
@@ -93,6 +97,22 @@ struct CreatureEditorView: View {
                 }
 
                 ThemedSection("Details") {
+                    Stepper("Initiative modifier: \(AbilityScores.signed(draft.initiativeBonus))",
+                            value: Binding(get: { draft.initiativeBonus }, set: { draft.initiativeModifier = $0 }),
+                            in: -10...20)
+                        .accessibilityIdentifier("creatureEditor.initiative")
+                    if draft.initiativeModifier == nil {
+                        Text("Added to its initiative roll in battles. It follows the Dexterity modifier until you change it.")
+                            .font(.serif(.caption))
+                            .foregroundStyle(Theme.inkSoft)
+                    } else {
+                        Button("Reset to Dexterity (\(AbilityScores.signed(draft.abilities.modifier(.dex))))") {
+                            draft.initiativeModifier = nil
+                        }
+                        .buttonStyle(.borderless)
+                        .font(.serif(.subheadline))
+                        .accessibilityIdentifier("creatureEditor.initiativeReset")
+                    }
                     LabeledField("Saving throws", stacked: true) {
                         TextField("Saving throws", text: optionalText($draft.savingThrows), prompt: Text("Dex +5, Wis +3"), axis: .vertical)
                     }
@@ -120,7 +140,7 @@ struct CreatureEditorView: View {
                 }
 
                 FeatureListEditor(title: "Traits", noun: "trait", features: $draft.traits, idPrefix: "traits")
-                FeatureListEditor(title: "Actions", noun: "action", features: $draft.actions, idPrefix: "actions")
+                ActionListEditor(actions: $draft.actions)
                 FeatureListEditor(title: "Reactions", noun: "reaction", features: $draft.reactions, idPrefix: "reactions")
                 FeatureListEditor(title: "Legendary actions", noun: "legendary action", features: $draft.legendaryActions, idPrefix: "legendary")
 
@@ -186,7 +206,7 @@ struct CreatureEditorView: View {
         Task {
             defer { isSaving = false }
             do {
-                try await model.creatureLibrary.save(draft)
+                try await model.creatureLibrary.save(draft.droppingUntouchedActionNumbers(original: original))
                 dismiss()
             } catch {
                 errorMessage = error.localizedDescription
@@ -265,6 +285,234 @@ private struct FeatureListEditor: View {
             get: { features.indices.contains(index) ? features[index][keyPath: keyPath] : "" },
             set: { if features.indices.contains(index) { features[index][keyPath: keyPath] = $0 } }
         )
+    }
+}
+
+/// The creature's actions, each set up as a button: an attack, a saving throw, a multiattack, or other (text
+/// only). The stat block text is written from the numbers until the creator writes their own.
+private struct ActionListEditor: View {
+    @Binding var actions: [CreatureFeature]
+
+    var body: some View {
+        ThemedSection {
+            ForEach(actions.indices, id: \.self) { index in
+                ActionRowEditor(actions: $actions, index: index)
+            }
+            Button {
+                actions.append(CreatureFeature(name: "", description: "").withRoll(.starter(.attack)))
+            } label: {
+                Label("Add action", systemImage: "plus.circle")
+            }
+            .buttonStyle(.borderless)
+            .contentShape(Rectangle())
+            .accessibilityIdentifier("creatureEditor.actions.add")
+        } header: {
+            Text("Actions")
+        } footer: {
+            Text("Attacks and saving throws become buttons that roll in battles. A multiattack rolls several of them in one go.")
+        }
+    }
+}
+
+/// One action in the creature form.
+private struct ActionRowEditor: View {
+    @Binding var actions: [CreatureFeature]
+    let index: Int
+
+    private var id: String { "creatureEditor.actions.\(index)" }
+
+    private var action: CreatureFeature {
+        actions.indices.contains(index) ? actions[index] : CreatureFeature(name: "", description: "")
+    }
+
+    private var roll: CreatureActionRoll { action.roll ?? .starter(.other) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                TextField("Name", text: nameBinding, prompt: Text("Scimitar"))
+                    .font(.serifBold(.body))
+                    .accessibilityIdentifier("\(id).name")
+                Button(role: .destructive) {
+                    if actions.indices.contains(index) { actions.remove(at: index) }
+                } label: {
+                    Image(systemName: "minus.circle.fill")
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Remove action")
+                .accessibilityIdentifier("\(id).remove")
+            }
+            Picker("Kind", selection: kindBinding) {
+                ForEach(CreatureActionKind.allCases) { Text($0.title).tag($0) }
+            }
+            .accessibilityIdentifier("\(id).kind")
+
+            switch roll.kind {
+            case .attack: attackFields
+            case .savingThrow: saveFields
+            case .multiattack: multiattackFields
+            case .other: EmptyView()
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(roll.kind == .other ? "What it does" : "Stat block text")
+                    .font(.serif(.footnote))
+                    .foregroundStyle(Theme.inkSoft)
+                TextField("What it does", text: descriptionBinding, axis: .vertical)
+                    .lineLimit(2...8)
+                    .accessibilityIdentifier("\(id).description")
+                if !action.textMatchesNumbers {
+                    Button("Rewrite the text from the numbers") {
+                        update { $0 = $0.rewritingText() }
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.serif(.caption))
+                    .accessibilityIdentifier("\(id).rewrite")
+                }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    // MARK: Fields for each kind
+
+    @ViewBuilder
+    private var attackFields: some View {
+        Stepper("To hit: \(AbilityScores.signed(roll.attackBonus))", value: field(\.attackBonus), in: -5...30)
+            .accessibilityIdentifier("\(id).toHit")
+        Picker("Melee or ranged", selection: field(\.reach)) {
+            ForEach(AttackReach.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .accessibilityIdentifier("\(id).reach")
+        textRow(roll.reach == .melee ? "Reach" : "Range", field(\.distance),
+                prompt: roll.reach == .melee ? "5 ft." : "80/320 ft.", identifier: "distance")
+        textRow("Target", field(\.target), prompt: "one target", identifier: "target")
+        damageFields
+        textRow("Extra damage", field(\.extraDamage), prompt: "2d6 (optional)", identifier: "extraDamage")
+        if !roll.extraDamage.trimmingCharacters(in: .whitespaces).isEmpty {
+            textRow("Extra damage type", field(\.extraDamageType), prompt: "fire", identifier: "extraDamageType")
+        }
+    }
+
+    @ViewBuilder
+    private var saveFields: some View {
+        Stepper("Save DC: \(roll.saveDC)", value: field(\.saveDC), in: 1...30)
+            .accessibilityIdentifier("\(id).dc")
+        Picker("Saving throw", selection: field(\.saveAbility)) {
+            ForEach(Ability.allCases) { Text($0.name).tag($0) }
+        }
+        .accessibilityIdentifier("\(id).ability")
+        damageFields
+        Toggle("Half damage on a successful save", isOn: field(\.halfOnSave))
+            .accessibilityIdentifier("\(id).half")
+    }
+
+    @ViewBuilder
+    private var damageFields: some View {
+        textRow("Damage", field(\.damage), prompt: "1d6 + 2", identifier: "damage")
+        if !roll.damageIsReadable {
+            Text("Write damage as dice, such as 1d6 + 2 or 2d8.")
+                .font(.serif(.caption))
+                .foregroundStyle(Theme.crimson)
+        }
+        textRow("Damage type", field(\.damageType), prompt: "slashing", identifier: "damageType")
+    }
+
+    /// A count for each of the creature's other attacks.
+    @ViewBuilder
+    private var multiattackFields: some View {
+        let choices = actions.enumerated()
+            .filter { $0.offset != index && !$0.element.name.trimmingCharacters(in: .whitespaces).isEmpty }
+            .filter { [CreatureActionKind.attack, .savingThrow].contains($0.element.roll?.kind ?? .other) }
+            .map(\.element.name)
+        if choices.isEmpty {
+            Text("Add the attacks it can make first, then pick how many times it uses each.")
+                .font(.serif(.caption))
+                .foregroundStyle(Theme.inkSoft)
+        }
+        ForEach(choices, id: \.self) { name in
+            let count = roll.steps.first { $0.actionName == name }?.count ?? 0
+            Stepper("\(name) × \(count)", value: stepCount(name), in: 0...10)
+                .accessibilityIdentifier("\(id).uses.\(name)")
+        }
+    }
+
+    private func textRow(_ label: String, _ text: Binding<String>, prompt: String, identifier: String) -> some View {
+        LabeledContent(label) {
+            TextField(label, text: text, prompt: Text(prompt))
+                .multilineTextAlignment(.trailing)
+                .textInputAutocapitalization(.never)
+                .accessibilityIdentifier("\(id).\(identifier)")
+        }
+    }
+
+    // MARK: Bindings
+
+    /// Changes the action safely while a row is being removed.
+    private func update(_ change: (inout CreatureFeature) -> Void) {
+        guard actions.indices.contains(index) else { return }
+        change(&actions[index])
+    }
+
+    private var nameBinding: Binding<String> {
+        Binding(get: { action.name }, set: { value in
+            // Keep multiattacks pointing at this action when it's renamed.
+            let old = action.name
+            update { $0.name = value }
+            guard !old.isEmpty, old != value else { return }
+            for other in actions.indices where other != index {
+                guard var otherRoll = actions[other].roll, otherRoll.kind == .multiattack else { continue }
+                for step in otherRoll.steps.indices where otherRoll.steps[step].actionName == old {
+                    otherRoll.steps[step].actionName = value
+                }
+                actions[other] = actions[other].withRoll(otherRoll)
+            }
+        })
+    }
+
+    private var descriptionBinding: Binding<String> {
+        Binding(get: { action.description }, set: { value in update { $0.description = value } })
+    }
+
+    private var kindBinding: Binding<CreatureActionKind> {
+        Binding(get: { roll.kind }, set: { kind in
+            update { feature in
+                let starter = CreatureActionRoll.starter(kind)
+                var changed = feature.roll ?? starter
+                changed.kind = kind
+                if kind == .attack || kind == .savingThrow, changed.damage.trimmingCharacters(in: .whitespaces).isEmpty {
+                    changed.damage = starter.damage
+                    changed.damageType = starter.damageType
+                }
+                feature = feature.withRoll(changed)
+            }
+        })
+    }
+
+    private func field<Value>(_ keyPath: WritableKeyPath<CreatureActionRoll, Value>) -> Binding<Value> {
+        Binding(get: { roll[keyPath: keyPath] }, set: { value in
+            update { feature in
+                var changed = feature.roll ?? .starter(.other)
+                changed[keyPath: keyPath] = value
+                feature = feature.withRoll(changed)
+            }
+        })
+    }
+
+    private func stepCount(_ name: String) -> Binding<Int> {
+        Binding(get: { roll.steps.first { $0.actionName == name }?.count ?? 0 }, set: { count in
+            update { feature in
+                var changed = feature.roll ?? .starter(.multiattack)
+                if let step = changed.steps.firstIndex(where: { $0.actionName == name }) {
+                    changed.steps[step].count = count
+                } else {
+                    changed.steps.append(MultiattackStep(actionName: name, count: count))
+                }
+                changed.steps.removeAll { $0.count <= 0 }
+                feature = feature.withRoll(changed)
+            }
+        })
     }
 }
 

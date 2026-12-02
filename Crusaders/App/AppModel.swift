@@ -39,7 +39,8 @@ final class AppModel {
     var campaignTabs: [String: String] = [:]
     /// Battle or chat, on each campaign's battle screen, by join code.
     var battlePanes: [String: BattlePane] = [:]
-    /// The combatant the DM is controlling on each campaign's battle screen. Nil follows whose turn it is.
+    /// The combatant whose drop-down is open on each campaign's battle screen. Nil follows whose turn it is;
+    /// `AppModel.noBattleFocus` (empty) closes them all.
     var battleFocus: [String: String] = [:]
     /// The chat shown on each campaign's battle screen (a `ChatChannel` id).
     var battleChatChannels: [String: String] = [:]

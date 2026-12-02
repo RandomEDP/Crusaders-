@@ -19,6 +19,8 @@ struct BattleScreen: View {
     @State private var isCornerCollapsed = false
     @State private var isWorking = false
     @State private var errorMessage: String?
+    /// The creature the DM is picking a status effect for.
+    @State private var conditionTarget: Combatant?
 
     /// A number the DM is about to type in.
     enum Entry: Identifiable {
@@ -63,6 +65,10 @@ struct BattleScreen: View {
         }
         .sheet(item: $entry) { entry in
             entrySheet(entry)
+                .dialogHost()
+        }
+        .sheet(item: $conditionTarget) { combatant in
+            ConditionPickerSheet(code: code, combatant: combatant)
                 .dialogHost()
         }
         .sheet(item: $playerAction) { action in
@@ -203,10 +209,7 @@ struct BattleScreen: View {
                     }
                 }
                 waitingSection(fight)
-                if let focus = focused(fight) {
-                    controls(for: focus, fight: fight, campaign: campaign)
-                }
-                orderSection(fight)
+                orderSection(fight, campaign: campaign)
                 ThemedSection {
                     Button {
                         confirmEnd(fight)
@@ -267,12 +270,6 @@ struct BattleScreen: View {
         .clearOfReservedRegions()
     }
 
-    /// The DM is controlling whoever they tapped, or whoever's turn it is.
-    private func focused(_ fight: Fight) -> Combatant? {
-        if let id = model.battleFocus[code], let picked = fight.combatant(id: id) { return picked }
-        return fight.current
-    }
-
     @ViewBuilder
     private func waitingSection(_ fight: Fight) -> some View {
         if !fight.waiting.isEmpty {
@@ -294,17 +291,48 @@ struct BattleScreen: View {
         }
     }
 
+    /// Everyone in initiative order. Tapping someone opens their drop-down under their row (one at a time);
+    /// whoever's turn it is starts open.
+    private func orderSection(_ fight: Fight, campaign: Campaign) -> some View {
+        let open = model.openCombatant(in: fight, campaign: code)
+        return ThemedSection {
+            ForEach(fight.ranked) { combatant in
+                let isOpen = combatant.id == open?.id
+                Button {
+                    withAnimation(.snappy) { model.toggleCombatant(combatant.id, in: fight, campaign: code) }
+                } label: {
+                    InitiativeRow(combatant: combatant, isCurrent: combatant.id == fight.current?.id,
+                                  isOpen: isOpen, showsChevron: true, round: fight.round)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("battle.order.\(combatant.name)")
+                .accessibilityValue(isOpen ? "Open" : "Closed")
+                if isOpen {
+                    dropDown(for: combatant, fight: fight, campaign: campaign)
+                }
+            }
+        } header: {
+            Text("Initiative order")
+        } footer: {
+            Text("Tap a creature or player to open their controls. Creatures at 0 HP are skipped.")
+        }
+    }
+
     @ViewBuilder
-    private func controls(for combatant: Combatant, fight: Fight, campaign: Campaign) -> some View {
-        let isCurrent = combatant.id == fight.current?.id
+    private func dropDown(for combatant: Combatant, fight: Fight, campaign: Campaign) -> some View {
         if let creature = combatant.creature {
-            CreatureControls(code: code, combatant: combatant, battleCreature: creature,
-                             isCurrent: isCurrent, entry: $entry, errorMessage: $errorMessage)
+            CreatureDropDown(code: code, combatant: combatant, battleCreature: creature, round: fight.round,
+                             entry: $entry, conditionTarget: $conditionTarget, errorMessage: $errorMessage)
         } else if let player = combatant.player {
-            ThemedSection {
+            VStack(alignment: .leading, spacing: 10) {
                 Text(playerHealth(player, campaign: campaign))
                     .font(.serifBold(.headline))
                     .accessibilityIdentifier("battle.playerHP")
+                if let initiative = combatant.initiativeText {
+                    Text("Initiative \(initiative)")
+                        .font(.serif(.subheadline))
+                        .foregroundStyle(Theme.inkSoft)
+                }
                 HStack {
                     playerButton("Damage", "burst", .damage, player)
                     playerButton("Heal", "cross.case", .heal, player)
@@ -314,22 +342,15 @@ struct BattleScreen: View {
                     entry = .initiative(combatant)
                 } label: {
                     Label("Change initiative (\(combatant.initiative.map(String.init) ?? "none"))", systemImage: "number")
+                        .font(.serif(.subheadline))
                 }
+                .buttonStyle(.borderless)
                 .accessibilityIdentifier("battle.changeInitiative")
-            } header: {
-                Text(isCurrent ? "\(combatant.name)'s turn" : combatant.name)
-            } footer: {
                 Text("Players roll their own attacks on their phones. Their rolls show up in the party chat.")
+                    .font(.serif(.caption))
+                    .foregroundStyle(Theme.inkSoft)
             }
-        }
-        if !isCurrent, fight.current != nil {
-            Button {
-                model.battleFocus[code] = nil
-            } label: {
-                Label("Back to whoever's turn it is", systemImage: "arrow.uturn.backward")
-            }
-            .accessibilityIdentifier("battle.focusCurrent")
-            .parchmentRow()
+            .dropDownPanel()
         }
     }
 
@@ -350,26 +371,6 @@ struct BattleScreen: View {
         }
         let net = state.netDamage
         return net > 0 ? "\(net) damage taken" : "No damage taken"
-    }
-
-    /// Everyone in initiative order. Tap someone to control them.
-    private func orderSection(_ fight: Fight) -> some View {
-        ThemedSection {
-            ForEach(fight.ranked) { combatant in
-                Button {
-                    model.battleFocus[code] = combatant.id
-                } label: {
-                    InitiativeRow(combatant: combatant, isCurrent: combatant.id == fight.current?.id,
-                                  isFocused: combatant.id == focused(fight)?.id)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("battle.order.\(combatant.name)")
-            }
-        } header: {
-            Text("Initiative order")
-        } footer: {
-            Text("Tap a creature or player to control them. Creatures at 0 HP are skipped.")
-        }
     }
 
     @ViewBuilder
@@ -424,7 +425,12 @@ struct BattleScreen: View {
 struct InitiativeRow: View {
     let combatant: Combatant
     var isCurrent = false
-    var isFocused = false
+    /// Its drop-down is open on the DM's battle page.
+    var isOpen = false
+    /// Shows the drop-down arrow (the DM's battle page).
+    var showsChevron = false
+    /// The fight's round, for how long conditions have left.
+    var round = 1
     /// Players don't see creatures' hit points, only whether they're down.
     var showsHitPoints = true
 
@@ -444,14 +450,23 @@ struct InitiativeRow: View {
                 } else if combatant.player != nil {
                     Text("Player").font(.serif(.caption)).foregroundStyle(Theme.inkSoft)
                 }
+                if showsHitPoints, !combatant.conditions.isEmpty {
+                    Text(combatant.conditions.map(\.condition.name).joined(separator: ", "))
+                        .font(.serifItalic(.caption))
+                        .foregroundStyle(Theme.crimson)
+                        .accessibilityLabel("Status effects: \(combatant.conditions.map(\.condition.name).joined(separator: ", "))")
+                }
             }
             Spacer()
             if isCurrent {
                 Image(systemName: "flame.fill").foregroundStyle(Theme.crimson)
                     .accessibilityLabel("Their turn")
-            } else if isFocused {
-                Image(systemName: "hand.point.left").foregroundStyle(Theme.inkSoft)
-                    .accessibilityLabel("Controlling")
+            }
+            if showsChevron {
+                Image(systemName: "chevron.down")
+                    .rotationEffect(.degrees(isOpen ? 0 : -90))
+                    .foregroundStyle(Theme.inkSoft)
+                    .accessibilityHidden(true)
             }
         }
         .foregroundStyle(combatant.isDefeated ? Theme.inkSoft : Theme.ink)
@@ -527,159 +542,6 @@ struct InitiativeCorner: View {
     }
 }
 
-/// The creature the DM is controlling: hit points, AC and speed, Damage and Heal, tap-to-roll attacks,
-/// and the rest of its stat block.
-struct CreatureControls: View {
-    let code: String
-    let combatant: Combatant
-    let battleCreature: BattleCreature
-    let isCurrent: Bool
-    @Binding var entry: BattleScreen.Entry?
-    @Binding var errorMessage: String?
-
-    @Environment(AppModel.self) private var model
-    @Environment(\.dialogs) private var dialogs
-    @State private var isSharing = false
-
-    var body: some View {
-        let creature = model.creature(for: battleCreature)
-        ThemedSection {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(combatant.isDefeated ? "Defeated" : (combatant.hitPointsText ?? ""))
-                    .font(.serifBold(.title3))
-                    .foregroundStyle(combatant.isDefeated ? Theme.crimson : Theme.ink)
-                    .accessibilityIdentifier("battle.creatureHP")
-                Text(["AC \(battleCreature.armorClass)", creature.map { "Speed \($0.speed)" }]
-                        .compactMap { $0 }.joined(separator: " · "))
-                    .font(.serif(.subheadline))
-                    .foregroundStyle(Theme.inkSoft)
-            }
-            HStack {
-                Button {
-                    entry = .damage(combatant)
-                } label: {
-                    Label("Damage", systemImage: "burst").font(.serif(.subheadline))
-                }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("battle.creatureDamage")
-                Button {
-                    entry = .heal(combatant)
-                } label: {
-                    Label("Heal", systemImage: "cross.case").font(.serif(.subheadline))
-                }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("battle.creatureHeal")
-            }
-            if let lastRoll = model.battleRolls[code] {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(lastRoll)
-                        .font(.serif(.subheadline))
-                        .accessibilityIdentifier("battle.lastRoll")
-                    HStack {
-                        Button {
-                            Task { await share(lastRoll) }
-                        } label: {
-                            Label("Share in party chat", systemImage: "bubble.left")
-                        }
-                        .disabled(isSharing)
-                        .accessibilityIdentifier("battle.shareRoll")
-                        Spacer()
-                        Button("Clear") { model.battleRolls[code] = nil }
-                            .accessibilityIdentifier("battle.clearRoll")
-                    }
-                    .buttonStyle(.borderless)
-                    .font(.serif(.subheadline))
-                }
-                .padding(10)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Theme.card))
-            }
-            if let creature {
-                ForEach(creature.attackOptions) { attack in
-                    Button {
-                        chooseHowToAttack(attack)
-                    } label: {
-                        HStack(alignment: .top) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(attack.name).font(.serifBold(.headline))
-                                if let damage = attack.damage {
-                                    Text([damage.text, attack.damageType].compactMap { $0 }.joined(separator: " "))
-                                        .font(.serif(.subheadline))
-                                }
-                            }
-                            Spacer()
-                            VStack(alignment: .trailing, spacing: 2) {
-                                Text(attack.attackBonus.map(AbilityScores.signed) ?? attack.saveText ?? "")
-                                    .font(.serifBold(.headline))
-                                    .monospacedDigit()
-                                Image(systemName: "dice").foregroundStyle(Theme.crimson).accessibilityHidden(true)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(combatant.isDefeated)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("battle.attack.\(attack.name)")
-                }
-                DisclosureGroup("Stat block") {
-                    StatBlockText(creature: creature)
-                }
-                .font(.serif(.subheadline))
-                .accessibilityIdentifier("battle.statBlock")
-            } else {
-                Text("This creature isn't in the Library any more, so only its hit points and AC are here.")
-                    .font(.serif(.footnote))
-                    .foregroundStyle(Theme.inkSoft)
-            }
-        } header: {
-            Text(isCurrent ? "\(combatant.name)'s turn" : "Controlling \(combatant.name)")
-        } footer: {
-            Text("Rolls stay on your phone unless you share them.")
-        }
-    }
-
-    private func chooseHowToAttack(_ attack: AttackOption) {
-        guard attack.attackBonus != nil else {
-            roll(attack, mode: .normal)
-            return
-        }
-        dialogs.present(ThemedDialog(
-            title: "\(combatant.name): \(attack.name)",
-            message: nil,
-            systemImage: "dice",
-            buttons: RollMode.allCases.map { mode in
-                DialogButton(title: mode.title, systemImage: mode.systemImage,
-                             role: mode == .normal ? .primary : .standard,
-                             identifier: "battle.attackMode.\(mode.rawValue)") {
-                    roll(attack, mode: mode)
-                }
-            },
-            identifier: "battle.attackDialog"
-        ))
-    }
-
-    private func roll(_ attack: AttackOption, mode: RollMode) {
-        let name = combatant.name
-        Task {
-            let title = mode == .normal ? "\(name): \(attack.name)" : "\(name): \(attack.name), \(mode.shortTitle)"
-            guard let choice = await dialogs.rollDice(title, dice: model.creatureAttackDice(attack, mode: mode)) else { return }
-            model.battleRolls[code] = model.rollCreatureAttack(attack, by: name, mode: mode, roller: choice.roller)
-        }
-    }
-
-    private func share(_ text: String) async {
-        isSharing = true
-        defer { isSharing = false }
-        let outcome = await model.shareInPartyChat(text, inCampaign: code)
-        if let problem = outcome.problem {
-            errorMessage = problem
-        } else {
-            model.battleRolls[code] = nil
-            errorMessage = nil
-        }
-    }
-}
-
 /// The parts of a stat block the DM may need mid-fight: abilities, senses, resistances, traits and actions.
 struct StatBlockText: View {
     let creature: Creature
@@ -719,7 +581,7 @@ struct StatBlockText: View {
 
     private var lines: [Line] {
         let all: [(String, String?)] = [
-            ("Saving throws", creature.savingThrows), ("Skills", creature.skills),
+            ("Initiative", creature.initiativeText), ("Saving throws", creature.savingThrows), ("Skills", creature.skills),
             ("Vulnerable", creature.damageVulnerabilities), ("Resists", creature.damageResistances),
             ("Immune", creature.damageImmunities), ("Condition immunities", creature.conditionImmunities),
             ("Senses", creature.senses), ("Languages", creature.languages)
