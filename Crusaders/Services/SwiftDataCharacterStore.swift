@@ -79,6 +79,68 @@ final class SwiftDataCharacterStore: CharacterStore {
     }
 }
 
+/// The DM's libraries ride in the same private records as characters (see `DungeonMasterLibraryRecord`),
+/// so iCloud needs no new record type. `loadCharacters` skips them, because they don't read as characters.
+extension SwiftDataCharacterStore: DungeonMasterLibraryStore {
+    func loadDungeonMasterLibraries() throws -> [String: DungeonMasterLibrary] {
+        DungeonMasterLibraryRecord.libraries(from: try newestLibraryRows().map(\.record))
+    }
+
+    func saveDungeonMasterLibrary(_ library: DungeonMasterLibrary, code: String) throws {
+        let wanted = library.isEmpty ? [] : DungeonMasterLibraryRecord.records(for: library, code: code)
+        let wantedIDs = Set(wanted.map(\.recordID))
+        let rows = try context.fetch(FetchDescriptor<StoredCharacter>())
+        var existing: [UUID: [StoredCharacter]] = [:]
+        for row in rows {
+            guard let record = DungeonMasterLibraryRecord.decode(row.payload), record.campaignCode == code else { continue }
+            if wantedIDs.contains(row.characterID) {
+                existing[row.characterID, default: []].append(row)
+            } else {
+                // A deleted map, or the whole library emptied.
+                context.delete(row)
+            }
+        }
+        for record in wanted {
+            let payload = try record.encoded()
+            if let rows = existing[record.recordID] {
+                for row in rows where row.payload != payload {
+                    row.payload = payload
+                    row.updatedAt = Date()
+                }
+            } else {
+                context.insert(StoredCharacter(characterID: record.recordID, payload: payload))
+            }
+        }
+        try context.save()
+    }
+
+    /// Every DM library row, keeping the newest when two devices made the same one before syncing.
+    private func newestLibraryRows() throws -> [(row: StoredCharacter, record: DungeonMasterLibraryRecord)] {
+        let rows = try context.fetch(FetchDescriptor<StoredCharacter>(sortBy: [SortDescriptor(\.createdAt)]))
+        var newest: [UUID: (row: StoredCharacter, record: DungeonMasterLibraryRecord)] = [:]
+        var order: [UUID] = []
+        for row in rows {
+            guard let record = DungeonMasterLibraryRecord.decode(row.payload) else { continue }
+            if let current = newest[row.characterID] {
+                if current.row.updatedAt < row.updatedAt { newest[row.characterID] = (row, record) }
+            } else {
+                newest[row.characterID] = (row, record)
+                order.append(row.characterID)
+            }
+        }
+        return order.compactMap { newest[$0] }
+    }
+
+    /// Deletes every DM library, for UI tests that start fresh.
+    func deleteAllDungeonMasterLibraries() throws {
+        for row in try context.fetch(FetchDescriptor<StoredCharacter>())
+        where DungeonMasterLibraryRecord.decode(row.payload) != nil {
+            context.delete(row)
+        }
+        try context.save()
+    }
+}
+
 /// Picks where characters are saved when the app starts.
 @MainActor
 enum CharacterPersistence {
@@ -95,6 +157,9 @@ enum CharacterPersistence {
     struct Setup {
         let store: CharacterStore
         let mode: Mode
+
+        /// The DM's libraries are kept in the same place as characters.
+        var dungeonMasterLibraryStore: DungeonMasterLibraryStore? { store as? DungeonMasterLibraryStore }
     }
 
     /// Launch argument that keeps characters in memory, for UI tests.
@@ -150,5 +215,6 @@ enum CharacterPersistence {
         for character in (try? store.loadCharacters()) ?? [] {
             try? store.delete(id: character.id)
         }
+        try? (store as? SwiftDataCharacterStore)?.deleteAllDungeonMasterLibraries()
     }
 }

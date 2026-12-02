@@ -231,6 +231,22 @@ payload, private database), and a new session is a `CombatEvent` with kind `sess
 to 1600 px / 200 KB each, at most 450 KB of map pictures per character, so the character record stays under
 CloudKit's 1 MB.
 
+## DM library
+
+The DM's campaign page (Party tab) has a **DM library** that only the DM sees:
+
+- **Maps**: the same map screens as a character's library (picture, pins, kingdoms and settlements).
+- **Sessions**: every session so far plus the next one, to plan ahead. Each session can be named and holds any
+  number of notes pages, and lists the plot threads planned for it.
+- **Narrative**: a story outline and plot threads (Planned, In play, Resolved), each optionally planned for a session.
+- **Players**: the DM's private notes on each player, tagged with the session they were written in. Notes on players
+  who left stay under "Left the campaign".
+
+Storage needs no iCloud schema change: the library rides in the DM's private `StoredCharacter` records (the same
+type as characters), as `DungeonMasterLibraryRecord` JSON that older versions skip because it doesn't read as a
+character. Each campaign's writing is one record (capped at 700 KB) and each map is a record of its own, so DM map
+pictures have no shared cap.
+
 ## Look and feel
 
 The app uses an old-parchment theme. Everything lives in `Crusaders/Theme/Theme.swift`; the colours are in `CrusadersKit/Sources/CrusadersKit/Theme/ThemePalette.swift` so their contrast is unit tested (body text at least 7:1, everything else at least 4.5:1).
