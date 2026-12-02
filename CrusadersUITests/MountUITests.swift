@@ -1,0 +1,92 @@
+import XCTest
+
+/// The DM gives the group a mount from the Mounts tab, adds XP to fill its gauge, hands control to a player and
+/// takes it back.
+final class MountUITests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        // You're "Dana", DM of "Test Table" with one player, Sam (Thorin).
+        app.launchArguments = ["-resetCharacters", "-dmTestCampaign"]
+        app.launch()
+        app.buttons["home.campaigns"].tap()
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Test Table")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+        app.buttons["Mounts"].tap()
+    }
+
+    /// Scrolls the list with short drags (a swipe flings past rows) until `element` is on screen.
+    private func scrollTo(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        let list = app.collectionViews.firstMatch
+        for _ in 0..<12 where !(element.exists && element.isHittable) {
+            let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+            start.press(forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)))
+        }
+        XCTAssertTrue(element.exists && element.isHittable, "couldn't scroll to \(element)", file: file, line: line)
+    }
+
+    private func waitForLabel(_ element: XCUIElement, containing text: String,
+                              file: StaticString = #filePath, line: UInt = #line) {
+        let found = expectation(for: NSPredicate(format: "label CONTAINS %@", text), evaluatedWith: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [found], timeout: 8), .completed,
+                       "label is \(element.exists ? element.label : "missing")", file: file, line: line)
+    }
+
+    func testTheDMGivesAMountAddsXPAndHandsOverControl() {
+        XCTAssertTrue(app.staticTexts["mounts.none"].waitForExistence(timeout: 5))
+        app.buttons["mounts.give"].tap()
+
+        let horse = app.buttons["giveMount.creature.riding-horse"]
+        XCTAssertTrue(horse.waitForExistence(timeout: 5))
+        horse.tap()
+        let name = app.textFields["mountForm.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText("Bramble")
+        let save = app.buttons["mountForm.save"]
+        scrollTo(save)
+        save.tap()
+
+        let row = app.buttons["mounts.row.Bramble"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.label.contains("The DM controls it"), row.label)
+        row.tap()
+
+        let hp = app.staticTexts["mount.hp"]
+        XCTAssertTrue(hp.waitForExistence(timeout: 5))
+        XCTAssertEqual(hp.label, "13 / 13 HP")
+
+        // XP fills the gauge toward level 3.
+        let addXP = app.buttons["mount.addXP"]
+        scrollTo(addXP)
+        addXP.tap()
+        let field = app.textFields["numberEntry.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("400")
+        app.buttons["numberEntry.save"].tap()
+        waitForLabel(app.staticTexts["mount.xp"], containing: "400 / 900 XP to level 3")
+
+        // Hand control to Thorin, then take it back.
+        let giveControl = app.buttons["mount.giveControl"]
+        scrollTo(giveControl)
+        giveControl.tap()
+        let thorin = app.buttons["Thorin"]
+        XCTAssertTrue(thorin.waitForExistence(timeout: 5))
+        thorin.tap()
+        let takeBack = app.buttons["mount.takeBackControl"]
+        XCTAssertTrue(takeBack.waitForExistence(timeout: 5))
+        scrollTo(takeBack)
+        takeBack.tap()
+        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: takeBack)
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 8), .completed)
+
+        // Back on the Mounts tab the row shows the level.
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.label.contains("Level 2 Riding Horse"), row.label)
+    }
+}

@@ -88,7 +88,7 @@ extension CampaignManager {
         }
         events.append(CombatEvent(playerID: "", kind: .fightStarted(start), authorID: me.id,
                                   date: date.addingTimeInterval(0.001), note: "\(encounter.name) started"))
-        // Independent mounts keep their own place in the order, so they roll too.
+        // The group's mounts roll with the creatures.
         events += mountInitiativeEvents(for: start.fightID, in: campaign, roller: roller, date: date)
         return try await record(events, code: code)
     }

@@ -11,6 +11,7 @@ public enum CreatureValidationError: Error, Equatable {
     case pictureTooLarge
     case categoryTooLong
     case initiativeOutOfRange
+    case invalidMountProgression
     /// An action's damage isn't dice such as "1d6 + 2".
     case unreadableDamage(action: String)
     /// An attack's to-hit bonus or a save's DC is out of range.
@@ -33,6 +34,7 @@ extension CreatureValidationError: LocalizedError {
         case .pictureTooLarge: return PictureLimits.tooLargeMessage
         case .categoryTooLong: return CreatureCategoryError.tooLong.errorDescription ?? ""
         case .initiativeOutOfRange: return "The initiative modifier must be between −10 and +20."
+        case .invalidMountProgression: return "Each mount level needs more XP than the one before it."
         case .unreadableDamage(let action): return "\(action): write the damage as dice, such as 1d6 + 2."
         case .actionNumbersOutOfRange(let action):
             return "\(action): the to-hit bonus must be between −5 and +30, and a save DC between 1 and 30."
@@ -82,6 +84,8 @@ public enum CreatureValidator {
         if let modifier = c.initiativeModifier, !(-10...20).contains(modifier) {
             throw CreatureValidationError.initiativeOutOfRange
         }
+
+        if let mount = c.mount, !mount.isValid { throw CreatureValidationError.invalidMountProgression }
 
         c.traits = try features(c.traits)
         c.actions = try features(c.actions)

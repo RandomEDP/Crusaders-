@@ -151,6 +151,8 @@ public struct CombatEvent: Identifiable, Codable, Hashable, Sendable {
         case saddlebagChanged(SaddlebagChange)
         /// An independent mount's initiative in a fight, rolled by the app or typed in by the DM (playerID is empty).
         case mountInitiativeRolled(fightID: UUID, mountID: UUID, total: Int, natural: Int?)
+        /// The DM gave a mount experience (playerID is empty).
+        case mountExperience(mountID: UUID, amount: Int)
     }
 
     public let id: UUID

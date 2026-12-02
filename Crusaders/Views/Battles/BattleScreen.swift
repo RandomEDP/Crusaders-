@@ -276,8 +276,18 @@ struct BattleScreen: View {
             ThemedSection {
                 ForEach(fight.waiting) { player in
                     HStack {
-                        Text(player.name)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(player.name)
+                            if player.isMount {
+                                Text("Independent mount").font(.serif(.caption)).foregroundStyle(Theme.inkSoft)
+                            }
+                        }
                         Spacer()
+                        if let mount = player.mount {
+                            Button("Roll") { Task { await rollMountInitiative(mount) } }
+                                .buttonStyle(.bordered)
+                                .accessibilityIdentifier("battle.rollMountInitiative.\(mount.name)")
+                        }
                         Button("Type in") { entry = .initiative(player) }
                             .buttonStyle(.bordered)
                             .accessibilityIdentifier("battle.typeInitiative.\(player.id)")
@@ -286,7 +296,7 @@ struct BattleScreen: View {
             } header: {
                 Text("Waiting for initiative")
             } footer: {
-                Text("Players were asked to roll on their phones. If someone rolled with real dice and told you, type it in.")
+                Text("Players were asked to roll on their phones. If someone rolled with real dice and told you, type it in. Independent mounts roll their own.")
             }
         }
     }
@@ -318,8 +328,32 @@ struct BattleScreen: View {
         }
     }
 
+    /// Rolls an independent mount's initiative in the app or with real dice.
+    private func rollMountInitiative(_ mount: Mount) async {
+        let bonus = mount.initiativeBonus
+        guard let choice = await dialogs.rollDice("\(mount.name)'s initiative", dice: { roller in
+            _ = D20Roll.roll(bonus: bonus, mode: .normal, using: roller, purpose: "Initiative")
+        }) else { return }
+        await run {
+            try await model.campaigns.rollMountInitiative(mount.id, inCampaign: code, roller: choice.roller ?? model.diceRoller)
+        }
+    }
+
     @ViewBuilder
     private func dropDown(for combatant: Combatant, fight: Fight, campaign: Campaign) -> some View {
+        if let mount = combatant.mount {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(mountLine(combatant, mount: mount, campaign: campaign))
+                    .font(.serifBold(.subheadline))
+                    .accessibilityIdentifier("battle.mountRider")
+                Text(combatant.followsRider
+                     ? "Controlled: it acts on its rider's turn and can only \(MountControl.controlledActions.joined(separator: ", ")). Its wounds last after the fight."
+                     : "Independent: it takes its own turn and acts as it likes. Its wounds last after the fight.")
+                    .font(.serif(.caption))
+                    .foregroundStyle(Theme.inkSoft)
+            }
+            .dropDownRow()
+        }
         if let creature = combatant.creature {
             CreatureDropDown(code: code, combatant: combatant, battleCreature: creature, round: fight.round,
                              entry: $entry, conditionTarget: $conditionTarget, errorMessage: $errorMessage)
@@ -352,6 +386,11 @@ struct BattleScreen: View {
             }
             .dropDownPanel()
         }
+    }
+
+    private func mountLine(_ combatant: Combatant, mount: Mount, campaign: Campaign) -> String {
+        guard let rider = combatant.riderID else { return "\(mount.name), the party's \(mount.creatureName) (no rider)" }
+        return "\(mount.creatureName) ridden by \(MountText.characterName(rider, in: campaign))"
     }
 
     private func playerButton(_ title: String, _ image: String, _ kind: CombatAction.Kind, _ player: CampaignMember) -> some View {
@@ -448,7 +487,13 @@ struct InitiativeRow: View {
                         .font(.serif(.caption))
                         .foregroundStyle(combatant.isDefeated ? Theme.crimson : Theme.inkSoft)
                 } else if combatant.player != nil {
-                    Text("Player").font(.serif(.caption)).foregroundStyle(Theme.inkSoft)
+                    Text(combatant.mountName.map { "Player · riding \($0)" } ?? "Player")
+                        .font(.serif(.caption)).foregroundStyle(Theme.inkSoft)
+                }
+                if combatant.followsRider {
+                    Text("Mount · acts on its rider's turn").font(.serif(.caption)).foregroundStyle(Theme.inkSoft)
+                } else if combatant.isMount {
+                    Text("Mount · own turn").font(.serif(.caption)).foregroundStyle(Theme.inkSoft)
                 }
                 if showsHitPoints, !combatant.conditions.isEmpty {
                     Text(combatant.conditions.map(\.condition.name).joined(separator: ", "))
@@ -469,6 +514,7 @@ struct InitiativeRow: View {
                     .accessibilityHidden(true)
             }
         }
+        .padding(.leading, combatant.followsRider ? 24 : 0)
         .foregroundStyle(combatant.isDefeated ? Theme.inkSoft : Theme.ink)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)

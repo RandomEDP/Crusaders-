@@ -128,6 +128,12 @@ struct CustomCreaturesView: View {
                         }
                         .accessibilityIdentifier("customCreatures.newCreature")
                         Button {
+                            sheet = .newMount
+                        } label: {
+                            Label("New mount", systemImage: "figure.equestrian.sports")
+                        }
+                        .accessibilityIdentifier("customCreatures.newMount")
+                        Button {
                             sheet = .newCategory
                         } label: {
                             Label("New category", systemImage: "folder.badge.plus")
@@ -144,6 +150,9 @@ struct CustomCreaturesView: View {
             switch sheet {
             case .newCreature(let category):
                 CreatureEditorView(creature: .newCustom(category: category), isNew: true)
+                    .dialogHost()
+            case .newMount:
+                CreatureEditorView(creature: .newMount(), isNew: true)
                     .dialogHost()
             case .newCategory:
                 NameEntrySheet(title: "New category", placeholder: "e.g. Dinosaurs or NPC ally", confirmTitle: "Create") { name in
@@ -217,12 +226,14 @@ struct CustomCreaturesView: View {
 /// What the Custom creatures screen has open in a sheet.
 private enum CustomCreatureSheet: Identifiable {
     case newCreature(category: String?)
+    case newMount
     case newCategory
     case rename(String)
 
     var id: String {
         switch self {
         case .newCreature(let category): return "creature:\(category ?? "")"
+        case .newMount: return "mount"
         case .newCategory: return "category"
         case .rename(let name): return "rename:\(name)"
         }

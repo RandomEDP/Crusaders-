@@ -6,16 +6,16 @@ import Foundation
 extension CampaignManager {
     // MARK: The DM's mounts
 
-    /// Gives the party (`ownerID` nil) or one player's character a mount made from a Library creature.
+    /// Gives the group a mount made from a Library creature. The DM controls it until handing it to a player.
     @discardableResult
-    public func giveMount(_ creature: Creature, named name: String, to ownerID: String?,
+    public func giveMount(_ creature: Creature, named name: String, controlledBy controllerID: String? = nil,
                           inCampaign code: String) async throws -> Mount {
-        let mount = Mount(creature, name: name, ownerID: ownerID)
+        let mount = Mount(creature, name: name, controllerID: controllerID)
         try await saveMount(mount, inCampaign: code)
         return mount
     }
 
-    /// Saves a new version of a mount: renamed, given to someone else, or with new notes.
+    /// Saves a new version of a mount: renamed, handed to another player, or with new notes or levels.
     @discardableResult
     public func saveMount(_ mount: Mount, inCampaign code: String) async throws -> Campaign {
         let campaign = try requireMountDungeonMaster(code)
@@ -23,12 +23,44 @@ extension CampaignManager {
         cleaned.name = mount.name.trimmingCharacters(in: .whitespacesAndNewlines)
         cleaned.notes = mount.notes.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleaned.name.isEmpty else { throw MountError.emptyName }
-        if let owner = cleaned.ownerID, campaign.player(id: owner) == nil { throw CampaignError.playerNotFound }
+        if let controller = cleaned.controllerID, campaign.player(id: controller) == nil { throw CampaignError.playerNotFound }
+        guard cleaned.progression.isValid else { throw MountError.invalidProgression }
         let isNew = campaign.mount(id: mount.id) == nil
         return try await record([CombatEvent(playerID: "", kind: .mountSaved(cleaned), authorID: me.id,
                                              date: nextDate(campaign),
-                                             note: isNew ? "\(cleaned.name) the \(cleaned.creatureName) joined the party" : nil)],
+                                             note: isNew ? "\(cleaned.name) the \(cleaned.creatureName) joined the party"
+                                                         : controlNote(cleaned, was: campaign.mount(id: mount.id)?.mount, in: campaign))],
                                 code: code)
+    }
+
+    /// Hands control of a mount to a player (they ride it and roll its attacks), or takes it back (`playerID` nil).
+    @discardableResult
+    public func giveControl(of mountID: UUID, to playerID: String?, inCampaign code: String) async throws -> Campaign {
+        let campaign = try requireMountDungeonMaster(code)
+        guard var mount = campaign.mount(id: mountID)?.mount else { throw MountError.mountNotFound }
+        mount.controllerID = playerID
+        return try await saveMount(mount, inCampaign: code)
+    }
+
+    /// Gives a mount experience (negative takes it away). Its gauge fills toward the next level, up to its max level.
+    @discardableResult
+    public func awardMountExperience(_ amount: Int, to mountID: UUID, inCampaign code: String) async throws -> Campaign {
+        let campaign = try requireMountDungeonMaster(code)
+        guard amount != 0 else { throw MountError.invalidAmount }
+        guard let state = campaign.mount(id: mountID) else { throw MountError.mountNotFound }
+        let before = state.level
+        let after = state.mount.progression.level(forExperience: max(0, state.experience + amount))
+        var note = amount > 0 ? "\(state.mount.name) gained \(amount) XP" : "\(state.mount.name) lost \(-amount) XP"
+        if after > before { note += " and reached level \(after)" }
+        return try await record([CombatEvent(playerID: "", kind: .mountExperience(mountID: mountID, amount: amount),
+                                             authorID: me.id, date: nextDate(campaign), note: note)], code: code)
+    }
+
+    private func controlNote(_ mount: Mount, was old: Mount?, in campaign: Campaign) -> String? {
+        guard let old, old.controllerID != mount.controllerID else { return nil }
+        guard let controller = mount.controllerID else { return "The Dungeon Master took back control of \(mount.name)" }
+        let name = campaign.player(id: controller).map { $0.character?.name ?? $0.name } ?? "A player"
+        return "\(name) now controls \(mount.name)"
     }
 
     /// Takes a mount away (sold, ran off, died). Whatever was in its saddlebags goes with it.
@@ -106,8 +138,8 @@ extension CampaignManager {
 
     // MARK: Saddlebags
 
-    /// Moves items from a character's inventory into a mount's saddlebags. Players move their own items into
-    /// mounts they can use; the DM can move anyone's.
+    /// Moves items from a character's inventory into a mount's saddlebags (they're the whole group's).
+    /// Players move their own items; the DM can move anyone's.
     @discardableResult
     public func putInSaddlebags(itemID: String, quantity: Int = 1, from playerID: String, mount mountID: UUID,
                                 inCampaign code: String) async throws -> Campaign {
@@ -115,8 +147,7 @@ extension CampaignManager {
         let campaign = try requireCampaign(code)
         let isDM = campaign.role(of: me.id) == .dungeonMaster
         guard isDM || playerID == me.id else { throw CampaignError.notYourInventory }
-        guard let state = campaign.mount(id: mountID) else { throw MountError.mountNotFound }
-        guard isDM || state.mount.isUsable(by: playerID) else { throw MountError.notYourMount }
+        guard campaign.mount(id: mountID) != nil else { throw MountError.mountNotFound }
         guard let entry = campaign.inventory(of: playerID).first(where: { $0.itemID == itemID }) else {
             throw MountError.itemNotInInventory
         }
@@ -138,7 +169,6 @@ extension CampaignManager {
         guard isDM || playerID == me.id else { throw CampaignError.notYourInventory }
         guard campaign.player(id: playerID) != nil else { throw CampaignError.playerNotFound }
         guard let state = campaign.mount(id: mountID) else { throw MountError.mountNotFound }
-        guard isDM || state.mount.isUsable(by: playerID) else { throw MountError.notYourMount }
         guard let entry = state.saddlebags.first(where: { $0.itemID == itemID }) else { throw MountError.itemNotInSaddlebags }
         let moved = min(quantity, entry.quantity)
         let inventoryChange = InventoryChange(playerID: playerID, itemID: itemID, itemName: entry.name, delta: moved,
@@ -163,7 +193,7 @@ extension CampaignManager {
                                              date: nextDate(campaign))], code: code)
     }
 
-    /// Throws items out of the saddlebags (used up, sold, lost): the DM, or a player who can use the mount.
+    /// Throws items out of the saddlebags (used up, sold, lost): the DM or any player.
     @discardableResult
     public func removeFromSaddlebags(itemID: String, quantity: Int = 1, mount mountID: UUID,
                                      inCampaign code: String) async throws -> Campaign {
@@ -171,9 +201,7 @@ extension CampaignManager {
         let campaign = try requireCampaign(code)
         let isDM = campaign.role(of: me.id) == .dungeonMaster
         guard let state = campaign.mount(id: mountID) else { throw MountError.mountNotFound }
-        guard isDM || (campaign.player(id: me.id) != nil && state.mount.isUsable(by: me.id)) else {
-            throw MountError.notYourMount
-        }
+        guard isDM || campaign.player(id: me.id) != nil else { throw CampaignError.notAPlayer }
         guard let entry = state.saddlebags.first(where: { $0.itemID == itemID }) else { throw MountError.itemNotInSaddlebags }
         let change = SaddlebagChange(mountID: mountID, itemID: itemID, itemName: entry.name,
                                      delta: -min(quantity, entry.quantity))
@@ -208,10 +236,11 @@ extension CampaignManager {
                                              note: "\(state.mount.name): initiative \(total)")], code: code)
     }
 
-    /// The initiative rolls for the party's independent mounts when a fight starts: the ones ridden by players.
+    /// The initiative rolls for the group's mounts when a fight starts: every one still standing joins in.
+    /// (One ridden as a controlled mount acts on its rider's turn instead, but keeps its roll for if that changes.)
     func mountInitiativeEvents(for fightID: UUID, in campaign: Campaign, roller: DiceRoller, date: Date) -> [CombatEvent] {
         campaign.mounts.enumerated().compactMap { index, state in
-            guard let rider = state.riderID, campaign.player(id: rider) != nil, state.control == .independent else { return nil }
+            guard !state.isDown else { return nil }
             let natural = roller.roll(20, purpose: "\(state.mount.name) initiative")
             let total = natural + state.mount.initiativeBonus
             return CombatEvent(playerID: "", kind: .mountInitiativeRolled(fightID: fightID, mountID: state.id,

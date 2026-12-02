@@ -30,15 +30,18 @@ public struct Mount: Identifiable, Codable, Hashable, Sendable {
     public var initiativeBonus: Int
     /// Its stat block has Beast of Burden (e.g. a Mule): it counts as one size larger for what it can carry.
     public var isBeastOfBurden: Bool
-    /// The player whose character it belongs to. Nil: the whole party shares it.
-    public var ownerID: String?
+    /// The player the DM handed control to: they ride it and roll its attacks. Nil: the DM controls it.
+    public var controllerID: String?
+    /// Its levels and XP milestones, from its creature in the Library.
+    public var progression: MountProgression
     /// Anything the DM wants the party to know, e.g. "Spooks at loud noises".
     public var notes: String
     public var createdAt: Date
 
     public init(id: UUID = UUID(), name: String, creatureID: String, creatureName: String, size: CreatureSize,
                 armorClass: Int, maxHitPoints: Int, speed: String, strength: Int, initiativeBonus: Int,
-                isBeastOfBurden: Bool = false, ownerID: String? = nil, notes: String = "", createdAt: Date = Date()) {
+                isBeastOfBurden: Bool = false, controllerID: String? = nil, progression: MountProgression = .default,
+                notes: String = "", createdAt: Date = Date()) {
         self.id = id
         self.name = name
         self.creatureID = creatureID
@@ -50,20 +53,23 @@ public struct Mount: Identifiable, Codable, Hashable, Sendable {
         self.strength = strength
         self.initiativeBonus = initiativeBonus
         self.isBeastOfBurden = isBeastOfBurden
-        self.ownerID = ownerID
+        self.controllerID = controllerID
+        self.progression = progression
         self.notes = notes
         self.createdAt = createdAt
     }
 
-    /// A mount made from a Library creature. With no name it's called after the creature.
-    public init(_ creature: Creature, name: String? = nil, ownerID: String? = nil, id: UUID = UUID(), createdAt: Date = Date()) {
+    /// A mount made from a Library creature. With no name it's called after the creature. It levels up as the
+    /// creature's mount settings say (a creature that isn't set up as a mount gets `MountProgression.default`).
+    public init(_ creature: Creature, name: String? = nil, controllerID: String? = nil, id: UUID = UUID(),
+                createdAt: Date = Date()) {
         let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         self.init(id: id, name: trimmed.isEmpty ? creature.name : trimmed, creatureID: creature.id,
                   creatureName: creature.name, size: creature.size, armorClass: creature.armorClass,
                   maxHitPoints: creature.hitPoints, speed: creature.speed, strength: creature.abilities.str,
                   initiativeBonus: creature.initiativeBonus,
                   isBeastOfBurden: creature.traits.contains { $0.name.localizedCaseInsensitiveContains("beast of burden") },
-                  ownerID: ownerID, createdAt: createdAt)
+                  controllerID: controllerID, progression: creature.mount ?? .default, createdAt: createdAt)
     }
 
     /// Library creatures that make good mounts, listed first when the DM picks one. All are in the SRD.
@@ -73,9 +79,9 @@ public struct Mount: Identifiable, Codable, Hashable, Sendable {
         "giant-owl", "nightmare", "warhorse-skeleton"
     ]
 
-    /// Whether this player's character may ride it and use its saddlebags.
+    /// Whether this player controls it: rides it and rolls its attacks. The DM controls it until handing it over.
     public func isUsable(by playerID: String) -> Bool {
-        ownerID == nil || ownerID == playerID
+        controllerID == playerID
     }
 
     /// The copy of it a fight uses, so it gets the same drop-down as the encounter's creatures.
@@ -191,20 +197,27 @@ public struct MountState: Identifiable, Hashable, Sendable {
     /// Set when it dropped to 0 hit points with someone riding it: they fell off and landed prone.
     public var thrownRiderID: String?
     public var saddlebags: [InventoryEntry]
+    /// XP the DM gave it.
+    public var experience: Int
 
     public var id: UUID { mount.id }
     public var isDown: Bool { hitPoints <= 0 }
     public var isRidden: Bool { riderID != nil }
 
     public init(mount: Mount, hitPoints: Int? = nil, riderID: String? = nil, control: MountControl = .controlled,
-                thrownRiderID: String? = nil, saddlebags: [InventoryEntry] = []) {
+                thrownRiderID: String? = nil, saddlebags: [InventoryEntry] = [], experience: Int = 0) {
         self.mount = mount
         self.hitPoints = hitPoints ?? mount.maxHitPoints
         self.riderID = riderID
         self.control = control
         self.thrownRiderID = thrownRiderID
         self.saddlebags = saddlebags
+        self.experience = experience
     }
+
+    /// Its level and XP gauge.
+    public var progress: MountLevelProgress { mount.progression.progress(experience: experience) }
+    public var level: Int { progress.level }
 
     /// e.g. "13 / 13 HP"
     public var hitPointsText: String { "\(max(0, hitPoints)) / \(mount.maxHitPoints) HP" }
@@ -229,7 +242,7 @@ public enum MountError: Error, Equatable, Sendable {
     /// Only the DM gives, changes and takes away mounts, and changes their hit points.
     case onlyDungeonMaster
     case mountNotFound
-    /// The mount belongs to another character.
+    /// The DM hasn't given the user control of it.
     case notYourMount
     /// Someone else is riding it.
     case alreadyRidden
@@ -240,6 +253,8 @@ public enum MountError: Error, Equatable, Sendable {
     case invalidAmount
     case itemNotInSaddlebags
     case itemNotInInventory
+    /// A mount levels up to at most 20, with an XP milestone above the last for each level.
+    case invalidProgression
 }
 
 extension MountError: LocalizedError {
@@ -247,7 +262,7 @@ extension MountError: LocalizedError {
         switch self {
         case .onlyDungeonMaster: return "Only the Dungeon Master can do that."
         case .mountNotFound: return "That mount is no longer with the party."
-        case .notYourMount: return "That mount belongs to another character."
+        case .notYourMount: return "The Dungeon Master controls that mount. Ask them to give you control."
         case .alreadyRidden: return "Someone else is riding it."
         case .notRiding: return "Nobody is riding it."
         case .mountIsDown: return "It's at 0 hit points and can't be ridden until it's healed."
@@ -255,6 +270,7 @@ extension MountError: LocalizedError {
         case .invalidAmount: return "Enter an amount of 1 or more."
         case .itemNotInSaddlebags: return "That item isn't in the saddlebags."
         case .itemNotInInventory: return "That item isn't in the character's inventory."
+        case .invalidProgression: return "Each level needs more XP than the one before it, and the max level is 1 to 20."
         }
     }
 }
@@ -266,7 +282,7 @@ extension Campaign {
     static func isMount(_ kind: CombatEvent.Kind) -> Bool {
         switch kind {
         case .mountSaved, .mountReleased, .mountHitPoints, .mounted, .dismounted, .saddlebagChanged,
-             .mountInitiativeRolled:
+             .mountInitiativeRolled, .mountExperience:
             return true
         default:
             return false
@@ -285,7 +301,7 @@ extension Campaign {
         mounts.first { $0.riderID == playerID }
     }
 
-    /// The mounts a player's character may ride: their own and the party's.
+    /// The mounts a player controls.
     public func mounts(usableBy playerID: String) -> [MountState] {
         mounts.filter { $0.mount.isUsable(by: playerID) }
     }
@@ -305,7 +321,6 @@ extension Campaign {
                 if var state = states[mount.id] {
                     state.mount = mount
                     state.hitPoints = min(state.hitPoints, mount.maxHitPoints)
-                    if let rider = state.riderID, !mount.isUsable(by: rider) { state.riderID = nil }
                     states[mount.id] = state
                 } else {
                     states[mount.id] = MountState(mount: mount)
@@ -338,14 +353,20 @@ extension Campaign {
                 state.riderID = nil
                 states[id] = state
             case .longRest:
-                // Mounts rest with their riders: the owner's long rest (anyone's, for a party mount) heals it fully.
+                // Mounts rest with the party: its controller's long rest (anyone's, while the DM controls it) heals it fully.
                 for id in order {
-                    guard let state = states[id], state.mount.ownerID == nil || state.mount.ownerID == event.playerID else { continue }
+                    guard let state = states[id],
+                          state.mount.controllerID == nil || state.mount.controllerID == event.playerID else { continue }
                     states[id]?.hitPoints = state.mount.maxHitPoints
                 }
+            case .mountExperience(let id, let amount):
+                guard var state = states[id] else { break }
+                state.experience = max(0, state.experience + amount)
+                states[id] = state
             case .saddlebagChanged(let change):
+                // The saddlebags are the whole party's.
                 guard var state = states[change.mountID], change.delta != 0 else { break }
-                guard byDM || state.mount.isUsable(by: event.playerID) else { break }
+                guard byDM || player(id: event.playerID) != nil else { break }
                 if change.delta > 0 {
                     if let index = state.saddlebags.firstIndex(where: { $0.itemID == change.itemID }) {
                         state.saddlebags[index].quantity += change.delta
