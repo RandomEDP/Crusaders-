@@ -898,6 +898,7 @@ struct MountForm: View {
     @State private var name = ""
     @State private var controllerID = ""
     @State private var notes = ""
+    @State private var startingXP = ""
     @State private var errorMessage: String?
     @State private var isSaving = false
     @State private var loaded = false
@@ -928,6 +929,19 @@ struct MountForm: View {
                 Text("Control")
             } footer: {
                 Text("The mount belongs to the whole group. Whoever controls it rides it and rolls its attacks. You can hand control over and take it back on the mount's page.")
+            }
+            if mount == nil, let creature {
+                let progression = creature.mount ?? .default
+                let xp = Int(startingXP.trimmingCharacters(in: .whitespaces)) ?? 0
+                ThemedSection {
+                    TextField("0", text: $startingXP)
+                        .keyboardType(.numberPad)
+                        .accessibilityIdentifier("mountForm.startingXP")
+                } header: {
+                    Text("Starting XP")
+                } footer: {
+                    Text("For a mount that has already seen some action: \(progression.progress(experience: max(0, xp)).text). It starts at level \(progression.level(forExperience: max(0, xp))).")
+                }
             }
             ThemedSection("Notes") {
                 TextField("e.g. Spooks at loud noises", text: $notes, axis: .vertical)
@@ -980,6 +994,9 @@ struct MountForm: View {
                 var new = Mount(creature, name: name, controllerID: controller)
                 new.notes = notes
                 _ = try await model.campaigns.saveMount(new, inCampaign: code)
+                if let xp = Int(startingXP.trimmingCharacters(in: .whitespaces)), xp > 0 {
+                    _ = try await model.campaigns.awardMountExperience(xp, to: new.id, inCampaign: code)
+                }
             }
             done()
         } catch {
