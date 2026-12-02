@@ -14,6 +14,12 @@ final class AppModel {
     private(set) var characterStorageProblem: String?
     let characterStorageMode: CharacterPersistence.Mode
     private let characterStore: CharacterStore?
+    /// Where the DM's campaign libraries are saved (beside the characters, in the private iCloud).
+    let dungeonMasterLibraryStore: DungeonMasterLibraryStore?
+    /// The DM's private library in each campaign they run, by join code (see `AppModel+DungeonMasterLibrary`).
+    var dungeonMasterLibraries: [String: DungeonMasterLibrary] = [:]
+    /// Set when the DM library couldn't be loaded or saved.
+    var dungeonMasterLibraryProblem: String?
     let campaigns: CampaignManager
     /// Party and private chats in campaigns. Shared through CloudKit when campaigns are (see `CloudKitChatService`).
     let chat: CampaignChat
@@ -57,6 +63,7 @@ final class AppModel {
         creatureLibrary: CreatureLibrary? = nil,
         characterStore: CharacterStore? = nil,
         characterStorageMode: CharacterPersistence.Mode = .memory(reason: nil),
+        dungeonMasterLibraryStore: DungeonMasterLibraryStore? = nil,
         diceRoller: DiceRoller = .random,
         tableAudio: TableAudio? = nil
     ) {
@@ -68,11 +75,12 @@ final class AppModel {
         self.chat = chat ?? CampaignChat.makeDefault(sharedThroughCloudKit: campaigns.isShared)
         self.characterStore = characterStore
         self.characterStorageMode = characterStorageMode
+        self.dungeonMasterLibraryStore = dungeonMasterLibraryStore
         self.libraryCategories = library.categories()
         self.itemLibrary = itemLibrary ?? ItemLibrary.makeDefault()
         self.creatureLibrary = creatureLibrary ?? CreatureLibrary.makeDefault()
         self.rules = rules
-        if characterStore != nil {
+        if characterStore != nil || dungeonMasterLibraryStore != nil {
             reloadCharacters()
         }
     }
@@ -80,11 +88,14 @@ final class AppModel {
     /// The app's model with characters saved where `CharacterPersistence` picks.
     static func live() -> AppModel {
         let setup = CharacterPersistence.makeDefault()
-        return AppModel(characterStore: setup.store, characterStorageMode: setup.mode)
+        return AppModel(characterStore: setup.store, characterStorageMode: setup.mode,
+                        dungeonMasterLibraryStore: setup.dungeonMasterLibraryStore)
     }
 
     /// Reads characters from the store again, for example after iCloud brings in changes.
     func reloadCharacters() {
+        // The DM's libraries sync through the same iCloud records, so they come back in at the same time.
+        reloadDungeonMasterLibraries()
         guard let characterStore else { return }
         do {
             roster = CharacterRoster(characters: try characterStore.loadCharacters())

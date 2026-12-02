@@ -13,7 +13,7 @@ struct CampaignLibrarySection: View {
             let library = model.campaignLibrary(for: characterID, code: code)
             ThemedSection {
                 NavigationLink {
-                    WorldMapsView(characterID: characterID, code: code)
+                    WorldMapsView(owner: .character(characterID, code: code))
                 } label: {
                     row("Maps", systemImage: "map", detail: count(library.maps.count, "map"))
                 }

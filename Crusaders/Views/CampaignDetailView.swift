@@ -240,6 +240,12 @@ struct CampaignDetailView: View {
             }
         }
 
+        // The DM's own maps, session notes, narrative plan and player notes. Players never see it.
+        // Below the party, so the code, the DM and the players stay at the top of the page.
+        if manager.role(in: campaign) == .dungeonMaster {
+            DungeonMasterLibrarySection(campaign: campaign)
+        }
+
         if !manager.isShared {
             ThemedSection {
                 Text("Until iCloud is switched on, campaigns stay on this phone, so friends can't join yet. Try joining the sample campaign with code \(JoinCode.display(InMemoryCampaignDirectory.sampleCode)).")

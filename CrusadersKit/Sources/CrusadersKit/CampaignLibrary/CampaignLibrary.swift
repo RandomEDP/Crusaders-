@@ -367,6 +367,69 @@ public struct CampaignLibrary: Codable, Hashable, Sendable {
 
     // MARK: Maps
 
+    /// The character's maps, with every map picture of the character sharing `MapPictureLimits.totalBytes`.
+    /// `otherCharacterBytes` is what their map pictures in other campaigns already use.
+    public func mapBook(otherCharacterBytes: Int = 0) -> WorldMapBook {
+        WorldMapBook(maps: maps, pictureAllowance: MapPictureLimits.totalBytes - otherCharacterBytes)
+    }
+
+    public func map(id: UUID) -> WorldMap? {
+        maps.first { $0.id == id }
+    }
+
+    /// Changes the maps through a `WorldMapBook`, keeping the character's picture allowance.
+    @discardableResult
+    public mutating func changeMaps<T>(otherCharacterBytes: Int = 0, _ change: (inout WorldMapBook) throws -> T) rethrows -> T {
+        var book = mapBook(otherCharacterBytes: otherCharacterBytes)
+        let result = try change(&book)
+        maps = book.maps
+        return result
+    }
+
+    @discardableResult
+    public mutating func addMap(title: String) throws -> WorldMap {
+        try changeMaps { try $0.addMap(title: title) }
+    }
+
+    public mutating func renameMap(_ id: UUID, to title: String) throws {
+        try changeMaps { try $0.renameMap(id, to: title) }
+    }
+
+    /// Sets or removes a map's picture. `otherCharacterBytes` is what the character's other map pictures
+    /// (in other campaigns) already use, so all of them together stay under `MapPictureLimits.totalBytes`.
+    public mutating func setPicture(_ picture: Data?, ofMap id: UUID, otherCharacterBytes: Int = 0) throws {
+        try changeMaps(otherCharacterBytes: otherCharacterBytes) { try $0.setPicture(picture, ofMap: id) }
+    }
+
+    public mutating func deleteMap(_ id: UUID) {
+        changeMaps { $0.deleteMap(id) }
+    }
+
+    /// Adds a place (`place.id` new) or changes one.
+    public mutating func savePlace(_ place: MapPlace, onMap mapID: UUID) throws {
+        try changeMaps { try $0.savePlace(place, onMap: mapID) }
+    }
+
+    public mutating func deletePlace(_ placeID: UUID, fromMap mapID: UUID) throws {
+        try changeMaps { try $0.deletePlace(placeID, fromMap: mapID) }
+    }
+}
+
+/// A set of maps being edited: a character's in their campaign library, or the DM's in their DM library.
+/// Both use the same map screens, so the rules for maps, places and pins live here once.
+public struct WorldMapBook: Hashable, Sendable {
+    public var maps: [WorldMap]
+    /// How many bytes all these map pictures together may use. Nil: each picture only has to fit
+    /// `MapPictureLimits.maxBytes` (the DM's maps are each saved in a record of their own).
+    public var pictureAllowance: Int?
+
+    public init(maps: [WorldMap] = [], pictureAllowance: Int? = nil) {
+        self.maps = maps
+        self.pictureAllowance = pictureAllowance
+    }
+
+    public var pictureBytes: Int { maps.reduce(0) { $0 + ($1.picture?.count ?? 0) } }
+
     public func map(id: UUID) -> WorldMap? {
         maps.first { $0.id == id }
     }
@@ -386,13 +449,12 @@ public struct CampaignLibrary: Codable, Hashable, Sendable {
         try changeMap(id) { $0.title = title }
     }
 
-    /// Sets or removes a map's picture. `otherCharacterBytes` is what the character's other map pictures
-    /// (in other campaigns) already use, so all of them together stay under `MapPictureLimits.totalBytes`.
-    public mutating func setPicture(_ picture: Data?, ofMap id: UUID, otherCharacterBytes: Int = 0) throws {
+    /// Sets or removes a map's picture, keeping every picture within `pictureAllowance`.
+    public mutating func setPicture(_ picture: Data?, ofMap id: UUID) throws {
         guard MapPictureLimits.accepts(picture) else { throw CampaignLibraryError.pictureTooLarge }
         guard let map = map(id: id) else { throw CampaignLibraryError.mapNotFound }
-        let others = mapPictureBytes - (map.picture?.count ?? 0) + otherCharacterBytes
-        if let picture, others + picture.count > MapPictureLimits.totalBytes {
+        if let picture, let allowance = pictureAllowance,
+           pictureBytes - (map.picture?.count ?? 0) + picture.count > allowance {
             throw CampaignLibraryError.mapPicturesFull
         }
         try changeMap(id) { $0.picture = picture }
