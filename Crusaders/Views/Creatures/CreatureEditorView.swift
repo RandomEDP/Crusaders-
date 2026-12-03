@@ -80,11 +80,14 @@ struct CreatureEditorView: View {
                     }
                 }
 
-                ThemedSection("Ability scores") {
+                ThemedSection {
                     ForEach(Ability.allCases) { ability in
-                        Stepper("\(ability.name): \(draft.abilityText(ability))", value: $draft.abilities[ability], in: 1...30)
-                            .accessibilityIdentifier("creatureEditor.\(ability.rawValue)")
+                        abilityRow(ability)
                     }
+                } header: {
+                    Text("Ability scores")
+                } footer: {
+                    Text("Tick the box by an ability the creature is proficient in for saving throws. Its saves are worked out for you: the ability modifier, plus its proficiency bonus when ticked.")
                 }
 
                 ThemedSection("Challenge") {
@@ -122,9 +125,6 @@ struct CreatureEditorView: View {
                         .font(.serif(.subheadline))
                         .accessibilityIdentifier("creatureEditor.initiativeReset")
                     }
-                    LabeledField("Saving throws", stacked: true) {
-                        TextField("Saving throws", text: optionalText($draft.savingThrows), prompt: Text("Dex +5, Wis +3"), axis: .vertical)
-                    }
                     LabeledField("Skills", stacked: true) {
                         TextField("Skills", text: optionalText($draft.skills), prompt: Text("Stealth +6"), axis: .vertical)
                     }
@@ -149,7 +149,7 @@ struct CreatureEditorView: View {
                 }
 
                 FeatureListEditor(title: "Traits", noun: "trait", features: $draft.traits, idPrefix: "traits")
-                ActionListEditor(actions: $draft.actions)
+                ActionListEditor(actions: $draft.actions, creature: draft)
                 FeatureListEditor(title: "Reactions", noun: "reaction", features: $draft.reactions, idPrefix: "reactions")
                 FeatureListEditor(title: "Legendary actions", noun: "legendary action", features: $draft.legendaryActions, idPrefix: "legendary")
 
@@ -180,6 +180,9 @@ struct CreatureEditorView: View {
                 }
             }
             .navigationTitle(title)
+            // Attacks that use an ability follow its modifier and the proficiency bonus.
+            .onChange(of: draft.abilities) { draft = draft.withComputedAttackBonuses() }
+            .onChange(of: draft.challengeRating) { draft = draft.withComputedAttackBonuses() }
             .parchmentScreen()
             .navigationBarTitleDisplayMode(.inline)
             .disabled(isSaving)
@@ -214,6 +217,36 @@ struct CreatureEditorView: View {
         }
         // A centred sheet on big displays, not one stretched across.
         .centredSheet()
+    }
+
+    /// An ability score with its saving throw proficiency box on the left and the save it makes underneath.
+    private func abilityRow(_ ability: Ability) -> some View {
+        let proficient = draft.isProficientInSave(ability)
+        return HStack(spacing: 12) {
+            Button {
+                draft.setSaveProficiency(ability, !proficient)
+            } label: {
+                Image(systemName: proficient ? "checkmark.square.fill" : "square")
+                    .font(.title2)
+                    .foregroundStyle(Theme.crimson)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("\(ability.name) saving throw proficiency")
+            .accessibilityValue(proficient ? "Proficient" : "Not proficient")
+            .accessibilityIdentifier("creatureEditor.saveProficiency.\(ability.rawValue)")
+            Stepper(value: $draft.abilities[ability], in: 1...30) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(ability.name): \(draft.abilityText(ability))")
+                    Text("Save \(AbilityScores.signed(draft.savingThrowBonus(ability)))\(proficient ? " (proficient)" : "")")
+                        .font(.serif(.caption))
+                        .foregroundStyle(Theme.inkSoft)
+                        .accessibilityIdentifier("creatureEditor.save.\(ability.rawValue)")
+                }
+            }
+            .accessibilityIdentifier("creatureEditor.\(ability.rawValue)")
+        }
     }
 
     /// Picker tag for "New category…", which asks for a name instead of picking one.
@@ -376,14 +409,18 @@ private struct FeatureListEditor: View {
 /// only). The stat block text is written from the numbers until the creator writes their own.
 private struct ActionListEditor: View {
     @Binding var actions: [CreatureFeature]
+    /// The creature being edited, for attacks whose to-hit comes from an ability.
+    let creature: Creature
 
     var body: some View {
         ThemedSection {
             ForEach(actions.indices, id: \.self) { index in
-                ActionRowEditor(actions: $actions, index: index)
+                ActionRowEditor(actions: $actions, index: index, creature: creature)
             }
             Button {
-                actions.append(CreatureFeature(name: "", description: "").withRoll(.starter(.attack)))
+                var starter = CreatureActionRoll.starter(.attack)
+                starter.attackBonus = creature.attackBonus(using: .str)
+                actions.append(CreatureFeature(name: "", description: "").withRoll(starter))
             } label: {
                 Label("Add action", systemImage: "plus.circle")
             }
@@ -402,6 +439,7 @@ private struct ActionListEditor: View {
 private struct ActionRowEditor: View {
     @Binding var actions: [CreatureFeature]
     let index: Int
+    let creature: Creature
 
     private var id: String { "creatureEditor.actions.\(index)" }
 
@@ -438,20 +476,24 @@ private struct ActionRowEditor: View {
             case .other: EmptyView()
             }
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text(roll.kind == .other ? "What it does" : "Stat block text")
-                    .font(.serif(.footnote))
-                    .foregroundStyle(Theme.inkSoft)
-                TextField("What it does", text: descriptionBinding, axis: .vertical)
-                    .lineLimit(2...8)
-                    .accessibilityIdentifier("\(id).description")
-                if !action.textMatchesNumbers {
-                    Button("Rewrite the text from the numbers") {
-                        update { $0 = $0.rewritingText() }
+            if roll.kind == .attack {
+                attackLineAndEffect
+            } else {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(roll.kind == .other ? "What it does" : "Stat block text")
+                        .font(.serif(.footnote))
+                        .foregroundStyle(Theme.inkSoft)
+                    TextField("What it does", text: descriptionBinding, axis: .vertical)
+                        .lineLimit(2...8)
+                        .accessibilityIdentifier("\(id).description")
+                    if !action.textMatchesNumbers {
+                        Button("Rewrite the text from the numbers") {
+                            update { $0 = $0.rewritingText() }
+                        }
+                        .buttonStyle(.borderless)
+                        .font(.serif(.caption))
+                        .accessibilityIdentifier("\(id).rewrite")
                     }
-                    .buttonStyle(.borderless)
-                    .font(.serif(.caption))
-                    .accessibilityIdentifier("\(id).rewrite")
                 }
             }
         }
@@ -460,10 +502,53 @@ private struct ActionRowEditor: View {
 
     // MARK: Fields for each kind
 
+    /// The line the attack's numbers make (always shown on the sheet) and its own box for what a hit does after.
+    @ViewBuilder
+    private var attackLineAndEffect: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Stat block line")
+                .font(.serif(.footnote))
+                .foregroundStyle(Theme.inkSoft)
+            Text(roll.statBlockText)
+                .font(.serif(.subheadline))
+                .accessibilityIdentifier("\(id).line")
+        }
+        VStack(alignment: .leading, spacing: 4) {
+            Text("On hit effect")
+                .font(.serif(.footnote))
+                .foregroundStyle(Theme.inkSoft)
+            TextField("On hit effect", text: field(\.onHit),
+                      prompt: Text("e.g. The target must succeed on a DC 15 Constitution saving throw or bleed…"),
+                      axis: .vertical)
+                .lineLimit(2...8)
+                .accessibilityIdentifier("\(id).onHit")
+            Text("Optional. Shown under the attack line and with its rolls.")
+                .font(.serif(.caption))
+                .foregroundStyle(Theme.inkSoft)
+        }
+    }
+
     @ViewBuilder
     private var attackFields: some View {
-        Stepper("To hit: \(AbilityScores.signed(roll.attackBonus))", value: field(\.attackBonus), in: -5...30)
-            .accessibilityIdentifier("\(id).toHit")
+        Picker("Uses", selection: abilityBinding) {
+            ForEach(Ability.allCases) { ability in
+                Text("\(ability.name) (\(AbilityScores.signed(creature.abilities.modifier(ability))))").tag(Ability?.some(ability))
+            }
+            Text("Set the number by hand").tag(Ability?.none)
+        }
+        .accessibilityIdentifier("\(id).ability")
+        if let ability = roll.attackAbility {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("To hit: \(AbilityScores.signed(roll.attackBonus))")
+                    .accessibilityIdentifier("\(id).toHit")
+                Text("\(ability.shortName) \(AbilityScores.signed(creature.abilities.modifier(ability))) + proficiency \(AbilityScores.signed(creature.proficiencyBonus))")
+                    .font(.serif(.caption))
+                    .foregroundStyle(Theme.inkSoft)
+            }
+        } else {
+            Stepper("To hit: \(AbilityScores.signed(roll.attackBonus))", value: field(\.attackBonus), in: -5...30)
+                .accessibilityIdentifier("\(id).toHit")
+        }
         Picker("Melee or ranged", selection: field(\.reach)) {
             ForEach(AttackReach.allCases) { Text($0.title).tag($0) }
         }
@@ -471,6 +556,7 @@ private struct ActionRowEditor: View {
         .accessibilityIdentifier("\(id).reach")
         textRow(roll.reach == .melee ? "Reach" : "Range", field(\.distance),
                 prompt: roll.reach == .melee ? "5 ft." : "80/320 ft.", identifier: "distance")
+        textRow("Min range", field(\.minimumDistance), prompt: "10 ft. (optional)", identifier: "minimumDistance")
         textRow("Target", field(\.target), prompt: "one target", identifier: "target")
         damageFields
         textRow("Extra damage", field(\.extraDamage), prompt: "2d6 (optional)", identifier: "extraDamage")
@@ -555,6 +641,18 @@ private struct ActionRowEditor: View {
         })
     }
 
+    /// Picking an ability works the to-hit out from it; "by hand" keeps the number for the stepper.
+    private var abilityBinding: Binding<Ability?> {
+        Binding(get: { roll.attackAbility }, set: { ability in
+            update { feature in
+                var changed = feature.roll ?? .starter(.attack)
+                changed.attackAbility = ability
+                if let ability { changed.attackBonus = creature.attackBonus(using: ability) }
+                feature = feature.withRoll(changed)
+            }
+        })
+    }
+
     private var descriptionBinding: Binding<String> {
         Binding(get: { action.description }, set: { value in update { $0.description = value } })
     }
@@ -568,6 +666,10 @@ private struct ActionRowEditor: View {
                 if kind == .attack || kind == .savingThrow, changed.damage.trimmingCharacters(in: .whitespaces).isEmpty {
                     changed.damage = starter.damage
                     changed.damageType = starter.damageType
+                }
+                if kind == .attack, feature.roll?.kind != .attack {
+                    changed.attackAbility = changed.attackAbility ?? creature.abilityMatching(attackBonus: changed.attackBonus) ?? .str
+                    if let ability = changed.attackAbility { changed.attackBonus = creature.attackBonus(using: ability) }
                 }
                 feature = feature.withRoll(changed)
             }

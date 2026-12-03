@@ -102,7 +102,7 @@ extension Creature {
                                 hitDice: "", speed: "60 ft.",
                                 abilities: AbilityScores(str: 16, dex: 10, con: 12, int: 2, wis: 11, cha: 7),
                                 actions: [CreatureFeature(name: "Hooves", description: "").withRoll(
-                                    CreatureActionRoll(kind: .attack, attackBonus: 5, damage: "2d4 + 3",
+                                    CreatureActionRoll(kind: .attack, attackBonus: 5, attackAbility: .str, damage: "2d4 + 3",
                                                        damageType: "bludgeoning"))])
         creature.category = category
         creature.mount = .default

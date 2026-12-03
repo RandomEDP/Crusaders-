@@ -15,9 +15,11 @@ public struct AttackOption: Identifiable, Hashable, Sendable {
     /// What each attack uses up, for bows, crossbows, slings and blowguns.
     public let ammunition: AmmoKind?
     public let notes: [String]
+    /// A creature attack's after-effect, e.g. "The target bleeds for 1d3 damage each turn", added to the roll's text.
+    public let effect: String?
 
     public init(id: String, name: String, attackBonus: Int?, saveText: String? = nil, damage: DamageDice?,
-                damageType: String?, ammunition: AmmoKind? = nil, notes: [String] = []) {
+                damageType: String?, ammunition: AmmoKind? = nil, notes: [String] = [], effect: String? = nil) {
         self.id = id
         self.name = name
         self.attackBonus = attackBonus
@@ -26,6 +28,7 @@ public struct AttackOption: Identifiable, Hashable, Sendable {
         self.damageType = damageType
         self.ammunition = ammunition
         self.notes = notes
+        self.effect = effect
     }
 
     /// A held weapon or unarmed strike worked out by the character sheet.
@@ -84,6 +87,9 @@ public struct AttackResult: Hashable, Sendable {
         if let damage {
             let type = attack.damageType.map { " \($0)" } ?? ""
             lines.append("Damage: \(damage.total)\(type) (\(damage.breakdown))")
+        }
+        if let effect = attack.effect, !(toHit?.isFumble ?? false) {
+            lines.append("On a hit: " + effect)
         }
         if let ammoName, let ammoLeft {
             lines.append("\(ammoName): \(ammoLeft) left")

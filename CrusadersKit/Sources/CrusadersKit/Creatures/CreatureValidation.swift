@@ -91,6 +91,16 @@ public enum CreatureValidator {
 
         c.traits = try features(c.traits)
         c.actions = try features(c.actions)
+        c = c.withComputedAttackBonuses()
+        // An attack's text is its line with its effect underneath, so older app versions show both too.
+        c.actions = c.actions.map { feature in
+            guard feature.roll?.kind == .attack else { return feature }
+            var synced = feature
+            synced.description = feature.displayText
+            return synced
+        }
+        // Saves worked out from the proficiency boxes are written out as text for older app versions.
+        if c.saveProficiencies != nil { c.savingThrows = c.savingThrowsText }
         try checkActions(c)
         c.reactions = try features(c.reactions)
         c.legendaryActions = try features(c.legendaryActions)
@@ -107,6 +117,8 @@ public enum CreatureValidator {
             var roll = feature.roll
             if var tidy = roll {
                 tidy.distance = trim(tidy.distance)
+                tidy.minimumDistance = trim(tidy.minimumDistance)
+                tidy.onHit = trim(tidy.onHit)
                 tidy.target = trim(tidy.target)
                 tidy.damage = trim(tidy.damage)
                 tidy.damageType = trim(tidy.damageType).lowercased()
