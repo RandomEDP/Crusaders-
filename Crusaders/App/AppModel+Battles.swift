@@ -68,6 +68,19 @@ extension AppModel {
         return roller.isAtTable ? text + "\n🎲 Rolled at the table" : text
     }
 
+    /// The die a creature's saving throw rolls, for the dice prompt. Changes nothing.
+    func creatureSaveDice(_ save: CreatureSave, mode: RollMode) -> (DiceRoller) -> Void {
+        { roller in _ = save.roll(mode: mode, using: roller) }
+    }
+
+    /// Rolls a creature's (or mount's) saving throw. Nothing is posted: the caller decides whether to share it.
+    func rollCreatureSave(_ save: CreatureSave, by name: String, mode: RollMode = .normal,
+                          roller: DiceRoller? = nil) -> String {
+        let roller = roller ?? diceRoller
+        let text = save.chatText(save.roll(mode: mode, using: roller), by: name)
+        return roller.isAtTable ? text + "\n🎲 Rolled at the table" : text
+    }
+
     /// The dice a creature's multiattack rolls, for the dice prompt. Changes nothing.
     func creatureMultiattackDice(_ multiattack: CreatureMultiattack, modes: [RollMode]) -> (DiceRoller) -> Void {
         { roller in _ = multiattack.roll(modes: modes, using: roller) }

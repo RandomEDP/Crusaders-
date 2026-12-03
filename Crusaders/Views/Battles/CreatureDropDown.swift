@@ -69,6 +69,12 @@ struct CreatureDropDown: View {
                     .foregroundStyle(Theme.inkSoft)
                     .dropDownRow()
             }
+            Text("Saving throws").font(.serifBold(.subheadline)).dropDownRow()
+            SavingThrowButtons(saves: creature.savingThrowOptions, identifierPrefix: "battle.save",
+                               isDisabled: combatant.isDefeated) { save in
+                chooseHowToSave(save)
+            }
+            .dropDownRow()
             DisclosureGroup("Stat block") {
                 StatBlockText(creature: creature)
             }
@@ -357,6 +363,29 @@ struct CreatureDropDown: View {
         }
     }
 
+    /// Normal, advantage or disadvantage, then the real-dice-or-app prompt, then the save's total.
+    private func chooseHowToSave(_ save: CreatureSave) {
+        let name = combatant.name
+        dialogs.present(ThemedDialog(
+            title: "\(name): \(save.ability.name) save",
+            message: "\(save.label)\(save.isProficient ? " (proficient)" : "")",
+            systemImage: "shield",
+            buttons: RollMode.allCases.map { mode in
+                DialogButton(title: mode.title, systemImage: mode.systemImage,
+                             role: mode == .normal ? .primary : .standard,
+                             identifier: "battle.saveMode.\(mode.rawValue)") {
+                    Task {
+                        let title = mode == .normal ? "\(name): \(save.ability.name) save"
+                            : "\(name): \(save.ability.name) save, \(mode.shortTitle)"
+                        guard let choice = await dialogs.rollDice(title, dice: model.creatureSaveDice(save, mode: mode)) else { return }
+                        model.battleRolls[code] = model.rollCreatureSave(save, by: name, mode: mode, roller: choice.roller)
+                    }
+                }
+            },
+            identifier: "battle.saveDialog"
+        ))
+    }
+
     /// Advantage or disadvantage for every attack at once, or one at a time.
     private func chooseHowToMultiattack(_ multiattack: CreatureMultiattack) {
         let suggested = combatant.attackMode
@@ -427,6 +456,42 @@ struct CreatureDropDown: View {
         case .advantage: return "All with advantage"
         case .disadvantage: return "All with disadvantage"
         }
+    }
+}
+
+/// A creature's six saving throws as small buttons ("STR +5"), wrapping onto more lines on a narrow screen.
+/// Proficient ones are filled in.
+struct SavingThrowButtons: View {
+    let saves: [CreatureSave]
+    let identifierPrefix: String
+    var isDisabled = false
+    let roll: (CreatureSave) -> Void
+
+    var body: some View {
+        FlowLayout(spacing: 8) {
+            ForEach(saves) { save in
+                Button {
+                    roll(save)
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "dice").font(.caption).accessibilityHidden(true)
+                        Text(save.label).monospacedDigit()
+                    }
+                    .font(.serifBold(.subheadline))
+                    .foregroundStyle(save.isProficient ? Theme.parchment : Theme.ink)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(save.isProficient ? Theme.crimson : Theme.card))
+                    .overlay(Capsule().strokeBorder(Theme.crimson.opacity(0.5), lineWidth: 1))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(isDisabled)
+                .accessibilityLabel("\(save.ability.name) saving throw \(AbilityScores.signed(save.bonus))\(save.isProficient ? ", proficient" : "")")
+                .accessibilityIdentifier("\(identifierPrefix).\(save.ability.rawValue)")
+            }
+        }
+        .padding(.vertical, 2)
     }
 }
 

@@ -138,6 +138,60 @@ final class CreaturesUITests: XCTestCase {
         XCTAssertTrue(shown.label.contains("+0 (Dex)") || (shown.value as? String)?.contains("+0 (Dex)") == true, shown.label)
     }
 
+    /// The small corrections: Done above the keyboard, save proficiency boxes, a minimum range and an on-hit effect
+    /// that shows under the attack line instead of replacing it.
+    func testCreatorTicksASaveAndGivesAnAttackAMinimumRangeAndAnEffect() {
+        let app = launch(creator: true, custom: true)
+        addFromMenu("New creature", in: app)
+        let name = app.textFields["creatureEditor.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText("Smilodon")
+
+        // Done above the keyboard puts it away.
+        let done = app.buttons["keyboard.done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        done.tap()
+        let keyboardGone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.keyboards.firstMatch)
+        wait(for: [keyboardGone], timeout: 5)
+
+        // Constitution 10 (+0) with its box ticked saves at +2.
+        let conBox = app.buttons["creatureEditor.saveProficiency.con"]
+        scrollTo(conBox, in: app)
+        conBox.tap()
+        XCTAssertTrue(labelled("Save +2 (proficient)", in: app).waitForExistence(timeout: 5))
+
+        // The Club uses Strength: +0 and proficiency +2.
+        scrollTo(labelled("To hit: +2", in: app), in: app)
+        let minimum = app.textFields["creatureEditor.actions.0.minimumDistance"]
+        scrollTo(minimum, in: app)
+        minimum.tap()
+        minimum.typeText("10")
+        app.buttons["keyboard.done"].tap()
+        let closedAgain = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.keyboards.firstMatch)
+        wait(for: [closedAgain], timeout: 5)
+        let onHit = app.descendants(matching: .any)["creatureEditor.actions.0.onHit"]
+        scrollTo(onHit, in: app)
+        onHit.tap()
+        onHit.typeText("The target bleeds.")
+        app.buttons["creatureEditor.save"].tap()
+
+        let closed = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: name)
+        wait(for: [closed], timeout: 5)
+        search("Smilodon", in: app)
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Smilodon")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+        XCTAssertTrue(app.navigationBars["Smilodon"].waitForExistence(timeout: 5))
+        let saves = app.descendants(matching: .any)["creature.detail.saves"]
+        XCTAssertTrue(saves.waitForExistence(timeout: 5))
+        XCTAssertTrue(saves.label.contains("Con +2") || (saves.value as? String)?.contains("Con +2") == true, saves.label)
+        // The attack line is still there, with the effect underneath.
+        let line = labelled("+2 to hit, reach 5 ft., min 10 ft.", in: app)
+        scrollTo(line, in: app)
+        XCTAssertTrue(app.descendants(matching: .any)["creature.detail.effect.Club"].exists)
+    }
+
     func testCreatorRenamesAnSRDCreature() {
         let app = launch(creator: true)
         search("Goblin", in: app)

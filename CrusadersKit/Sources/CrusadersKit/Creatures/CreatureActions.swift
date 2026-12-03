@@ -51,10 +51,17 @@ public struct CreatureActionRoll: Codable, Hashable, Sendable {
     public var kind: CreatureActionKind
 
     // Attack
+    /// Added to the d20. When `attackAbility` is set it's worked out from the creature (ability modifier plus
+    /// proficiency bonus, see `Creature.withComputedAttackBonuses()`); otherwise it's the number set by hand.
     public var attackBonus: Int
+    /// The ability the attack uses, e.g. Strength for a bite, Dexterity for a slash. Nil keeps `attackBonus` as
+    /// typed (built-in creatures whose numbers don't follow the rule, and creatures made before the picker).
+    public var attackAbility: Ability?
     public var reach: AttackReach
     /// "5 ft." for a melee reach, "80/320 ft." for a range.
     public var distance: String
+    /// The closest a target can be, e.g. "10 ft." for a pounce that needs a run-up. Blank for none.
+    public var minimumDistance: String
     /// "one target", "one creature".
     public var target: String
 
@@ -73,17 +80,26 @@ public struct CreatureActionRoll: Codable, Hashable, Sendable {
     /// Half damage on a successful save.
     public var halfOnSave: Bool
 
+    // Attack
+    /// What happens after an attack hits, written by the creator, e.g. "The target must succeed on a
+    /// DC 15 Constitution saving throw or bleed for 1d3 damage at the start of each of its turns." Shown under the
+    /// attack line, never instead of it. Blank for none.
+    public var onHit: String
+
     // Multiattack
     public var steps: [MultiattackStep]
 
-    public init(kind: CreatureActionKind, attackBonus: Int = 2, reach: AttackReach = .melee, distance: String = "5 ft.",
+    public init(kind: CreatureActionKind, attackBonus: Int = 2, attackAbility: Ability? = nil, reach: AttackReach = .melee,
+                distance: String = "5 ft.", minimumDistance: String = "",
                 target: String = "one target", damage: String = "1d6", damageType: String = "slashing",
                 extraDamage: String = "", extraDamageType: String = "", saveDC: Int = 12, saveAbility: Ability = .dex,
-                halfOnSave: Bool = true, steps: [MultiattackStep] = []) {
+                halfOnSave: Bool = true, onHit: String = "", steps: [MultiattackStep] = []) {
         self.kind = kind
         self.attackBonus = attackBonus
+        self.attackAbility = attackAbility
         self.reach = reach
         self.distance = distance
+        self.minimumDistance = minimumDistance
         self.target = target
         self.damage = damage
         self.damageType = damageType
@@ -92,12 +108,13 @@ public struct CreatureActionRoll: Codable, Hashable, Sendable {
         self.saveDC = saveDC
         self.saveAbility = saveAbility
         self.halfOnSave = halfOnSave
+        self.onHit = onHit
         self.steps = steps
     }
 
     private enum CodingKeys: String, CodingKey {
-        case kind, attackBonus, reach, distance, target, damage, damageType, extraDamage, extraDamageType
-        case saveDC, saveAbility, halfOnSave, steps
+        case kind, attackBonus, attackAbility, reach, distance, minimumDistance, target, damage, damageType
+        case extraDamage, extraDamageType, saveDC, saveAbility, halfOnSave, onHit, steps
     }
 
     /// Missing fields take their defaults, so later versions can add more.
@@ -106,8 +123,10 @@ public struct CreatureActionRoll: Codable, Hashable, Sendable {
         let blank = CreatureActionRoll(kind: .other)
         kind = (try? c.decodeIfPresent(CreatureActionKind.self, forKey: .kind)) ?? .other
         attackBonus = try c.decodeIfPresent(Int.self, forKey: .attackBonus) ?? blank.attackBonus
+        attackAbility = try? c.decodeIfPresent(Ability.self, forKey: .attackAbility)
         reach = (try? c.decodeIfPresent(AttackReach.self, forKey: .reach)) ?? blank.reach
         distance = try c.decodeIfPresent(String.self, forKey: .distance) ?? blank.distance
+        minimumDistance = try c.decodeIfPresent(String.self, forKey: .minimumDistance) ?? ""
         target = try c.decodeIfPresent(String.self, forKey: .target) ?? blank.target
         damage = try c.decodeIfPresent(String.self, forKey: .damage) ?? ""
         damageType = try c.decodeIfPresent(String.self, forKey: .damageType) ?? ""
@@ -116,6 +135,7 @@ public struct CreatureActionRoll: Codable, Hashable, Sendable {
         saveDC = try c.decodeIfPresent(Int.self, forKey: .saveDC) ?? blank.saveDC
         saveAbility = (try? c.decodeIfPresent(Ability.self, forKey: .saveAbility)) ?? blank.saveAbility
         halfOnSave = try c.decodeIfPresent(Bool.self, forKey: .halfOnSave) ?? blank.halfOnSave
+        onHit = try c.decodeIfPresent(String.self, forKey: .onHit) ?? ""
         steps = try c.decodeIfPresent([MultiattackStep].self, forKey: .steps) ?? []
     }
 
@@ -123,7 +143,7 @@ public struct CreatureActionRoll: Codable, Hashable, Sendable {
     public static func starter(_ kind: CreatureActionKind) -> CreatureActionRoll {
         switch kind {
         case .attack:
-            return CreatureActionRoll(kind: .attack, attackBonus: 4, damage: "1d6 + 2", damageType: "slashing")
+            return CreatureActionRoll(kind: .attack, attackBonus: 4, attackAbility: .str, damage: "1d6 + 2", damageType: "slashing")
         case .savingThrow:
             return CreatureActionRoll(kind: .savingThrow, damage: "2d6", damageType: "fire", saveDC: 12, saveAbility: .dex)
         case .multiattack:
@@ -173,7 +193,8 @@ public struct CreatureActionRoll: Codable, Hashable, Sendable {
     public var statBlockText: String {
         switch kind {
         case .attack:
-            let reachText = reach == .melee ? "reach \(distance.trimmed)" : "range \(distance.trimmed)"
+            var reachText = reach == .melee ? "reach \(distance.trimmed)" : "range \(distance.trimmed)"
+            if let minimum = minimumDistanceText { reachText += ", min \(minimum)" }
             var text = "\(reach.title) Weapon Attack: \(AbilityScores.signed(attackBonus)) to hit, \(reachText), \(target.trimmed.isEmpty ? "one target" : target.trimmed)."
             if let dice = damageDice {
                 text += " Hit: " + Self.damagePhrase(dice, type: damageType)
@@ -202,6 +223,13 @@ public struct CreatureActionRoll: Codable, Hashable, Sendable {
         case .other:
             return ""
         }
+    }
+
+    /// "10 ft." for a minimum range typed as "10 ft." or just "10". Nil when blank.
+    public var minimumDistanceText: String? {
+        let typed = minimumDistance.trimmed
+        guard !typed.isEmpty else { return nil }
+        return typed.allSatisfy(\.isNumber) ? typed + " ft." : typed
     }
 
     /// "once", "twice", "3 times".
@@ -245,6 +273,59 @@ extension CreatureFeature {
         return feature
     }
 
+    /// Whether this is an attack set up in the form: attacks always show the line their numbers make.
+    var hasNumberedLine: Bool { roll?.kind == .attack }
+
+    /// The main line the stat block shows: for an attack set up in the form, always the one its numbers make ("Melee Weapon Attack: +5 to hit, reach 5 ft., min 10 ft., one target. Hit: …"), so writing an
+    /// after-effect can never hide it. Anything else shows its text.
+    public var statBlockLine: String {
+        guard hasNumberedLine, let roll else { return description.trimmed }
+        return roll.statBlockText
+    }
+
+    /// What happens after a hit, shown under the attack line: the "On hit effect" box, or for creatures saved
+    /// before that box existed, whatever was written in the text beyond the attack line.
+    public var effectText: String {
+        guard hasNumberedLine, let roll else { return "" }
+        let typed = roll.onHit.trimmed
+        if !typed.isEmpty { return typed }
+        return Self.leftover(description.trimmed, after: roll)
+    }
+
+    /// The attack line with its effect underneath, as one text (what older app versions read too).
+    public var displayText: String {
+        [statBlockLine, effectText].filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    /// The part of a hand-written text that isn't the attack line: the rest after the line the numbers make, or
+    /// after the "Hit: … damage." sentence of a printed line, otherwise the whole text.
+    static func leftover(_ text: String, after roll: CreatureActionRoll) -> String {
+        let line = roll.statBlockText
+        guard !text.isEmpty, text != line else { return "" }
+        if !line.isEmpty, text.hasPrefix(line) {
+            return String(text.dropFirst(line.count)).trimmed
+        }
+        if roll.kind == .attack,
+           let regex = try? NSRegularExpression(pattern: #"^.*?\bto hit\b.*?Hit:[^.]*\."#, options: [.dotMatchesLineSeparators]),
+           let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+           let range = Range(match.range, in: text) {
+            return String(text[range.upperBound...]).trimmed
+        }
+        return text
+    }
+
+    /// Moves an older creature's after-effect text into the "On hit effect" box, for the form.
+    public func withEffectInItsOwnBox() -> CreatureFeature {
+        guard hasNumberedLine, var roll, roll.onHit.trimmed.isEmpty else { return self }
+        let effect = effectText
+        guard !effect.isEmpty else { return self }
+        roll.onHit = effect
+        var feature = self
+        feature.roll = roll
+        feature.description = displayText
+        return feature
+    }
+
     /// Whether this is a Multiattack entry, set up or only written in its text.
     public var isMultiattack: Bool {
         if let roll { return roll.kind == .multiattack }
@@ -276,6 +357,8 @@ extension CreatureActionRoll {
         if let bonus = option.attackBonus {
             self = .starter(.attack)
             attackBonus = bonus
+            // The creature fills in the ability its to-hit matches, if any (`withActionNumbersFilledIn`).
+            attackAbility = nil
             reach = text.range(of: "Ranged", options: .caseInsensitive) != nil
                 && text.range(of: "Melee", options: .caseInsensitive) == nil ? .ranged : .melee
             if let found = Self.firstGroup(#"(?:reach|range)\s+([\d/]+\s*ft\.)"#, in: text) { distance = found }
@@ -392,6 +475,39 @@ extension Creature {
                   !roll.steps.allSatisfy({ attackNames.contains($0.actionName.lowercased()) }) else { continue }
             creature.actions[index].roll = .starter(.other)
         }
+        for index in creature.actions.indices {
+            // Attacks made before the ability picker get the ability their to-hit already matches.
+            if var roll = creature.actions[index].roll, roll.kind == .attack, roll.attackAbility == nil,
+               let ability = creature.abilityMatching(attackBonus: roll.attackBonus) {
+                roll.attackAbility = ability
+                creature.actions[index].roll = roll
+            }
+            creature.actions[index] = creature.actions[index].withEffectInItsOwnBox()
+        }
+        return creature
+    }
+
+    /// The to-hit an attack using `ability` has: its modifier plus the proficiency bonus.
+    public func attackBonus(using ability: Ability) -> Int {
+        abilities.modifier(ability) + proficiencyBonus
+    }
+
+    /// The ability whose modifier plus proficiency bonus makes this to-hit, Strength first. Nil when none does.
+    public func abilityMatching(attackBonus: Int) -> Ability? {
+        let order: [Ability] = [.str, .dex] + Ability.allCases.filter { $0 != .str && $0 != .dex }
+        return order.first { self.attackBonus(using: $0) == attackBonus }
+    }
+
+    /// Works out the to-hit of every attack that uses an ability, after the abilities or challenge rating change.
+    public func withComputedAttackBonuses() -> Creature {
+        var creature = self
+        creature.actions = actions.map { feature in
+            guard var roll = feature.roll, roll.kind == .attack, let ability = roll.attackAbility else { return feature }
+            let bonus = attackBonus(using: ability)
+            guard roll.attackBonus != bonus else { return feature }
+            roll.attackBonus = bonus
+            return feature.withRoll(roll)
+        }
         return creature
     }
 
@@ -402,12 +518,9 @@ extension Creature {
         let filled = original.withActionNumbersFilledIn()
         var creature = self
         creature.actions = actions.map { feature in
-            guard let index = original.actions.firstIndex(where: { $0.name == feature.name && $0.description == feature.description }),
-                  original.actions[index].roll == nil,
-                  filled.actions[index].roll == feature.roll else { return feature }
-            var plain = feature
-            plain.roll = nil
-            return plain
+            guard let index = filled.actions.firstIndex(of: feature), original.actions.indices.contains(index),
+                  original.actions[index].roll == nil else { return feature }
+            return original.actions[index]
         }
         return creature
     }
@@ -471,7 +584,8 @@ extension AttackOption {
                 if !roll.extraDamageType.trimmed.isEmpty { types.append(roll.extraDamageType.trimmed) }
             }
             self.init(id: id, name: feature.name, attackBonus: roll.attackBonus, damage: damage,
-                      damageType: types.isEmpty ? nil : types.joined(separator: " + "))
+                      damageType: types.isEmpty ? nil : types.joined(separator: " + "),
+                      effect: feature.effectText.isEmpty ? nil : feature.effectText)
         case .savingThrow:
             guard let damage = roll.damageDice else { return nil }
             self.init(id: id, name: feature.name, attackBonus: nil,

@@ -373,6 +373,14 @@ struct MountDetailView: View {
                         .font(.serif(.footnote))
                         .foregroundStyle(Theme.inkSoft)
                 }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Saving throws").font(.serifBold(.subheadline))
+                    SavingThrowButtons(saves: creature.savingThrowOptions, identifierPrefix: "mount.save") { save in
+                        chooseMode(for: "\(save.ability.name) save", state: state) { mode in
+                            rollSave(save, mode: mode, state: state, isDM: isDM)
+                        }
+                    }
+                }
                 if let lastRoll {
                     Text(lastRoll)
                         .font(.serif(.subheadline))
@@ -387,7 +395,7 @@ struct MountDetailView: View {
                     }
                 }
             } header: {
-                Text("Attacks")
+                Text("Attacks and saves")
             } footer: {
                 if state.riderID != nil && state.control == .controlled {
                     Text("While ridden as a controlled mount it can only Dash, Disengage or Dodge.")
@@ -435,6 +443,16 @@ struct MountDetailView: View {
             guard let choice = await dialogs.rollDice("\(name): \(attack.name)",
                                                       dice: model.creatureAttackDice(attack, mode: mode)) else { return }
             let text = model.rollCreatureAttack(attack, by: name, mode: mode, roller: choice.roller)
+            await show(text, isDM: isDM)
+        }
+    }
+
+    private func rollSave(_ save: CreatureSave, mode: RollMode, state: MountState, isDM: Bool) {
+        let name = state.mount.name
+        Task {
+            guard let choice = await dialogs.rollDice("\(name): \(save.ability.name) save",
+                                                      dice: model.creatureSaveDice(save, mode: mode)) else { return }
+            let text = model.rollCreatureSave(save, by: name, mode: mode, roller: choice.roller)
             await show(text, isDM: isDM)
         }
     }

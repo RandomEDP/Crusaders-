@@ -23,7 +23,7 @@ struct CreatureDetailView: View {
                             .font(.serifItalic(.body))
                             .accessibilityIdentifier("creature.detail.type")
                         if library.catalog.isCustom(creature.id) {
-                            LabeledContent("Category", value: creature.category ?? "Uncategorised")
+                            LabeledContent("Category", value: creature.categoryTitle)
                                 .accessibilityIdentifier("creature.detail.category")
                         }
                         LabeledContent("Armour Class", value: creature.armorClassText)
@@ -40,7 +40,8 @@ struct CreatureDetailView: View {
                     ThemedSection {
                         LabeledContent("Initiative", value: creature.initiativeText)
                             .accessibilityIdentifier("creature.detail.initiative")
-                        optionalRow("Saving Throws", creature.savingThrows)
+                        optionalRow("Saving Throws", creature.savingThrowsText)
+                            .accessibilityIdentifier("creature.detail.saves")
                         optionalRow("Skills", creature.skills)
                         optionalRow("Damage Vulnerabilities", creature.damageVulnerabilities)
                         optionalRow("Damage Resistances", creature.damageResistances)
@@ -51,6 +52,10 @@ struct CreatureDetailView: View {
                         LabeledContent("Challenge", value: "\(creature.challengeRatingText) (\(creature.experience.formatted()) XP)")
                             .accessibilityIdentifier("creature.detail.cr")
                         LabeledContent("Proficiency Bonus", value: AbilityScores.signed(creature.proficiencyBonus))
+                    }
+
+                    if let progression = creature.mount {
+                        MountLevelsSection(progression: progression)
                     }
 
                     FeatureSection(title: "Traits", features: creature.traits)
@@ -127,6 +132,41 @@ private struct AbilityGrid: View {
     }
 }
 
+/// A mount's levels on its Library sheet: the XP gauge it starts with (level 1, no XP yet) and the XP each
+/// level needs. A mount the party has shows its own XP on its page in the campaign.
+private struct MountLevelsSection: View {
+    let progression: MountProgression
+
+    var body: some View {
+        let start = progression.progress(experience: 0)
+        ThemedSection {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("Level \(start.level)").font(.serifBold(.headline))
+                    Spacer()
+                    Text("Max \(progression.maxLevel)").font(.serif(.subheadline)).foregroundStyle(Theme.inkSoft)
+                }
+                ProgressView(value: start.fraction)
+                    .tint(Theme.crimson)
+                    .accessibilityLabel("XP gauge")
+                    .accessibilityValue(start.text)
+                Text(start.text)
+                    .font(.serif(.subheadline))
+                    .foregroundStyle(Theme.inkSoft)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("creature.detail.mountLevel")
+            ForEach(Array(progression.milestones.enumerated()), id: \.offset) { index, xp in
+                LabeledContent("Level \(index + 2)", value: "\(xp.formatted()) XP")
+            }
+        } header: {
+            Text("Mount levels")
+        } footer: {
+            Text("Mounts start at level 1. In a campaign the DM adds XP on the mount's page and its gauge fills toward each level.")
+        }
+    }
+}
+
 private struct FeatureSection: View {
     let title: String
     let features: [CreatureFeature]
@@ -137,8 +177,14 @@ private struct FeatureSection: View {
                 ForEach(Array(features.enumerated()), id: \.offset) { _, feature in
                     VStack(alignment: .leading, spacing: 4) {
                         Text(feature.name).font(.serifBold(.headline))
-                        if !feature.description.isEmpty {
-                            Text(feature.description).font(.serif(.body))
+                        // An attack always shows its line (to hit, reach, damage), with its effect underneath.
+                        if !feature.statBlockLine.isEmpty {
+                            Text(feature.statBlockLine).font(.serif(.body))
+                        }
+                        if !feature.effectText.isEmpty {
+                            Text(feature.effectText)
+                                .font(.serifItalic(.body))
+                                .accessibilityIdentifier("creature.detail.effect.\(feature.name)")
                         }
                     }
                     .padding(.vertical, 2)
