@@ -9,8 +9,8 @@ CrusadersUITests/*.swift runs exactly once on every device, so a new test is alw
 DEFAULT_SECONDS until scripts/ui-test-timings.json knows its real time). The unit tests
 (CrusadersTests, about a minute) run once per device too.
 
-Job 1 also builds the app for every job and runs the CrusadersKit tests, while the other jobs boot
-their simulators; it starts with BUILDER_SECONDS of work, so it gets fewer tests.
+Job 1 also runs the CrusadersKit package tests; it starts with PACKAGE_TEST_SECONDS of work, so it
+gets fewer UI tests.
 
 Balancing: each test, longest first, goes to the least busy job that runs its device. Every way of
 giving jobs one device or several is tried, and the one that finishes first wins. A second device in a
@@ -29,8 +29,7 @@ TIMINGS = Path(__file__).resolve().parent / "ui-test-timings.json"
 DEFAULT_SECONDS = 90.0
 UNIT_TESTS = "CrusadersTests"
 UNIT_TEST_SECONDS = 60.0
-# Building takes about as long as booting a simulator; the package tests come on top (about 2 minutes).
-BUILDER_SECONDS = 150.0
+PACKAGE_TEST_SECONDS = 100.0
 SECOND_DEVICE_SECONDS = 150.0
 
 CLASS = re.compile(r"^\s*(?:final\s+)?class\s+(\w+)\s*:\s*XCTestCase\b")
@@ -63,7 +62,7 @@ class Job:
 
 def _fill(layout, devices, timings, tests):
     """Longest-first over jobs whose device sets are given by `layout`."""
-    jobs = [Job(allowed, BUILDER_SECONDS if i == 0 else 0.0) for i, allowed in enumerate(layout)]
+    jobs = [Job(allowed, PACKAGE_TEST_SECONDS if i == 0 else 0.0) for i, allowed in enumerate(layout)]
     work = [(timings.get(d, {}).get(t, DEFAULT_SECONDS), d, t) for d in devices for t in tests]
     work.sort(key=lambda w: (-w[0], w[1], w[2]))
     for secs, device, test in work:
@@ -76,7 +75,7 @@ def _fill(layout, devices, timings, tests):
 
 
 def plan(devices, timings, jobs, tests):
-    """Balances (device, test) over `jobs` jobs. Returns the jobs, job 0 being the builder.
+    """Balances (device, test) over `jobs` jobs. Returns the jobs; job 0 also runs the package tests.
 
     Tries every way of giving each job one device or several (job 1 apart, the jobs are alike, so
     their order doesn't matter) and keeps the one that finishes first, then the one with fewer shared jobs."""
@@ -114,7 +113,7 @@ def matrix(devices, jobs, tests=None, timings=None):
         include.append({
             "job": f"{n} of {jobs}",
             "devices": " + ".join(p["device"] for p in parts),
-            "builds": n == 1,
+            "package_tests": n == 1,
             "minutes": round(job.seconds / 60),
             "tests": sum(p["tests"] for p in parts),
             # A string, so the job's shell can read it from one environment variable.
@@ -140,6 +139,6 @@ if __name__ == "__main__":
     devices, jobs = parse_args(sys.argv[1:])
     result = matrix(devices, jobs)
     for entry in result["include"]:
-        print(f"job {entry['job']}{' (builds)' if entry['builds'] else ''}: {entry['devices']}, "
+        print(f"job {entry['job']}{' (+ package tests)' if entry['package_tests'] else ''}: {entry['devices']}, "
               f"{entry['tests']} tests, ~{entry['minutes']} min", file=sys.stderr)
     print(json.dumps(result, separators=(",", ":")))

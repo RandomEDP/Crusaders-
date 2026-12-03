@@ -62,19 +62,19 @@ class ShardPlanTests(unittest.TestCase):
         jobs = ci_shards.plan(["A", "B"], {"A": seconds, "B": seconds}, 5, tests)
         self.assertTrue(any(len(j.parts) == 2 for j in jobs))
 
-    def test_the_first_job_builds_and_gets_less_test_work(self):
+    def test_the_first_job_runs_the_package_tests_and_gets_less_test_work(self):
         tests = [f"C/test{i}" for i in range(30)]
         seconds = {t: 60 for t in tests}
         result = ci_shards.matrix(["A"], 3, tests=tests, timings={"A": seconds})
-        builds = [e["builds"] for e in result["include"]]
-        self.assertEqual(builds, [True, False, False])
+        flags = [e["package_tests"] for e in result["include"]]
+        self.assertEqual(flags, [True, False, False])
         counts = [e["tests"] for e in result["include"]]
         self.assertLess(counts[0], min(counts[1:]))
 
     def test_unknown_tests_get_the_default_time(self):
         jobs = ci_shards.plan(["A"], {}, 1, ["New/testBrandNew"])
         self.assertEqual(jobs[0].seconds,
-                         ci_shards.BUILDER_SECONDS + ci_shards.DEFAULT_SECONDS + ci_shards.UNIT_TEST_SECONDS)
+                         ci_shards.PACKAGE_TEST_SECONDS + ci_shards.DEFAULT_SECONDS + ci_shards.UNIT_TEST_SECONDS)
 
     def test_needs_a_job_per_device(self):
         with self.assertRaises(SystemExit):

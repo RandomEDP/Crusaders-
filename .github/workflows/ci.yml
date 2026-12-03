@@ -12,7 +12,6 @@ concurrency:
 
 permissions:
   contents: read
-  actions: read # the test jobs wait for the build that job 1 uploads
 
 jobs:
   script-tests:
@@ -45,7 +44,7 @@ jobs:
         run: echo "matrix=$(python3 scripts/ci_shards.py --jobs 5 'iPhone 18 Pro' 'iPhone Duo')" >> "$GITHUB_OUTPUT"
 
   app-tests:
-    name: App tests ${{ matrix.job }} (${{ matrix.devices }}${{ matrix.builds && ', builds the app' || '' }})
+    name: App tests ${{ matrix.job }} (${{ matrix.devices }})
     needs: plan
     strategy:
       fail-fast: false
@@ -55,23 +54,20 @@ jobs:
     runs-on: xcode-27
     env:
       PARTS: ${{ matrix.parts }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
       - name: Select Xcode 27.1 (fails if missing)
         run: scripts/require-xcode.sh
       - name: Start booting the simulators
-        # They boot (3 to 5 minutes) while job 1 builds the app.
+        # They boot (3 to 5 minutes) while the app builds.
         run: scripts/ci-run-shard.sh boot
-
-      # Job 1 builds the app and the tests once for every job, then runs the package tests.
+      # Every job builds the app itself (about 3 minutes, while the simulators boot). Sharing one build
+      # meant jobs sat waiting for it in Mac slots while the job doing the build couldn't get one.
       - name: Generate Xcode project
-        if: matrix.builds
         run: |
           brew install xcodegen
           xcodegen generate
       - name: Build for testing
-        if: matrix.builds
         run: |
           set -o pipefail
           udid=$(scripts/pick-simulator.sh "iPhone 18 Pro")
@@ -82,43 +78,10 @@ jobs:
             -destination "id=$udid" \
             -derivedDataPath DerivedData \
             CODE_SIGNING_ALLOWED=NO
-          # tar keeps the executable bits, which upload-artifact would drop.
-          tar -cf TestBuild.tar -C DerivedData/Build Products
-      - name: Share the build with the other jobs
-        if: matrix.builds
-        uses: actions/upload-artifact@v4
-        with:
-          name: TestBuild
-          path: TestBuild.tar
-          retention-days: 1
-          compression-level: 1
+          ln -s DerivedData/Build/Products Products
       - name: CrusadersKit package tests
-        if: matrix.builds
+        if: matrix.package_tests
         run: swift test --package-path CrusadersKit
-
-      # The other jobs wait for that build.
-      - name: Wait for job 1's build
-        if: ${{ !matrix.builds }}
-        run: |
-          for _ in $(seq 1 120); do
-            if [ -n "$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" \
-                 --jq '.artifacts[] | select(.name == "TestBuild") | .id')" ]; then exit 0; fi
-            builder=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs?per_page=100" \
-              --jq '[.jobs[] | select(.name | contains("builds the app")) | .conclusion][0] // ""')
-            if [ "$builder" = "failure" ] || [ "$builder" = "cancelled" ]; then
-              echo "::error title=No build::job 1 didn't build the app; its log says why"; exit 1
-            fi
-            sleep 15
-          done
-          echo "::error title=No build::job 1's build didn't arrive within 30 minutes"; exit 1
-      - name: Download the build
-        if: ${{ !matrix.builds }}
-        uses: actions/download-artifact@v4
-        with:
-          name: TestBuild
-
-      - name: Unpack the build
-        run: tar -xf TestBuild.tar
       - name: Test (${{ matrix.tests }} tests, about ${{ matrix.minutes }} min last time)
         run: scripts/ci-run-shard.sh test
       - name: Upload test times
