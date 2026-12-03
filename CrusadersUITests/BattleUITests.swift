@@ -193,8 +193,7 @@ final class BattleUITests: XCTestCase {
         XCTAssertTrue(roll.label.contains("Goblin attacks with Scimitar"), roll.label)
 
         // Tapping the chip takes it off again.
-        scrollTo(chip, upwards: true)
-        chip.tap()
+        tapInMiddle(chip, upwards: true)
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: chip)
         XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 8), .completed)
 
