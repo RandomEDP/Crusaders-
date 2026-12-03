@@ -310,17 +310,19 @@ struct MountDetailView: View {
     @ViewBuilder
     private func controlSection(_ state: MountState, campaign: Campaign) -> some View {
         ThemedSection {
-            Menu {
-                ForEach(campaign.players.filter { $0.id != state.mount.controllerID }) { player in
-                    Button(player.character?.name ?? player.name) {
-                        Task { await run { try await model.campaigns.giveControl(of: mountID, to: player.id, inCampaign: code) } }
-                    }
+            // One button per player rather than a menu: a pop-up menu in a list doesn't open reliably on every iPhone.
+            ForEach(campaign.players.filter { $0.id != state.mount.controllerID }) { player in
+                let name = player.character?.name ?? player.name
+                Button {
+                    Task { await run { try await model.campaigns.giveControl(of: mountID, to: player.id, inCampaign: code) } }
+                } label: {
+                    Label("Give control to \(name)", systemImage: "person.badge.key")
                 }
-            } label: {
-                Label("Give control to…", systemImage: "person.badge.key")
+                .accessibilityIdentifier("mount.giveControl.\(name)")
             }
-            .disabled(campaign.players.isEmpty)
-            .accessibilityIdentifier("mount.giveControl")
+            if campaign.players.isEmpty {
+                Text("Players who join can be given control.").foregroundStyle(Theme.inkSoft)
+            }
             if state.mount.controllerID != nil {
                 Button {
                     Task { await run { try await model.campaigns.giveControl(of: mountID, to: nil, inCampaign: code) } }

@@ -87,10 +87,6 @@ struct CreatureEditorView: View {
                     }
                 }
 
-                if draft.isCustom {
-                    mountSection
-                }
-
                 ThemedSection("Challenge") {
                     Picker("Challenge rating", selection: $draft.challengeRating) {
                         ForEach(ChallengeRating.all, id: \.self) { rating in
@@ -165,6 +161,10 @@ struct CreatureEditorView: View {
                     TextEditor(text: optionalText($draft.description))
                         .frame(minHeight: 100)
                         .accessibilityIdentifier("creatureEditor.description")
+                }
+
+                if draft.isCustom {
+                    mountSection
                 }
 
                 if canReset {
