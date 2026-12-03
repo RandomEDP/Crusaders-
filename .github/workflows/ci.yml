@@ -122,11 +122,13 @@ jobs:
           xctestrun=$(ls Products/*.xctestrun | head -1)
           # A test that fails gets one more go (the hosted simulators sometimes time out launching the
           # app or reading the screen). A real bug fails both times, and the log shows every first failure.
+          # Code coverage is off: nothing reads it, and processing it took up to 5 minutes after the last test.
           xcodebuild test-without-building \
             -xctestrun "$xctestrun" \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -resultBundlePath TestResults.xcresult \
             -retry-tests-on-failure -test-iterations 2 \
+            -enableCodeCoverage NO \
             ${{ matrix.only_testing }} 2>&1 | tee test.log
       - name: Keep test times for balancing the shards
         if: always()

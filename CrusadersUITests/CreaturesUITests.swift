@@ -118,7 +118,8 @@ final class CreaturesUITests: XCTestCase {
         // The initiative modifier sits in Details and starts at the Dexterity modifier (+0).
         let initiative = labelled("Initiative modifier: +0", in: app)
         scrollTo(initiative, in: app)
-        XCTAssertTrue(app.staticTexts["Added to its initiative roll in battles. It follows the Dexterity modifier until you change it."].exists)
+        // The list builds rows as they scroll in, so bring the explanation under it on screen too.
+        scrollTo(app.staticTexts["Added to its initiative roll in battles. It follows the Dexterity modifier until you change it."], in: app)
 
         // The starting Club is set up as an attack, with its to-hit bonus and damage as fields.
         let toHit = labelled("To hit: +2", in: app)
