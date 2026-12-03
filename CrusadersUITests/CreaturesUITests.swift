@@ -167,6 +167,9 @@ final class CreaturesUITests: XCTestCase {
         scrollTo(minimum, in: app)
         minimum.tap()
         minimum.typeText("10")
+        app.buttons["keyboard.done"].tap()
+        let closedAgain = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.keyboards.firstMatch)
+        wait(for: [closedAgain], timeout: 5)
         let onHit = app.descendants(matching: .any)["creatureEditor.actions.0.onHit"]
         scrollTo(onHit, in: app)
         onHit.tap()
