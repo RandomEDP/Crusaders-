@@ -357,6 +357,8 @@ extension CreatureActionRoll {
         if let bonus = option.attackBonus {
             self = .starter(.attack)
             attackBonus = bonus
+            // The creature fills in the ability its to-hit matches, if any (`withActionNumbersFilledIn`).
+            attackAbility = nil
             reach = text.range(of: "Ranged", options: .caseInsensitive) != nil
                 && text.range(of: "Melee", options: .caseInsensitive) == nil ? .ranged : .melee
             if let found = Self.firstGroup(#"(?:reach|range)\s+([\d/]+\s*ft\.)"#, in: text) { distance = found }
