@@ -107,8 +107,12 @@ final class MountUITests: XCTestCase {
         // Hand control to Thorin, then take it back.
         let giveControl = app.buttons["mount.giveControl"]
         scrollTo(giveControl)
-        giveControl.tap()
+        // Tap the menu's left side, clear of the iPhone Duo's vertical bar, and try again if the menu didn't open.
         let thorin = app.buttons["Thorin"]
+        for _ in 0..<3 where !thorin.exists {
+            giveControl.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap()
+            _ = thorin.waitForExistence(timeout: 3)
+        }
         XCTAssertTrue(thorin.waitForExistence(timeout: 5))
         thorin.tap()
         let takeBack = app.buttons["mount.takeBackControl"]
