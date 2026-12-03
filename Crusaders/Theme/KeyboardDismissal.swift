@@ -2,16 +2,17 @@ import SwiftUI
 import UIKit
 
 /// The keyboard can be put away everywhere in the app, without each screen doing anything:
-/// - every text box gets a bar above the keyboard with a Done button (number pads have no return key),
-/// - tapping anywhere outside the text box being typed in closes the keyboard,
-/// - and swiping a list or form down closes it too (see `parchmentScreen()`).
+/// - tapping anywhere outside the text box being typed in closes the keyboard (this class),
+/// - every screen has a Done button above the keyboard, and swiping a list or form down closes it too
+///   (both in `parchmentScreen()`). SwiftUI manages text boxes' accessory views itself, so Done is a SwiftUI
+///   keyboard toolbar item rather than a UIKit one.
 ///
 /// It watches for any text field or text view starting to edit, so screens and sheets added later get it too.
 @MainActor
 final class KeyboardDismissal: NSObject, UIGestureRecognizerDelegate {
     static let shared = KeyboardDismissal()
 
-    /// The Done button's accessibility identifier, for UI tests.
+    /// The Done button's accessibility identifier (`parchmentScreen()`), for UI tests.
     static let doneIdentifier = "keyboard.done"
 
     private var observers: [NSObjectProtocol] = []
@@ -39,33 +40,7 @@ final class KeyboardDismissal: NSObject, UIGestureRecognizerDelegate {
 
     private func began(editing object: Any?) {
         isEditing = true
-        if let field = object as? UITextField {
-            if field.inputAccessoryView == nil {
-                field.inputAccessoryView = makeDoneBar()
-                field.reloadInputViews()
-            }
-            watchTaps(in: field.window)
-        } else if let view = object as? UITextView, view.isEditable {
-            if view.inputAccessoryView == nil {
-                view.inputAccessoryView = makeDoneBar()
-                view.reloadInputViews()
-            }
-            watchTaps(in: view.window)
-        }
-    }
-
-    /// A slim bar with Done on the right, in the app's crimson.
-    private func makeDoneBar() -> UIView {
-        let bar = UIToolbar(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
-        let done = UIBarButtonItem(title: "Done", primaryAction: UIAction { _ in
-            Self.closeKeyboard()
-        })
-        done.style = .done
-        done.accessibilityIdentifier = Self.doneIdentifier
-        done.tintColor = UIColor(Theme.crimson)
-        bar.items = [UIBarButtonItem(systemItem: .flexibleSpace), done]
-        bar.sizeToFit()
-        return bar
+        watchTaps(in: (object as? UIView)?.window)
     }
 
     private func watchTaps(in window: UIWindow?) {
