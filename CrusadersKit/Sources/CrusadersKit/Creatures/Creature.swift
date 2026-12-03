@@ -125,7 +125,13 @@ public struct Creature: Identifiable, Codable, Hashable, Sendable {
     public var abilities: AbilityScores
     /// Added to its initiative roll. Nil follows its Dexterity modifier (see `initiativeBonus`).
     public var initiativeModifier: Int?
+    /// Old free-text saving throws, e.g. "Dex +5, Wis +3". Built-in creatures keep theirs; once the creator ticks
+    /// save proficiencies in the form (`saveProficiencies`), it's rewritten from them so older app versions still
+    /// show it. Read `savingThrowsText` and `savingThrowBonus(_:)` rather than this.
     public var savingThrows: String?
+    /// The abilities it adds its proficiency bonus to when it makes a saving throw, ticked in the creature form.
+    /// Nil for creatures that still use the free text in `savingThrows` (see CreatureSaves.swift).
+    public var saveProficiencies: [Ability]?
     public var skills: String?
     public var damageVulnerabilities: String?
     public var damageResistances: String?
@@ -195,7 +201,7 @@ public struct Creature: Identifiable, Codable, Hashable, Sendable {
                                  category: String? = nil) -> Creature {
         var creature = Creature(id: id, name: "", size: .medium, type: .humanoid, alignment: "neutral", hitPoints: 10, hitDice: "",
                  actions: [CreatureFeature(name: "Club", description: "").withRoll(
-                CreatureActionRoll(kind: .attack, attackBonus: 2, damage: "1d4", damageType: "bludgeoning"))])
+                CreatureActionRoll(kind: .attack, attackBonus: 2, attackAbility: .str, damage: "1d4", damageType: "bludgeoning"))])
         creature.category = category
         return creature
     }
@@ -223,6 +229,13 @@ public struct Creature: Identifiable, Codable, Hashable, Sendable {
     public var challengeRatingText: String { ChallengeRating.text(challengeRating) }
     public var experience: Int { ChallengeRating.experience(challengeRating) }
     public var proficiencyBonus: Int { ChallengeRating.proficiencyBonus(challengeRating) }
+
+    /// What its sheet shows as its category: "Mount" for a mount, else the creator's category or "Uncategorised".
+    public var categoryTitle: String {
+        if mount != nil { return "Mount" }
+        let trimmed = category?.trimmingCharacters(in: .whitespaces) ?? ""
+        return trimmed.isEmpty ? "Uncategorised" : trimmed
+    }
 
     /// "15 (leather armor, shield)".
     public var armorClassText: String {

@@ -9,6 +9,8 @@ struct CrusadersApp: App {
 
     init() {
         Theme.applyAppearance()
+        // Done above every keyboard, and tapping outside a text box closes it.
+        KeyboardDismissal.shared.start()
     }
 
     var body: some Scene {

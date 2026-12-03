@@ -118,9 +118,11 @@ struct ParchmentBackground: View {
 }
 
 extension View {
-    /// Puts a screen (list, form or plain view) on parchment.
+    /// Puts a screen (list, form or plain view) on parchment. Swiping its list or form down puts the keyboard away
+    /// (see `KeyboardDismissal` for the Done button and tapping outside).
     func parchmentScreen() -> some View {
         scrollContentBackground(.hidden)
+            .scrollDismissesKeyboard(.interactively)
             .background { ParchmentBackground() }
     }
 

@@ -610,7 +610,10 @@ struct StatBlockText: View {
                 if !group.features.isEmpty {
                     Text(group.title).font(.serifBold(.subheadline)).padding(.top, 4)
                     ForEach(group.features) { feature in
-                        Text("\(Text(feature.name + ".").bold()) \(feature.description)").font(.serif(.caption))
+                        Text("\(Text(feature.name + ".").bold()) \(feature.statBlockLine)").font(.serif(.caption))
+                        if !feature.effectText.isEmpty {
+                            Text(feature.effectText).font(.serifItalic(.caption))
+                        }
                     }
                 }
             }
@@ -633,7 +636,7 @@ struct StatBlockText: View {
 
     private var lines: [Line] {
         let all: [(String, String?)] = [
-            ("Initiative", creature.initiativeText), ("Saving throws", creature.savingThrows), ("Skills", creature.skills),
+            ("Initiative", creature.initiativeText), ("Saving throws", creature.savingThrowsText), ("Skills", creature.skills),
             ("Vulnerable", creature.damageVulnerabilities), ("Resists", creature.damageResistances),
             ("Immune", creature.damageImmunities), ("Condition immunities", creature.conditionImmunities),
             ("Senses", creature.senses), ("Languages", creature.languages)
