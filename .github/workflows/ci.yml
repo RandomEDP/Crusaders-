@@ -12,6 +12,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read # the test jobs wait for the build that job 1 uploads
 
 jobs:
   script-tests:
@@ -26,22 +27,11 @@ jobs:
         run: python3 -m pip install --quiet numpy scipy
       - name: Run Python script tests
         run: python3 -m unittest discover -s scripts -p 'test_*.py'
-
-  kit-tests:
-    name: CrusadersKit tests
-    # The xcode-27 image has Xcode 27.1 and the iPhone Duo simulator (iOS 27.1).
-    runs-on: xcode-27
-    steps:
-      - uses: actions/checkout@v4
-      - name: Select Xcode 27.1 (fails if missing)
-        run: scripts/require-xcode.sh
       - name: No device, screen or orientation checks in layout code
         run: scripts/check-adaptive-layout.sh
-      - name: Run package tests
-        run: swift test --package-path CrusadersKit
 
   plan:
-    name: Plan test shards
+    name: Plan test jobs
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
@@ -49,100 +39,98 @@ jobs:
       - uses: actions/checkout@v4
       - name: Split the tests over parallel jobs by their last measured times
         id: plan
-        # GitHub runs at most 5 Mac jobs at once on this plan, so 2 + 3 shards fill it once the build is done.
-        # The Duo gets more shards because its tests are slower.
-        run: echo "matrix=$(python3 scripts/ci_shards.py 'iPhone 18 Pro=2' 'iPhone Duo=3')" >> "$GITHUB_OUTPUT"
+        # GitHub runs at most 5 Mac jobs at once on this plan, so the tests use exactly 5.
+        # Both devices run every test: a regular iPhone, and the foldable, whose outer display is compact
+        # width and inner one regular width and height, so size-class layouts get tested both ways.
+        run: echo "matrix=$(python3 scripts/ci_shards.py --jobs 5 'iPhone 18 Pro' 'iPhone Duo')" >> "$GITHUB_OUTPUT"
 
-  build:
-    name: Build app and tests once
+  app-tests:
+    name: App tests ${{ matrix.job }} (${{ matrix.devices }}${{ matrix.builds && ', builds the app' || '' }})
+    needs: plan
+    strategy:
+      fail-fast: false
+      # One entry per job: its simulators and -only-testing lists (see scripts/ci_shards.py).
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    # The xcode-27 image has Xcode 27.1 and the iPhone Duo simulator (iOS 27.1).
     runs-on: xcode-27
+    env:
+      PARTS: ${{ matrix.parts }}
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
       - name: Select Xcode 27.1 (fails if missing)
         run: scripts/require-xcode.sh
+      - name: Start booting the simulators
+        # They boot (3 to 5 minutes) while job 1 builds the app.
+        run: scripts/ci-run-shard.sh boot
+
+      # Job 1 builds the app and the tests once for every job, then runs the package tests.
       - name: Generate Xcode project
+        if: matrix.builds
         run: |
           brew install xcodegen
           xcodegen generate
-      - name: Pick a simulator to build for
-        id: sim
-        run: |
-          udid=$(scripts/pick-simulator.sh "iPhone 18 Pro")
-          echo "udid=$udid" >> "$GITHUB_OUTPUT"
       - name: Build for testing
+        if: matrix.builds
         run: |
           set -o pipefail
-          # A simulator destination builds arm64 only; the same build runs on every simulator in the shards.
+          udid=$(scripts/pick-simulator.sh "iPhone 18 Pro")
+          # A simulator destination builds arm64 only; the same build runs on every simulator.
           xcodebuild build-for-testing \
             -project Crusaders.xcodeproj \
             -scheme Crusaders \
-            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -destination "id=$udid" \
             -derivedDataPath DerivedData \
             CODE_SIGNING_ALLOWED=NO
-      - name: Pack the build
-        # tar keeps the executable bits, which upload-artifact would drop.
-        run: tar -cf TestBuild.tar -C DerivedData/Build Products
-      - uses: actions/upload-artifact@v4
+          # tar keeps the executable bits, which upload-artifact would drop.
+          tar -cf TestBuild.tar -C DerivedData/Build Products
+      - name: Share the build with the other jobs
+        if: matrix.builds
+        uses: actions/upload-artifact@v4
         with:
           name: TestBuild
           path: TestBuild.tar
           retention-days: 1
           compression-level: 1
+      - name: CrusadersKit package tests
+        if: matrix.builds
+        run: swift test --package-path CrusadersKit
 
-  app-tests:
-    name: App tests (${{ matrix.device }}, ${{ matrix.shard }})
-    needs: [plan, build]
-    strategy:
-      fail-fast: false
-      # One entry per shard: device, shard, and the -only-testing list (see scripts/ci_shards.py).
-      # Regular iPhone plus the foldable: its outer display is compact width, the inner one is
-      # regular width and height, so size-class layouts get tested both ways.
-      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    runs-on: xcode-27
-    steps:
-      - uses: actions/checkout@v4
-      - name: Select Xcode 27.1 (fails if missing)
-        run: scripts/require-xcode.sh
-      - uses: actions/download-artifact@v4
+      # The other jobs wait for that build.
+      - name: Wait for job 1's build
+        if: ${{ !matrix.builds }}
+        run: |
+          for _ in $(seq 1 120); do
+            if [ -n "$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" \
+                 --jq '.artifacts[] | select(.name == "TestBuild") | .id')" ]; then exit 0; fi
+            builder=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs?per_page=100" \
+              --jq '[.jobs[] | select(.name | contains("builds the app")) | .conclusion][0] // ""')
+            if [ "$builder" = "failure" ] || [ "$builder" = "cancelled" ]; then
+              echo "::error title=No build::job 1 didn't build the app; its log says why"; exit 1
+            fi
+            sleep 15
+          done
+          echo "::error title=No build::job 1's build didn't arrive within 30 minutes"; exit 1
+      - name: Download the build
+        if: ${{ !matrix.builds }}
+        uses: actions/download-artifact@v4
         with:
           name: TestBuild
+
       - name: Unpack the build
         run: tar -xf TestBuild.tar
-      - name: Pick and boot the ${{ matrix.device }} simulator
-        id: sim
-        run: |
-          # Assigned first so the step fails if the simulator isn't there (echo "$(...)" would hide it).
-          udid=$(scripts/pick-simulator.sh "${{ matrix.device }}")
-          echo "udid=$udid" >> "$GITHUB_OUTPUT"
-          xcrun simctl boot "$udid" || true
-          xcrun simctl bootstatus "$udid" -b
       - name: Test (${{ matrix.tests }} tests, about ${{ matrix.minutes }} min last time)
-        run: |
-          set -o pipefail
-          xctestrun=$(ls Products/*.xctestrun | head -1)
-          # A test that fails gets one more go (the hosted simulators sometimes time out launching the
-          # app or reading the screen). A real bug fails both times, and the log shows every first failure.
-          # Code coverage is off: nothing reads it, and processing it took up to 5 minutes after the last test.
-          xcodebuild test-without-building \
-            -xctestrun "$xctestrun" \
-            -destination "id=${{ steps.sim.outputs.udid }}" \
-            -resultBundlePath TestResults.xcresult \
-            -retry-tests-on-failure -test-iterations 2 \
-            -enableCodeCoverage NO \
-            ${{ matrix.only_testing }} 2>&1 | tee test.log
-      - name: Keep test times for balancing the shards
-        if: always()
-        run: grep -E "^Test Case .*(passed|failed) \(" test.log > test-times.log || true
+        run: scripts/ci-run-shard.sh test
       - name: Upload test times
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: TestTimes-${{ matrix.device }}-${{ strategy.job-index }}
-          path: test-times.log
+          name: TestTimes-${{ strategy.job-index }}
+          path: test-times-*.log
           retention-days: 14
       - name: Upload test results
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: TestResults-${{ matrix.device }}-${{ strategy.job-index }}
-          path: TestResults.xcresult
+          name: TestResults-${{ strategy.job-index }}
+          path: TestResults-*.xcresult

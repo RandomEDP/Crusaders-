@@ -28,7 +28,7 @@ The `.xcodeproj` is generated from `project.yml` and isn't committed. Re-run `xc
 - Everything: `xcodebuild test -project Crusaders.xcodeproj -scheme Crusaders -destination 'platform=iOS Simulator,name=iPhone 16'`
 - UI tests launch the app with `XCUIApplication.forTesting()`, which turns animations off (a script test checks this).
 
-In CI the app is built once, then the unit and UI tests are split over 5 jobs that run at the same time (2 on iPhone 18 Pro, 3 on iPhone Duo; GitHub allows 5 Mac jobs at once). `scripts/ci_shards.py` balances the split using each test's last time in `scripts/ui-test-timings.json`; new tests are always included. To rebalance, download the `TestTimes-*` artifacts of a CI run and run `python3 scripts/ci_test_timings.py "iPhone Duo" TestTimes-iPhone\ Duo-*/test-times.log` (and the same for iPhone 18 Pro).
+In CI the tests run in 5 jobs at the same time (GitHub allows 5 Mac jobs at once), and every test runs on both iPhone 18 Pro and iPhone Duo. Job 1 builds the app once and shares it, and also runs the package tests; the other jobs boot their simulators meanwhile. `scripts/ci_shards.py` splits the tests using each test's last time in `scripts/ui-test-timings.json`, and a job may run part of its tests on each device when that evens the jobs out. New tests are always included. To rebalance, download the `TestTimes-*` artifacts of a CI run and run `python3 scripts/ci_test_timings.py "iPhone Duo" TestTimes-*/test-times-iPhone-Duo.log` (and the same for iPhone 18 Pro).
 
 ## Library items
 

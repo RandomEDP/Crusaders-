@@ -30,42 +30,64 @@ class ShardPlanTests(unittest.TestCase):
             self.assertEqual(ci_shards.find_tests(Path(folder)),
                              ["AUITests/testOne", "AUITests/testTwo", "BUITests/testThree"])
 
-    def test_each_test_is_in_exactly_one_shard_and_unit_tests_once(self):
-        tests = [f"C/test{i}" for i in range(20)]
-        seconds = {t: i * 10 for i, t in enumerate(tests)}
-        shards = ci_shards.plan(tests, seconds, 3)
-        ids = [i for _, group in shards for i in group]
-        self.assertEqual(sorted(ids), sorted(tests + [ci_shards.UNIT_TESTS]))
+    def run_counts(self, result):
+        """{device: sorted list of every -only-testing argument for it, over all jobs}"""
+        runs = {}
+        for entry in result["include"]:
+            for part in json.loads(entry["parts"]):
+                runs.setdefault(part["device"], []).extend(part["only_testing"].split())
+        return {d: sorted(a) for d, a in runs.items()}
 
-    def test_shards_are_balanced(self):
+    def test_every_test_runs_once_per_device(self):
+        tests = [f"C/test{i}" for i in range(20)]
+        timings = {"A": {t: i * 10 for i, t in enumerate(tests)}, "B": {t: 30 for t in tests}}
+        result = ci_shards.matrix(["A", "B"], 5, tests=tests, timings=timings)
+        expected = sorted(["-only-testing:CrusadersTests"] + [f"-only-testing:CrusadersUITests/{t}" for t in tests])
+        self.assertEqual(self.run_counts(result), {"A": expected, "B": expected})
+
+    def test_jobs_are_balanced(self):
         tests = [f"C/test{i}" for i in range(30)]
         seconds = {t: 30 + (i * 37) % 300 for i, t in enumerate(tests)}
-        totals = [s for s, _ in ci_shards.plan(tests, seconds, 4)]
+        jobs = ci_shards.plan(["A", "B"], {"A": seconds, "B": seconds}, 5, tests)
+        totals = [j.seconds for j in jobs]
         self.assertLess(max(totals) - min(totals), max(seconds.values()))
 
+    def test_a_job_takes_a_second_device_only_when_it_helps(self):
+        tests = [f"C/test{i}" for i in range(12)]
+        seconds = {t: 100 for t in tests}
+        # 2 jobs per device fit exactly: nobody needs a second simulator.
+        jobs = ci_shards.plan(["A", "B"], {"A": seconds, "B": seconds}, 4, tests)
+        self.assertTrue(all(len(j.parts) == 1 for j in jobs))
+        # 5 jobs for 2 equal devices: some job has to share.
+        jobs = ci_shards.plan(["A", "B"], {"A": seconds, "B": seconds}, 5, tests)
+        self.assertTrue(any(len(j.parts) == 2 for j in jobs))
+
+    def test_the_first_job_builds_and_gets_less_test_work(self):
+        tests = [f"C/test{i}" for i in range(30)]
+        seconds = {t: 60 for t in tests}
+        result = ci_shards.matrix(["A"], 3, tests=tests, timings={"A": seconds})
+        builds = [e["builds"] for e in result["include"]]
+        self.assertEqual(builds, [True, False, False])
+        counts = [e["tests"] for e in result["include"]]
+        self.assertLess(counts[0], min(counts[1:]))
+
     def test_unknown_tests_get_the_default_time(self):
-        (secs, ids), = ci_shards.plan(["New/testBrandNew"], {}, 1)
-        self.assertEqual(secs, ci_shards.DEFAULT_SECONDS + ci_shards.UNIT_TEST_SECONDS)
+        jobs = ci_shards.plan(["A"], {}, 1, ["New/testBrandNew"])
+        self.assertEqual(jobs[0].seconds,
+                         ci_shards.BUILDER_SECONDS + ci_shards.DEFAULT_SECONDS + ci_shards.UNIT_TEST_SECONDS)
 
-    def test_matrix_has_one_entry_per_shard_with_only_testing_arguments(self):
-        result = ci_shards.matrix([("iPhone 18 Pro", 2), ("iPhone Duo", 3)],
-                                  tests=["A/testA", "B/testB", "C/testC"], timings={})
-        include = result["include"]
-        self.assertEqual([(e["device"], e["shard"]) for e in include],
-                         [("iPhone 18 Pro", "1 of 2"), ("iPhone 18 Pro", "2 of 2"),
-                          ("iPhone Duo", "1 of 3"), ("iPhone Duo", "2 of 3"), ("iPhone Duo", "3 of 3")])
-        for device in ("iPhone 18 Pro", "iPhone Duo"):
-            args = " ".join(e["only_testing"] for e in include if e["device"] == device).split()
-            self.assertEqual(sorted(args), sorted(["-only-testing:CrusadersTests",
-                                                   "-only-testing:CrusadersUITests/A/testA",
-                                                   "-only-testing:CrusadersUITests/B/testB",
-                                                   "-only-testing:CrusadersUITests/C/testC"]))
+    def test_needs_a_job_per_device(self):
+        with self.assertRaises(SystemExit):
+            ci_shards.plan(["A", "B"], {}, 1, ["C/testX"])
 
-    def test_no_shard_is_empty_in_the_real_plan(self):
-        # An empty -only-testing list would make xcodebuild run everything in that shard.
-        result = ci_shards.matrix([("iPhone 18 Pro", 2), ("iPhone Duo", 3)])
+    def test_no_job_is_empty_in_the_real_plan(self):
+        # An empty -only-testing list would make xcodebuild run everything in that job.
+        result = ci_shards.matrix(["iPhone 18 Pro", "iPhone Duo"], 5)
         for entry in result["include"]:
-            self.assertIn("-only-testing:", entry["only_testing"])
+            parts = json.loads(entry["parts"])
+            self.assertTrue(parts)
+            for part in parts:
+                self.assertIn("-only-testing:", part["only_testing"])
 
     def test_timings_file_matches_the_tests(self):
         timings = json.loads(ci_shards.TIMINGS.read_text())
@@ -74,12 +96,12 @@ class ShardPlanTests(unittest.TestCase):
             stale = set(seconds) - tests
             self.assertFalse(stale, f"{device}: timings for tests that no longer exist: {sorted(stale)}")
 
-    def test_device_arguments(self):
-        self.assertEqual(ci_shards.parse_devices(["iPhone Duo=3"]), [("iPhone Duo", 3)])
+    def test_arguments(self):
+        self.assertEqual(ci_shards.parse_args(["--jobs", "5", "iPhone Duo"]), (["iPhone Duo"], 5))
         with self.assertRaises(SystemExit):
-            ci_shards.parse_devices(["iPhone Duo"])
+            ci_shards.parse_args(["iPhone Duo"])
         with self.assertRaises(SystemExit):
-            ci_shards.parse_devices(["iPhone Duo=0"])
+            ci_shards.parse_args(["--jobs", "x", "iPhone Duo"])
 
 
 class UITestLaunchTests(unittest.TestCase):
