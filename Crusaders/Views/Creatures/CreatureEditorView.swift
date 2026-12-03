@@ -98,7 +98,7 @@ struct CreatureEditorView: View {
                 }
 
                 ThemedSection("Details") {
-                    if draft.isCustom {
+                    if draft.isCustom && draft.mount == nil {
                         Picker("Category", selection: categorySelection(catalog)) {
                             Text("None").tag("")
                             ForEach(categoryChoices(catalog), id: \.self) { Text($0).tag($0) }
@@ -161,6 +161,10 @@ struct CreatureEditorView: View {
                     TextEditor(text: optionalText($draft.description))
                         .frame(minHeight: 100)
                         .accessibilityIdentifier("creatureEditor.description")
+                }
+
+                if draft.isCustom {
+                    mountSection
                 }
 
                 if canReset {
@@ -234,7 +238,49 @@ struct CreatureEditorView: View {
         )
     }
 
+    /// A mount's levels: the max level and the XP each level after 1 needs. Off for ordinary creatures.
+    @ViewBuilder
+    private var mountSection: some View {
+        ThemedSection {
+            Toggle("It's a mount", isOn: Binding(get: { draft.mount != nil },
+                                                 set: { draft.mount = $0 ? (draft.mount ?? .default) : nil }))
+                .accessibilityIdentifier("creatureEditor.isMount")
+            if let progression = draft.mount {
+                Stepper("Max level: \(progression.maxLevel)",
+                        value: Binding(get: { progression.maxLevel },
+                                       set: { draft.mount = (draft.mount ?? progression).withMaxLevel($0) }),
+                        in: MountProgression.levelRange)
+                    .accessibilityIdentifier("creatureEditor.mountMaxLevel")
+                ForEach(Array(progression.milestones.indices), id: \.self) { index in
+                    LabeledField("Level \(index + 2) at XP") {
+                        TextField("XP", text: number(milestone(index)), prompt: Text("\(Experience.thresholds[index + 1])"))
+                            .keyboardType(.numberPad)
+                            .accessibilityIdentifier("creatureEditor.milestone.\(index + 2)")
+                    }
+                }
+            }
+        } header: {
+            Text("Mount")
+        } footer: {
+            Text(draft.mount == nil
+                 ? "Turn on to give the group this creature as a mount that levels up with XP."
+                 : "The DM adds XP to the mount in a campaign and its gauge fills toward each level. The milestones start from the character XP table; change any of them.")
+        }
+    }
+
+    private func milestone(_ index: Int) -> Binding<Int> {
+        Binding(
+            get: { draft.mount?.milestones[safe: index] ?? 0 },
+            set: { value in
+                guard var progression = draft.mount, progression.milestones.indices.contains(index) else { return }
+                progression.milestones[index] = value
+                draft.mount = progression
+            }
+        )
+    }
+
     private var title: String {
+        if isNew && draft.mount != nil { return "New mount" }
         if isNew { return "New creature" }
         return "Edit \(draft.name.isEmpty ? "creature" : draft.name)"
     }
@@ -585,6 +631,12 @@ private struct LabeledField<Field: View>: View {
 }
 
 /// Edits optional text: blank clears it.
+private extension Array {
+    subscript(safe index: Int) -> Element? {
+        indices.contains(index) ? self[index] : nil
+    }
+}
+
 private func optionalText(_ value: Binding<String?>) -> Binding<String> {
     Binding(
         get: { value.wrappedValue ?? "" },

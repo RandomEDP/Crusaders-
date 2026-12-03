@@ -166,7 +166,7 @@ final class BattleUITests: XCTestCase {
         let hp = app.staticTexts["battle.creatureHP"]
         scrollTo(hp)
         XCTAssertTrue(hp.label.contains("7 / 7 HP"), hp.label)
-        app.buttons["battle.creatureMinusOne"].tap()
+        tapInMiddle(app.buttons["battle.creatureMinusOne"])
         waitFor(hp, labelContaining: "6 / 7 HP")
 
         // Blinded: the chip shows, and its attacks get disadvantage.
@@ -193,8 +193,7 @@ final class BattleUITests: XCTestCase {
         XCTAssertTrue(roll.label.contains("Goblin attacks with Scimitar"), roll.label)
 
         // Tapping the chip takes it off again.
-        scrollTo(chip, upwards: true)
-        chip.tap()
+        tapInMiddle(chip, upwards: true)
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: chip)
         XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 8), .completed)
 

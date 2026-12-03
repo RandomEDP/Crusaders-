@@ -128,8 +128,18 @@ public struct Campaign: Identifiable, Hashable, Codable, Sendable {
 
     /// Whether `actorID` may make this change: only the DM adds items;
     /// the DM or the player who owns the inventory can remove them.
+    /// A player may also give their own character items they took out of a mount's saddlebags.
     public func allows(_ change: InventoryChange) -> Bool {
-        if change.delta > 0 { return change.authorID == dungeonMaster.id }
+        allows(change, transfers: change.delta > 0 && change.authorID != dungeonMaster.id ? saddlebagTransfers : [:])
+    }
+
+    func allows(_ change: InventoryChange, transfers: [UUID: SaddlebagTransfer]) -> Bool {
+        if change.delta > 0 {
+            if change.authorID == dungeonMaster.id { return true }
+            guard let transfer = transfers[change.id] else { return false }
+            return transfer.playerID == change.playerID && transfer.authorID == change.authorID
+                && transfer.itemID == change.itemID && transfer.quantity == change.delta
+        }
         if change.delta < 0 { return change.authorID == dungeonMaster.id || change.authorID == change.playerID }
         return false
     }
@@ -138,7 +148,8 @@ public struct Campaign: Identifiable, Hashable, Codable, Sendable {
     /// Changes the rules don't allow are ignored, and quantities never go below zero.
     public func inventory(of playerID: String) -> [InventoryEntry] {
         var entries: [InventoryEntry] = []
-        for change in inventoryChanges where change.playerID == playerID && allows(change) {
+        let transfers = saddlebagTransfers
+        for change in inventoryChanges where change.playerID == playerID && allows(change, transfers: transfers) {
             if let index = entries.firstIndex(where: { $0.itemID == change.itemID }) {
                 entries[index].quantity = max(0, entries[index].quantity + change.delta)
             } else if change.delta > 0 {
@@ -238,6 +249,7 @@ public struct Campaign: Identifiable, Hashable, Codable, Sendable {
         case .creatureConditionAdded, .creatureConditionRemoved, .customConditionSaved, .customConditionDeleted:
             return false
         case .sessionStarted: return false
+        case .mountSaved, .mountReleased, .mountHitPoints, .mountInitiativeRolled, .mountExperience: return false
         default: return event.authorID == event.playerID && !event.playerID.isEmpty
         }
     }
@@ -252,7 +264,9 @@ public struct Campaign: Identifiable, Hashable, Codable, Sendable {
 
     /// A player's character's damage, healing and effects in this campaign.
     public func combatState(of playerID: String) -> CombatState {
-        CombatState(round: round, events: combatEvents.filter { $0.playerID == playerID && allows($0) && !Self.isBattle($0.kind) })
+        CombatState(round: round, events: combatEvents.filter {
+            $0.playerID == playerID && allows($0) && !Self.isBattle($0.kind) && !Self.isMount($0.kind)
+        })
     }
 
     /// Long rests and XP awards for a player's character, oldest first: things their phone applies to the

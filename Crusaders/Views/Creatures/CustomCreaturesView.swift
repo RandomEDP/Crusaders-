@@ -14,6 +14,7 @@ struct CustomCreaturesView: View {
     var body: some View {
         let library = model.creatureLibrary
         let sections = library.catalog.customSections(matching: query)
+        let mounts = library.catalog.customMounts(matching: query)
         let searching = !query.trimmingCharacters(in: .whitespaces).isEmpty
         List {
             if let error = library.syncError {
@@ -31,7 +32,11 @@ struct CustomCreaturesView: View {
                 }
             }
 
-            if sections.isEmpty {
+            if !mounts.isEmpty || (library.isCreator && !searching) {
+                mountsSection(mounts, isCreator: library.isCreator)
+            }
+
+            if sections.isEmpty && mounts.isEmpty {
                 if searching {
                     ContentUnavailableView.search(text: query)
                         .listRowBackground(Color.clear)
@@ -128,6 +133,12 @@ struct CustomCreaturesView: View {
                         }
                         .accessibilityIdentifier("customCreatures.newCreature")
                         Button {
+                            sheet = .newMount
+                        } label: {
+                            Label("New mount", systemImage: "figure.equestrian.sports")
+                        }
+                        .accessibilityIdentifier("customCreatures.newMount")
+                        Button {
                             sheet = .newCategory
                         } label: {
                             Label("New category", systemImage: "folder.badge.plus")
@@ -144,6 +155,9 @@ struct CustomCreaturesView: View {
             switch sheet {
             case .newCreature(let category):
                 CreatureEditorView(creature: .newCustom(category: category), isNew: true)
+                    .dialogHost()
+            case .newMount:
+                CreatureEditorView(creature: .newMount(), isNew: true)
                     .dialogHost()
             case .newCategory:
                 NameEntrySheet(title: "New category", placeholder: "e.g. Dinosaurs or NPC ally", confirmTitle: "Create") { name in
@@ -214,15 +228,47 @@ struct CustomCreaturesView: View {
     }
 }
 
+extension CustomCreaturesView {
+    /// Every mount the creator made, on its own above the categories. The DM gives these to a campaign's group.
+    fileprivate func mountsSection(_ mounts: [Creature], isCreator: Bool) -> some View {
+        ThemedSection {
+            ForEach(mounts) { creature in
+                NavigationLink {
+                    CreatureDetailView(creatureID: creature.id)
+                } label: {
+                    CreatureRow(creature: creature, isEdited: false, isCustom: false)
+                }
+                .accessibilityIdentifier("creature.\(creature.id)")
+            }
+            if isCreator {
+                Button {
+                    sheet = .newMount
+                } label: {
+                    Label("Add a mount", systemImage: "plus.circle")
+                }
+                .buttonStyle(.borderless)
+                .contentShape(Rectangle())
+                .accessibilityIdentifier("customCreatures.addMount")
+            }
+        } header: {
+            Text("Mounts")
+        } footer: {
+            Text("Mounts level up with XP. In a campaign, the DM gives them to the group from the Mounts tab.")
+        }
+    }
+}
+
 /// What the Custom creatures screen has open in a sheet.
 private enum CustomCreatureSheet: Identifiable {
     case newCreature(category: String?)
+    case newMount
     case newCategory
     case rename(String)
 
     var id: String {
         switch self {
         case .newCreature(let category): return "creature:\(category ?? "")"
+        case .newMount: return "mount"
         case .newCategory: return "category"
         case .rename(let name): return "rename:\(name)"
         }

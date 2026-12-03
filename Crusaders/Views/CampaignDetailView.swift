@@ -1,7 +1,7 @@
 import SwiftUI
 import CrusadersKit
 
-/// One campaign, in tabs: Party (code, DM, players and their characters), Inventory, Combat and Chat.
+/// One campaign, in tabs: Party (code, DM, players and their characters), Inventory, Combat, Mounts and Chat.
 /// On a big display (iPhone Duo opened) the party chat sits beside the tabs, so the DM can run combat
 /// and talk to the table at once.
 struct CampaignDetailView: View {
@@ -9,6 +9,7 @@ struct CampaignDetailView: View {
         case party = "Party"
         case inventory = "Inventory"
         case combat = "Combat"
+        case mounts = "Mounts"
         case chat = "Chat"
         var id: String { rawValue }
     }
@@ -187,6 +188,7 @@ struct CampaignDetailView: View {
                 case .party: party(campaign, manager: manager)
                 case .inventory: inventory(campaign, manager: manager)
                 case .combat: combat(campaign, manager: manager)
+                case .mounts: MountsSection(campaign: campaign)
                 case .chat: chats(campaign, manager: manager)
                 }
             }
@@ -445,6 +447,20 @@ struct CampaignDetailView: View {
                 Text(healthText(for: player, state: state, campaign: campaign, manager: manager))
                     .font(.serifBold(.headline))
                     .accessibilityIdentifier("combat.hp.\(player.id)")
+                if let ridden = campaign.mount(riddenBy: player.id) {
+                    NavigationLink {
+                        MountDetailView(code: code, mountID: ridden.id)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Label("Riding \(ridden.mount.name) (\(ridden.control.title.lowercased()))",
+                                  systemImage: "figure.equestrian.sports")
+                            Text("\(ridden.hitPointsText) · AC \(ridden.mount.armorClass) · Speed \(ridden.mount.speed)")
+                                .font(.serif(.caption))
+                                .foregroundStyle(Theme.inkSoft)
+                        }
+                    }
+                    .accessibilityIdentifier("combat.riding.\(player.id)")
+                }
                 ForEach(state.activeEffects) { effect in
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {

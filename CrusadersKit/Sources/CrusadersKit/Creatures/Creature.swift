@@ -145,6 +145,8 @@ public struct Creature: Identifiable, Codable, Hashable, Sendable {
     /// The creator's own category for a creature they made, e.g. "Dinosaurs" or "NPC ally".
     /// Nil puts it under Uncategorised. Always nil for SRD creatures.
     public var category: String?
+    /// Set when the creature is a mount the DM can give to the party: its max level and XP milestones.
+    public var mount: MountProgression?
 
     public init(
         id: String, name: String, size: CreatureSize, type: CreatureType, subtype: String? = nil,
