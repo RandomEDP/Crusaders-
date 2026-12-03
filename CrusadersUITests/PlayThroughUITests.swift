@@ -12,7 +12,7 @@ final class PlayThroughUITests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-        app = XCUIApplication()
+        app = XCUIApplication.forTesting()
     }
 
     // MARK: - The player's evening

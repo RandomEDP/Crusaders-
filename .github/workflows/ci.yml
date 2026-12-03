@@ -40,15 +40,21 @@ jobs:
       - name: Run package tests
         run: swift test --package-path CrusadersKit
 
-  app-tests:
-    name: App unit + UI tests (${{ matrix.device }})
-    strategy:
-      fail-fast: false
-      matrix:
-        # A regular iPhone, and the foldable: its outer display is compact width, the inner one is
-        # regular width and height, so size-class layouts get tested both ways.
-        device: ["iPhone 18 Pro", "iPhone Duo"]
-    # The xcode-27 image has Xcode 27.1 and the iPhone Duo simulator (iOS 27.1).
+  plan:
+    name: Plan test shards
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Split the tests over parallel jobs by their last measured times
+        id: plan
+        # GitHub runs at most 5 Mac jobs at once on this plan, so 2 + 3 shards fill it once the build is done.
+        # The Duo gets more shards because its tests are slower.
+        run: echo "matrix=$(python3 scripts/ci_shards.py 'iPhone 18 Pro=2' 'iPhone Duo=3')" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build app and tests once
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
@@ -58,27 +64,83 @@ jobs:
         run: |
           brew install xcodegen
           xcodegen generate
-      - name: Pick the ${{ matrix.device }} simulator
+      - name: Pick a simulator to build for
+        id: sim
+        run: |
+          udid=$(scripts/pick-simulator.sh "iPhone 18 Pro")
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+      - name: Build for testing
+        run: |
+          set -o pipefail
+          # A simulator destination builds arm64 only; the same build runs on every simulator in the shards.
+          xcodebuild build-for-testing \
+            -project Crusaders.xcodeproj \
+            -scheme Crusaders \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath DerivedData \
+            CODE_SIGNING_ALLOWED=NO
+      - name: Pack the build
+        # tar keeps the executable bits, which upload-artifact would drop.
+        run: tar -cf TestBuild.tar -C DerivedData/Build Products
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TestBuild
+          path: TestBuild.tar
+          retention-days: 1
+          compression-level: 1
+
+  app-tests:
+    name: App tests (${{ matrix.device }}, ${{ matrix.shard }})
+    needs: [plan, build]
+    strategy:
+      fail-fast: false
+      # One entry per shard: device, shard, and the -only-testing list (see scripts/ci_shards.py).
+      # Regular iPhone plus the foldable: its outer display is compact width, the inner one is
+      # regular width and height, so size-class layouts get tested both ways.
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode 27.1 (fails if missing)
+        run: scripts/require-xcode.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: TestBuild
+      - name: Unpack the build
+        run: tar -xf TestBuild.tar
+      - name: Pick and boot the ${{ matrix.device }} simulator
         id: sim
         run: |
           # Assigned first so the step fails if the simulator isn't there (echo "$(...)" would hide it).
           udid=$(scripts/pick-simulator.sh "${{ matrix.device }}")
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
-      - name: Build and test
+          xcrun simctl boot "$udid" || true
+          xcrun simctl bootstatus "$udid" -b
+      - name: Test (${{ matrix.tests }} tests, about ${{ matrix.minutes }} min last time)
         run: |
           set -o pipefail
+          xctestrun=$(ls Products/*.xctestrun | head -1)
           # A test that fails gets one more go (the hosted simulators sometimes time out launching the
           # app or reading the screen). A real bug fails both times, and the log shows every first failure.
-          xcodebuild test \
-            -project Crusaders.xcodeproj \
-            -scheme Crusaders \
+          xcodebuild test-without-building \
+            -xctestrun "$xctestrun" \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -resultBundlePath TestResults.xcresult \
             -retry-tests-on-failure -test-iterations 2 \
-            CODE_SIGNING_ALLOWED=NO
+            ${{ matrix.only_testing }} 2>&1 | tee test.log
+      - name: Keep test times for balancing the shards
+        if: always()
+        run: grep -E "^Test Case .*(passed|failed) \(" test.log > test-times.log || true
+      - name: Upload test times
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: TestTimes-${{ matrix.device }}-${{ strategy.job-index }}
+          path: test-times.log
+          retention-days: 14
       - name: Upload test results
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: TestResults-${{ matrix.device }}
+          name: TestResults-${{ matrix.device }}-${{ strategy.job-index }}
           path: TestResults.xcresult

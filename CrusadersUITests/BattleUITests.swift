@@ -7,7 +7,7 @@ final class BattleUITests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-        app = XCUIApplication()
+        app = XCUIApplication.forTesting()
         // You're "Dana", DM of "Test Table" with one player, Sam (Thorin).
         app.launchArguments = ["-resetCharacters", "-dmTestCampaign"]
         app.launch()

@@ -6,7 +6,7 @@ final class CampaignLibraryUITests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-        app = XCUIApplication()
+        app = XCUIApplication.forTesting()
     }
 
     func testTheDMStartsANewSessionFromTheChat() {

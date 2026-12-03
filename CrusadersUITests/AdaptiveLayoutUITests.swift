@@ -8,7 +8,7 @@ final class AdaptiveLayoutUITests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-        app = XCUIApplication()
+        app = XCUIApplication.forTesting()
     }
 
     private func launch(_ arguments: [String]) {

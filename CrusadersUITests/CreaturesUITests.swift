@@ -5,7 +5,7 @@ import XCTest
 final class CreaturesUITests: XCTestCase {
     private func launch(creator: Bool, custom: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.forTesting()
         if creator { app.launchArguments.append("-creatorMode") }
         app.launch()
         app.buttons["home.library"].tap()
@@ -161,7 +161,7 @@ final class CreaturesUITests: XCTestCase {
 
     func testCreaturesListHasNoAddButtonAndCustomCreaturesSitBelowIt() {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.forTesting()
         app.launchArguments.append("-creatorMode")
         app.launch()
         app.buttons["home.library"].tap()

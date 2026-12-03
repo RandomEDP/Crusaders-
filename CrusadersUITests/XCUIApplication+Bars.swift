@@ -4,6 +4,14 @@ import XCTest
 /// Its buttons then aren't inside `navigationBars`, and search becomes a "Search" button that opens
 /// the field. These helpers find them wherever the system put them, on every iPhone.
 extension XCUIApplication {
+    /// The app as every UI test launches it: with animations off (see `CrusadersApp.isUITesting`), so no
+    /// step waits on an animation that never reports it has finished.
+    static func forTesting() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchEnvironment["CRUSADERS_UI_TESTS"] = "1"
+        return app
+    }
+
     /// The navigation back button: in the top bar, or in the vertical bar.
     var backButton: XCUIElement {
         let back = buttons["BackButton"]

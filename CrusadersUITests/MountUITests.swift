@@ -7,7 +7,7 @@ final class MountUITests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-        app = XCUIApplication()
+        app = XCUIApplication.forTesting()
         // You're "Dana", DM of "Test Table" with one player, Sam (Thorin), and the Library's creator.
         app.launchArguments = ["-resetCharacters", "-dmTestCampaign", "-creatorMode"]
         app.launch()

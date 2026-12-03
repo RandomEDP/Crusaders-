@@ -6,7 +6,7 @@ final class HomeScreenUITests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-        app = XCUIApplication()
+        app = XCUIApplication.forTesting()
         // Start every test with no saved characters or campaigns.
         app.launchArguments = ["-resetCharacters", "-inMemoryCampaigns"]
         app.launch()

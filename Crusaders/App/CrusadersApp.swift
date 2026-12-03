@@ -7,8 +7,16 @@ struct CrusadersApp: App {
     @State private var model = AppModel.live()
     @Environment(\.scenePhase) private var scenePhase
 
+    /// Set by the UI tests (`XCUIApplication.forTesting()`). Animations are switched off so the tests never
+    /// wait on one: on the CI simulators a sheet or push sometimes never reports its animation as done, and
+    /// every such wait costs the test a full minute.
+    static let isUITesting = ProcessInfo.processInfo.environment["CRUSADERS_UI_TESTS"] == "1"
+
     init() {
         Theme.applyAppearance()
+        if Self.isUITesting {
+            UIView.setAnimationsEnabled(false)
+        }
     }
 
     var body: some Scene {
@@ -38,6 +46,9 @@ struct CrusadersApp: App {
                 .dialogHost()
                 .environment(model)
                 .crusadersTheme()
+                .transaction { transaction in
+                    if Self.isUITesting { transaction.disablesAnimations = true }
+                }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
