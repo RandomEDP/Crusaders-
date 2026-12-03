@@ -43,7 +43,7 @@ final class MountUITests: XCTestCase {
     private func openTestTableMounts() {
         let campaigns = app.buttons["home.campaigns"]
         for _ in 0..<4 where !(campaigns.exists && campaigns.isHittable) {
-            app.navigationBars.buttons.element(boundBy: 0).tap()
+            app.tapBack()
         }
         campaigns.tap()
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Test Table")).firstMatch
@@ -119,7 +119,7 @@ final class MountUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 8), .completed)
 
         // Back on the Mounts tab the row shows the level.
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.tapBack()
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         XCTAssertTrue(row.label.contains("Level 2 Bramble"), row.label)
     }

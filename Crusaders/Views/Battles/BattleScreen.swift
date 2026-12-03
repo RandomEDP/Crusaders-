@@ -296,7 +296,7 @@ struct BattleScreen: View {
             } header: {
                 Text("Waiting for initiative")
             } footer: {
-                Text("Players were asked to roll on their phones. If someone rolled with real dice and told you, type it in. Independent mounts roll their own.")
+                Text("Players were asked to roll on their phones. If someone rolled with real dice and told you, type it in.")
             }
         }
     }
