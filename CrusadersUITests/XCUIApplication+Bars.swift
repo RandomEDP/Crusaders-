@@ -42,7 +42,8 @@ extension XCUIApplication {
         if toggle.value as? String == want { return }
         let inner = toggle.switches.firstMatch
         if inner.exists, inner.isHittable { inner.tap() }
-        for dx in [0.95, 0.9, 0.82, 0.74] where toggle.value as? String != want {
+        for dx in [0.95, 0.9, 0.82, 0.74] {
+            guard toggle.value as? String != want else { break }
             toggle.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: 0.5)).tap()
         }
         XCTAssertEqual(toggle.value as? String, want, "the toggle didn't change", file: file, line: line)

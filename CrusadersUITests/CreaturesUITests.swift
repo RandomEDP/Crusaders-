@@ -93,7 +93,8 @@ final class CreaturesUITests: XCTestCase {
 
     /// Swipes the form up until `element` can be tapped.
     private func scrollTo(_ element: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-        for _ in 0..<15 where !(element.exists && element.isHittable) {
+        for _ in 0..<15 {
+            guard !(element.exists && element.isHittable) else { break }
             let list = app.collectionViews.firstMatch
             list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
                 .press(forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)))

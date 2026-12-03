@@ -216,7 +216,8 @@ final class CampaignLibraryUITests: XCTestCase {
 
     private func goHome() {
         let campaigns = app.buttons["home.campaigns"]
-        for _ in 0..<4 where !(campaigns.exists && campaigns.isHittable) {
+        for _ in 0..<4 {
+            guard !(campaigns.exists && campaigns.isHittable) else { break }
             app.tapBack()
         }
         XCTAssertTrue(campaigns.waitForExistence(timeout: 5))
@@ -238,7 +239,8 @@ final class CampaignLibraryUITests: XCTestCase {
 
     private func scrollUntilHittable(_ element: XCUIElement) {
         // Short drags rather than swipes, so the list doesn't fling past the row.
-        for _ in 0..<20 where !(element.exists && element.isHittable) {
+        for _ in 0..<20 {
+            guard !(element.exists && element.isHittable) else { break }
             let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
             from.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55)))
         }

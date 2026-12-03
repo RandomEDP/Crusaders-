@@ -1,5 +1,6 @@
 """The CI shard plan runs every test exactly once per device and keeps the shards balanced."""
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -89,6 +90,13 @@ class UITestLaunchTests(unittest.TestCase):
                 continue
             self.assertNotIn("XCUIApplication()", path.read_text(),
                              f"{path.name}: use XCUIApplication.forTesting()")
+
+    def test_no_for_where_loops_in_ui_tests(self):
+        # `for _ in 0..<20 where !element.isHittable` doesn't stop once the condition holds: it asks the
+        # simulator 20 times anyway, a second or more each. Use a `guard ... else { break }` inside the loop.
+        loop = re.compile(r"^\s*for .+ where ", re.M)
+        for path in sorted(ci_shards.UI_TESTS.glob("*.swift")):
+            self.assertIsNone(loop.search(path.read_text()), f"{path.name}: for ... where loop")
 
 
 class TimingLogTests(unittest.TestCase):

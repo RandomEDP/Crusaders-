@@ -22,7 +22,8 @@ final class TableDashboardUITests: XCTestCase {
 
     private func scrollTo(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         let list = app.collectionViews.firstMatch
-        for _ in 0..<20 where !(element.exists && element.isHittable) {
+        for _ in 0..<20 {
+            guard !(element.exists && element.isHittable) else { break }
             list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
                 .press(forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)))
         }

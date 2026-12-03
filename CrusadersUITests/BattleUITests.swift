@@ -22,7 +22,8 @@ final class BattleUITests: XCTestCase {
     private func scrollTo(_ element: XCUIElement, upwards: Bool = false, file: StaticString = #filePath, line: UInt = #line) {
         let list = app.collectionViews.firstMatch
         let (from, to) = upwards ? (0.4, 0.75) : (0.75, 0.35)
-        for _ in 0..<12 where !(element.exists && element.isHittable) {
+        for _ in 0..<12 {
+            guard !(element.exists && element.isHittable) else { break }
             let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: from))
             start.press(forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: to)))
         }
