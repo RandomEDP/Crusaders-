@@ -145,9 +145,14 @@ final class CampaignLibraryUITests: XCTestCase {
         narrative.tap()
         app.buttons["narrative.addThread"].tap()
         type("The duke's twin", into: "thread.title")
-        app.buttons["thread.session"].tap()
+        // With the keyboard still up, the first tap can go to closing the keyboard instead of
+        // opening the menu, so tap again until the menu is open.
         let sessionTwo = app.buttons["Session 2"]
-        XCTAssertTrue(sessionTwo.waitForExistence(timeout: 5))
+        for _ in 0..<3 {
+            app.buttons["thread.session"].tap()
+            guard !sessionTwo.waitForExistence(timeout: 3) else { break }
+        }
+        XCTAssertTrue(sessionTwo.waitForExistence(timeout: 2))
         sessionTwo.tap()
         app.buttons["thread.save"].tap()
         XCTAssertTrue(element(labelContaining: "The duke's twin").waitForExistence(timeout: 5))
