@@ -10,6 +10,15 @@ set -euo pipefail
 : "${PARTS:?set PARTS to the parts of this job, as JSON}"
 count=$(jq length <<<"$PARTS")
 
+# The "Failing tests:" list of an xcodebuild log as -only-testing ids (Target/Class/method).
+failed_tests() {
+  sed -n '/^Failing tests:/,/^$/p' "$1" | sed -nE 's/^[[:space:]]+([A-Za-z0-9_]+)\.([A-Za-z0-9_]+)\(\)$/\1 \2/p' | sort -u |
+    while read -r cls method; do
+      if grep -qE "class[[:space:]]+$cls\b" CrusadersUITests/*.swift; then echo "CrusadersUITests/$cls/$method"
+      else echo "CrusadersTests/$cls/$method"; fi
+    done | tr '\n' ' '
+}
+
 udid_of() { scripts/pick-simulator.sh "$(jq -r ".[$1].device" <<<"$PARTS")"; }
 
 case "${1:-}" in
@@ -38,8 +47,31 @@ case "${1:-}" in
           -retry-tests-on-failure -test-iterations 2 \
           -enableCodeCoverage NO \
           $(jq -r ".[$i].only_testing" <<<"$PARTS") 2>&1 | tee "part-$i.log"; then
-        echo "::error title=Tests failed on $device::see the log above"
-        failed=1
+        # The hosted simulator sometimes wedges (the app can't be terminated or launched), and then
+        # the in-run retry fails too. Run just the failed tests again on a freshly booted simulator.
+        # A real bug fails this time as well.
+        rerun=$(failed_tests "part-$i.log")
+        if [ -n "$rerun" ]; then
+          echo "::warning title=Re-running failed tests on $device::$rerun"
+          xcrun simctl shutdown "$udid" 2>/dev/null || true
+          xcrun simctl bootstatus "$udid" -b
+          # shellcheck disable=SC2046
+          if xcodebuild test-without-building \
+              -xctestrun "$xctestrun" \
+              -destination "id=$udid" \
+              -resultBundlePath "TestResults-$((i + 1))-rerun.xcresult" \
+              -retry-tests-on-failure -test-iterations 2 \
+              -enableCodeCoverage NO \
+              $(for t in $rerun; do echo "-only-testing:$t"; done) 2>&1 | tee "part-$i-rerun.log"; then
+            echo "::warning title=Flaky on $device::passed when run again: $rerun"
+          else
+            echo "::error title=Tests failed on $device::see the log above"
+            failed=1
+          fi
+        else
+          echo "::error title=Tests failed on $device::see the log above"
+          failed=1
+        fi
       fi
       echo "::endgroup::"
       grep -E "^Test Case .*(passed|failed) \(" "part-$i.log" > "test-times-${device// /-}.log" || true

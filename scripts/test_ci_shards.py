@@ -140,5 +140,28 @@ class TimingLogTests(unittest.TestCase):
         self.assertEqual(timings["Other"], {"X/testX": 1.0})
 
 
+class RerunListTests(unittest.TestCase):
+    """scripts/ci-run-shard.sh turns xcodebuild's "Failing tests:" list into -only-testing ids."""
+
+    def failed(self, log):
+        import subprocess
+        script = ci_shards.ROOT / "scripts" / "ci-run-shard.sh"
+        with tempfile.NamedTemporaryFile("w", suffix=".log", delete=False) as f:
+            f.write(log)
+        func = re.search(r"^failed_tests\(\) \{.*?^\}", script.read_text(), re.S | re.M).group(0)
+        out = subprocess.run(["bash", "-c", f'{func}\nfailed_tests "{f.name}"'], cwd=ci_shards.ROOT,
+                             capture_output=True, text=True, check=True).stdout
+        return out.split()
+
+    def test_ui_and_unit_failures_get_their_target_once(self):
+        log = ("Test Case passed\nFailing tests:\n\tBattleUITests.testFight()\n\tBattleUITests.testFight()\n"
+               "\tThemeTests.testColours()\n\n** TEST EXECUTE FAILED **\n")
+        self.assertEqual(self.failed(log), ["CrusadersUITests/BattleUITests/testFight",
+                                            "CrusadersTests/ThemeTests/testColours"])
+
+    def test_nothing_when_no_test_failed(self):
+        self.assertEqual(self.failed("** TEST EXECUTE SUCCEEDED **\n"), [])
+
+
 if __name__ == "__main__":
     unittest.main()
