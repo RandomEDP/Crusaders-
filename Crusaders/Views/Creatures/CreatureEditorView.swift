@@ -12,6 +12,8 @@ struct CreatureEditorView: View {
     @State private var isSaving = false
     @State private var confirmingRemove = false
     @State private var isNamingCategory = false
+    /// The part of the stat block whose "List" picker is open.
+    @State private var pickingFrom: CreatureFeatureKind?
     private let isNew: Bool
     /// Called after the creator deletes their own creature, so the detail screen can close too.
     private let onDelete: () -> Void
@@ -148,9 +150,11 @@ struct CreatureEditorView: View {
                     }
                 }
 
-                FeatureListEditor(title: "Traits", noun: "trait", features: $draft.traits, idPrefix: "traits")
-                ActionListEditor(actions: $draft.actions, creature: draft)
-                FeatureListEditor(title: "Reactions", noun: "reaction", features: $draft.reactions, idPrefix: "reactions")
+                FeatureListEditor(title: "Traits", noun: "trait", features: $draft.traits, idPrefix: "traits",
+                                  onList: { pickingFrom = .trait })
+                ActionListEditor(actions: $draft.actions, creature: draft, onList: { pickingFrom = .action })
+                FeatureListEditor(title: "Reactions", noun: "reaction", features: $draft.reactions, idPrefix: "reactions",
+                                  onList: { pickingFrom = .reaction })
                 FeatureListEditor(title: "Legendary actions", noun: "legendary action", features: $draft.legendaryActions, idPrefix: "legendary")
 
                 ThemedSection("Picture") {
@@ -202,6 +206,9 @@ struct CreatureEditorView: View {
                     draft.category = try CreatureCategories.validated(name, existing: catalog.categories)
                 }
                 .dialogHost()
+            }
+            .sheet(item: $pickingFrom) { kind in
+                SavedFeaturePickerSheet(kind: kind, features: catalog.savedFeatures(kind), creature: $draft)
             }
             .themedDialog(isPresented: $confirmingRemove) {
                 ThemedDialog(title: canDelete ? "Delete this creature?" : "Reset this creature?",
@@ -360,6 +367,8 @@ private struct FeatureListEditor: View {
     let noun: String
     @Binding var features: [CreatureFeature]
     let idPrefix: String
+    /// Opens the picker of ones already written. Nil keeps a single Add button (legendary actions).
+    var onList: (() -> Void)? = nil
 
     var body: some View {
         ThemedSection {
@@ -383,14 +392,20 @@ private struct FeatureListEditor: View {
                         .accessibilityIdentifier("creatureEditor.\(idPrefix).\(index).description")
                 }
             }
-            Button {
-                features.append(CreatureFeature(name: "", description: ""))
-            } label: {
-                Label("Add \(noun)", systemImage: "plus.circle")
+            if let onList {
+                AddFeatureRow(noun: noun, idPrefix: idPrefix, onNew: {
+                    features.append(CreatureFeature(name: "", description: ""))
+                }, onList: onList)
+            } else {
+                Button {
+                    features.append(CreatureFeature(name: "", description: ""))
+                } label: {
+                    Label("Add \(noun)", systemImage: "plus.circle")
+                }
+                .buttonStyle(.borderless)
+                .contentShape(Rectangle())
+                .accessibilityIdentifier("creatureEditor.\(idPrefix).add")
             }
-            .buttonStyle(.borderless)
-            .contentShape(Rectangle())
-            .accessibilityIdentifier("creatureEditor.\(idPrefix).add")
         } header: {
             Text(title)
         }
@@ -411,26 +426,23 @@ private struct ActionListEditor: View {
     @Binding var actions: [CreatureFeature]
     /// The creature being edited, for attacks whose to-hit comes from an ability.
     let creature: Creature
+    /// Opens the picker of actions already written on the creator's creatures.
+    let onList: () -> Void
 
     var body: some View {
         ThemedSection {
             ForEach(actions.indices, id: \.self) { index in
                 ActionRowEditor(actions: $actions, index: index, creature: creature)
             }
-            Button {
+            AddFeatureRow(noun: "action", idPrefix: "actions", onNew: {
                 var starter = CreatureActionRoll.starter(.attack)
                 starter.attackBonus = creature.attackBonus(using: .str)
                 actions.append(CreatureFeature(name: "", description: "").withRoll(starter))
-            } label: {
-                Label("Add action", systemImage: "plus.circle")
-            }
-            .buttonStyle(.borderless)
-            .contentShape(Rectangle())
-            .accessibilityIdentifier("creatureEditor.actions.add")
+            }, onList: onList)
         } header: {
             Text("Actions")
         } footer: {
-            Text("Attacks and saving throws become buttons that roll in battles. A multiattack rolls several of them in one go.")
+            Text("Attacks and saving throws become buttons that roll in battles. A multiattack rolls several of them in one go. List picks one you've written on another creature or mount.")
         }
     }
 }

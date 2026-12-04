@@ -194,6 +194,72 @@ final class CreaturesUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["creature.detail.effect.Club"].exists)
     }
 
+    /// Adding a trait offers New (write it) or List (pick one already written on another creature). The list has
+    /// a search at the top, and each row shows the name, a + to add it and an arrow that opens its description.
+    func testCreatorPicksATraitFromTheListOfOnesAlreadyWritten() {
+        let app = launch(creator: true, custom: true)
+        addFromMenu("New creature", in: app)
+        let name = app.textFields["creatureEditor.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText("Raptor\n")
+
+        // New writes a trait as before.
+        let newTrait = app.buttons["creatureEditor.traits.new"]
+        scrollTo(newTrait, in: app)
+        newTrait.tap()
+        let traitName = app.textFields["creatureEditor.traits.0.name"]
+        scrollTo(traitName, in: app)
+        traitName.tap()
+        traitName.typeText("Pack Tactics")
+        let traitText = app.descendants(matching: .any)["creatureEditor.traits.0.description"]
+        traitText.tap()
+        traitText.typeText("Advantage when an ally is within 5 ft.")
+        app.buttons["keyboard.done"].tap()
+        app.buttons["creatureEditor.save"].tap()
+        let closed = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: name)
+        wait(for: [closed], timeout: 5)
+
+        // A second creature picks it from the list.
+        addFromMenu("New creature", in: app)
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        let list = app.buttons["creatureEditor.traits.list"]
+        scrollTo(list, in: app)
+        list.tap()
+        let search = app.textFields["featurePicker.search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("pack")
+        let expand = app.buttons["featurePicker.expand.Pack Tactics"]
+        XCTAssertTrue(expand.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.descendants(matching: .any)["featurePicker.description.Pack Tactics"].exists)
+        expand.tap()
+        XCTAssertTrue(app.staticTexts["Advantage when an ally is within 5 ft."].waitForExistence(timeout: 5))
+
+        // A search that matches nothing says so.
+        search.tap()
+        search.typeText("zzz")
+        XCTAssertTrue(app.descendants(matching: .any)["featurePicker.noMatches"].waitForExistence(timeout: 5))
+        app.buttons["featurePicker.clear"].tap()
+
+        let add = app.buttons["featurePicker.add.Pack Tactics"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.tap()
+        XCTAssertEqual(add.label, "Pack Tactics added")
+        app.buttons["featurePicker.done"].tap()
+
+        let picked = app.textFields["creatureEditor.traits.0.name"]
+        XCTAssertTrue(picked.waitForExistence(timeout: 5))
+        XCTAssertEqual(picked.value as? String, "Pack Tactics")
+
+        // Nobody has written a reaction yet, so that list says how to start one.
+        let reactions = app.buttons["creatureEditor.reactions.list"]
+        scrollTo(reactions, in: app)
+        reactions.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["featurePicker.empty"].waitForExistence(timeout: 5))
+        app.buttons["featurePicker.done"].tap()
+    }
+
     func testCreatorRenamesAnSRDCreature() {
         let app = launch(creator: true)
         search("Goblin", in: app)
