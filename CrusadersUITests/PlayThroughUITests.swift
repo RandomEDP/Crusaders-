@@ -12,7 +12,7 @@ final class PlayThroughUITests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-        app = XCUIApplication()
+        app = XCUIApplication.forTesting()
     }
 
     // MARK: - The player's evening
@@ -275,7 +275,10 @@ final class PlayThroughUITests: XCTestCase {
         // Back in the campaign, the DM narrates to Sam alone.
         // The battle screen has its own Battle / Chat switch, so go back until the campaign's tabs show.
         let combatTab = app.buttons["Combat"]
-        for _ in 0..<4 where !(combatTab.exists && combatTab.isHittable) { app.tapBack() }
+        for _ in 0..<4 {
+            guard !(combatTab.exists && combatTab.isHittable) else { break }
+            app.tapBack()
+        }
         tap(app.buttons["Chat"])
         tap(app.buttons["chat.channel.whisper-ui-test-player"])
         tap(app.buttons["chat.narrate"])
@@ -317,7 +320,10 @@ final class PlayThroughUITests: XCTestCase {
     /// Back to the home screen (on a big display, home is a sidebar that's always showing).
     private func goHome() {
         let home = app.buttons["home.campaigns"]
-        for _ in 0..<5 where !(home.exists && home.isHittable) { app.tapBack() }
+        for _ in 0..<5 {
+            guard !(home.exists && home.isHittable) else { break }
+            app.tapBack()
+        }
         XCTAssertTrue(home.waitForExistence(timeout: 5))
     }
 
@@ -325,7 +331,8 @@ final class PlayThroughUITests: XCTestCase {
     private func scrollTo(_ element: XCUIElement, upwards: Bool = false,
                           file: StaticString = #filePath, line: UInt = #line) {
         let (start, end): (CGFloat, CGFloat) = upwards ? (0.35, 0.7) : (0.75, 0.4)
-        for _ in 0..<20 where !(element.exists && element.isHittable) {
+        for _ in 0..<20 {
+            guard !(element.exists && element.isHittable) else { break }
             let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: start))
             from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: end)))
         }

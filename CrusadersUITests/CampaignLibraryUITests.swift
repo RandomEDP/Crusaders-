@@ -6,7 +6,7 @@ final class CampaignLibraryUITests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-        app = XCUIApplication()
+        app = XCUIApplication.forTesting()
     }
 
     func testTheDMStartsANewSessionFromTheChat() {
@@ -145,9 +145,14 @@ final class CampaignLibraryUITests: XCTestCase {
         narrative.tap()
         app.buttons["narrative.addThread"].tap()
         type("The duke's twin", into: "thread.title")
-        app.buttons["thread.session"].tap()
+        // With the keyboard still up, the first tap can go to closing the keyboard instead of
+        // opening the menu, so tap again until the menu is open.
         let sessionTwo = app.buttons["Session 2"]
-        XCTAssertTrue(sessionTwo.waitForExistence(timeout: 5))
+        for _ in 0..<3 {
+            app.buttons["thread.session"].tap()
+            guard !sessionTwo.waitForExistence(timeout: 3) else { break }
+        }
+        XCTAssertTrue(sessionTwo.waitForExistence(timeout: 2))
         sessionTwo.tap()
         app.buttons["thread.save"].tap()
         XCTAssertTrue(element(labelContaining: "The duke's twin").waitForExistence(timeout: 5))
@@ -216,7 +221,8 @@ final class CampaignLibraryUITests: XCTestCase {
 
     private func goHome() {
         let campaigns = app.buttons["home.campaigns"]
-        for _ in 0..<4 where !(campaigns.exists && campaigns.isHittable) {
+        for _ in 0..<4 {
+            guard !(campaigns.exists && campaigns.isHittable) else { break }
             app.tapBack()
         }
         XCTAssertTrue(campaigns.waitForExistence(timeout: 5))
@@ -238,7 +244,8 @@ final class CampaignLibraryUITests: XCTestCase {
 
     private func scrollUntilHittable(_ element: XCUIElement) {
         // Short drags rather than swipes, so the list doesn't fling past the row.
-        for _ in 0..<20 where !(element.exists && element.isHittable) {
+        for _ in 0..<20 {
+            guard !(element.exists && element.isHittable) else { break }
             let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
             from.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55)))
         }

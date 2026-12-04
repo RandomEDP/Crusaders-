@@ -26,59 +26,79 @@ jobs:
         run: python3 -m pip install --quiet numpy scipy
       - name: Run Python script tests
         run: python3 -m unittest discover -s scripts -p 'test_*.py'
-
-  kit-tests:
-    name: CrusadersKit tests
-    # The xcode-27 image has Xcode 27.1 and the iPhone Duo simulator (iOS 27.1).
-    runs-on: xcode-27
-    steps:
-      - uses: actions/checkout@v4
-      - name: Select Xcode 27.1 (fails if missing)
-        run: scripts/require-xcode.sh
       - name: No device, screen or orientation checks in layout code
         run: scripts/check-adaptive-layout.sh
-      - name: Run package tests
-        run: swift test --package-path CrusadersKit
+
+  plan:
+    name: Plan test jobs
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Split the tests over parallel jobs by their last measured times
+        id: plan
+        # GitHub runs at most 5 Mac jobs at once on this plan, so the tests use exactly 5.
+        # Both devices run every test: a regular iPhone, and the foldable, whose outer display is compact
+        # width and inner one regular width and height, so size-class layouts get tested both ways.
+        run: echo "matrix=$(python3 scripts/ci_shards.py --jobs 5 'iPhone 18 Pro' 'iPhone Duo')" >> "$GITHUB_OUTPUT"
 
   app-tests:
-    name: App unit + UI tests (${{ matrix.device }})
+    name: App tests ${{ matrix.job }} (${{ matrix.devices }})
+    needs: plan
     strategy:
       fail-fast: false
-      matrix:
-        # A regular iPhone, and the foldable: its outer display is compact width, the inner one is
-        # regular width and height, so size-class layouts get tested both ways.
-        device: ["iPhone 18 Pro", "iPhone Duo"]
+      # One entry per job: its simulators and -only-testing lists (see scripts/ci_shards.py).
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     # The xcode-27 image has Xcode 27.1 and the iPhone Duo simulator (iOS 27.1).
     runs-on: xcode-27
+    env:
+      PARTS: ${{ matrix.parts }}
     steps:
       - uses: actions/checkout@v4
       - name: Select Xcode 27.1 (fails if missing)
         run: scripts/require-xcode.sh
+      # Every job builds the app itself (about 2 to 3 minutes). Sharing one build meant jobs sat waiting
+      # for it in Mac slots while the job doing the build couldn't get one. The simulator boots only
+      # after the build: booting it during the build made the build 2 to 4 times slower, and booting
+      # two at once starved one runner until it lost contact with GitHub.
       - name: Generate Xcode project
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: |
           brew install xcodegen
           xcodegen generate
-      - name: Pick the ${{ matrix.device }} simulator
-        id: sim
-        run: |
-          # Assigned first so the step fails if the simulator isn't there (echo "$(...)" would hide it).
-          udid=$(scripts/pick-simulator.sh "${{ matrix.device }}")
-          echo "udid=$udid" >> "$GITHUB_OUTPUT"
-      - name: Build and test
+      - name: Build for testing
         run: |
           set -o pipefail
-          # A test that fails gets one more go (the hosted simulators sometimes time out launching the
-          # app or reading the screen). A real bug fails both times, and the log shows every first failure.
-          xcodebuild test \
+          udid=$(scripts/pick-simulator.sh "iPhone 18 Pro")
+          # A simulator destination builds arm64 only; the same build runs on every simulator.
+          xcodebuild build-for-testing \
             -project Crusaders.xcodeproj \
             -scheme Crusaders \
-            -destination "id=${{ steps.sim.outputs.udid }}" \
-            -resultBundlePath TestResults.xcresult \
-            -retry-tests-on-failure -test-iterations 2 \
+            -destination "id=$udid" \
+            -derivedDataPath DerivedData \
             CODE_SIGNING_ALLOWED=NO
+          ln -s DerivedData/Build/Products Products
+      - name: CrusadersKit package tests
+        if: matrix.package_tests
+        run: swift test --package-path CrusadersKit
+      - name: Boot the first simulator
+        # Each later simulator boots when the one before it is done.
+        run: scripts/ci-run-shard.sh boot
+      - name: Test (${{ matrix.tests }} tests, about ${{ matrix.minutes }} min last time)
+        run: scripts/ci-run-shard.sh test
+      - name: Upload test times
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: TestTimes-${{ strategy.job-index }}
+          path: test-times-*.log
+          retention-days: 14
       - name: Upload test results
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: TestResults-${{ matrix.device }}
-          path: TestResults.xcresult
+          name: TestResults-${{ strategy.job-index }}
+          path: TestResults-*.xcresult

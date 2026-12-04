@@ -7,7 +7,7 @@ final class TableSoundsUITests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-        app = XCUIApplication()
+        app = XCUIApplication.forTesting()
         // You're "Dana", DM of "Test Table" with one player, Sam (Thorin).
         app.launchArguments = ["-resetCharacters", "-dmTestCampaign"]
         app.launch()
@@ -29,7 +29,8 @@ final class TableSoundsUITests: XCTestCase {
         let lists = app.collectionViews
         let list = lists.element(boundBy: max(0, lists.count - 1))
         let from = CGVector(dx: 0.5, dy: up ? 0.35 : 0.75), to = CGVector(dx: 0.5, dy: up ? 0.75 : 0.35)
-        for _ in 0..<20 where !(element.exists && element.isHittable) {
+        for _ in 0..<20 {
+            guard !(element.exists && element.isHittable) else { break }
             list.coordinate(withNormalizedOffset: from).press(forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: to))
         }
         XCTAssertTrue(element.exists && element.isHittable, "couldn't scroll to \(element)", file: file, line: line)

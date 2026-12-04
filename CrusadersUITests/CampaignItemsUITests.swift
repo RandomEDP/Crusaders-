@@ -6,7 +6,7 @@ final class CampaignItemsUITests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-        app = XCUIApplication()
+        app = XCUIApplication.forTesting()
         // You're "Dana", DM of "Test Table" with one player, Sam (Thorin).
         app.launchArguments = ["-resetCharacters", "-dmTestCampaign"]
         app.launch()
@@ -20,7 +20,8 @@ final class CampaignItemsUITests: XCTestCase {
     /// Scrolls the list with short drags (a swipe flings past rows) until `element` is on screen.
     private func scrollTo(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         let list = app.collectionViews.firstMatch
-        for _ in 0..<12 where !(element.exists && element.isHittable) {
+        for _ in 0..<12 {
+            guard !(element.exists && element.isHittable) else { break }
             let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
             start.press(forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)))
         }

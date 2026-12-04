@@ -5,7 +5,7 @@ import XCTest
 final class CreaturesUITests: XCTestCase {
     private func launch(creator: Bool, custom: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.forTesting()
         if creator { app.launchArguments.append("-creatorMode") }
         app.launch()
         app.buttons["home.library"].tap()
@@ -93,7 +93,8 @@ final class CreaturesUITests: XCTestCase {
 
     /// Swipes the form up until `element` can be tapped.
     private func scrollTo(_ element: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-        for _ in 0..<15 where !(element.exists && element.isHittable) {
+        for _ in 0..<15 {
+            guard !(element.exists && element.isHittable) else { break }
             let list = app.collectionViews.firstMatch
             list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
                 .press(forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)))
@@ -117,7 +118,8 @@ final class CreaturesUITests: XCTestCase {
         // The initiative modifier sits in Details and starts at the Dexterity modifier (+0).
         let initiative = labelled("Initiative modifier: +0", in: app)
         scrollTo(initiative, in: app)
-        XCTAssertTrue(app.staticTexts["Added to its initiative roll in battles. It follows the Dexterity modifier until you change it."].exists)
+        // The list builds rows as they scroll in, so bring the explanation under it on screen too.
+        scrollTo(app.staticTexts["Added to its initiative roll in battles. It follows the Dexterity modifier until you change it."], in: app)
 
         // The starting Club is set up as an attack, with its to-hit bonus and damage as fields.
         let toHit = labelled("To hit: +2", in: app)
@@ -215,7 +217,7 @@ final class CreaturesUITests: XCTestCase {
 
     func testCreaturesListHasNoAddButtonAndCustomCreaturesSitBelowIt() {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.forTesting()
         app.launchArguments.append("-creatorMode")
         app.launch()
         app.buttons["home.library"].tap()

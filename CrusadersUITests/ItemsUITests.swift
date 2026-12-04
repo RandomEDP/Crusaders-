@@ -4,7 +4,7 @@ import XCTest
 final class ItemsUITests: XCTestCase {
     private func launch(creator: Bool) -> XCUIApplication {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.forTesting()
         if creator { app.launchArguments.append("-creatorMode") }
         app.launch()
         app.buttons["home.library"].tap()

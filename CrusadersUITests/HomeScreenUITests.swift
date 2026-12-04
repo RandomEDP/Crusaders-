@@ -6,7 +6,7 @@ final class HomeScreenUITests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-        app = XCUIApplication()
+        app = XCUIApplication.forTesting()
         // Start every test with no saved characters or campaigns.
         app.launchArguments = ["-resetCharacters", "-inMemoryCampaigns"]
         app.launch()
@@ -85,7 +85,8 @@ final class HomeScreenUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Dara"].waitForExistence(timeout: 5))
 
         let edit = app.buttons["sheet.editDetails"]
-        for _ in 0..<20 where !(edit.exists && edit.isHittable) {
+        for _ in 0..<20 {
+            guard !(edit.exists && edit.isHittable) else { break }
             app.swipeUp()
         }
         edit.tap()
@@ -146,7 +147,8 @@ final class HomeScreenUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Cass"].waitForExistence(timeout: 5))
 
         let addSpells = app.buttons["sheet.spells"]
-        for _ in 0..<15 where !(addSpells.exists && addSpells.isHittable) {
+        for _ in 0..<15 {
+            guard !(addSpells.exists && addSpells.isHittable) else { break }
             app.swipeUp()
         }
         addSpells.tap()
@@ -155,7 +157,8 @@ final class HomeScreenUITests: XCTestCase {
         // but bigger text can push it below the fold, and the list only builds rows that are on screen.
         let row = app.buttons["spells.row.fire-bolt"]
         // Short drags rather than swipes: a swipe flings the list straight past the row.
-        for _ in 0..<15 where !(row.exists && row.isHittable) {
+        for _ in 0..<15 {
+            guard !(row.exists && row.isHittable) else { break }
             let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
             from.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55)))
         }
@@ -257,7 +260,8 @@ final class HomeScreenUITests: XCTestCase {
     private func scrollUntilHittable(_ element: XCUIElement, upwards: Bool = false) {
         // Short drags rather than swipes, so the form doesn't fling past the control.
         let (start, end): (CGFloat, CGFloat) = upwards ? (0.45, 0.65) : (0.75, 0.55)
-        for _ in 0..<20 where !(element.exists && element.isHittable) {
+        for _ in 0..<20 {
+            guard !(element.exists && element.isHittable) else { break }
             let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: start))
             from.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: end)))
         }
@@ -539,7 +543,8 @@ final class HomeScreenUITests: XCTestCase {
     private func goHome() {
         // On a big display (iPhone Duo opened) home is a sidebar that's always showing.
         let campaigns = app.buttons["home.campaigns"]
-        for _ in 0..<4 where !(campaigns.exists && campaigns.isHittable) {
+        for _ in 0..<4 {
+            guard !(campaigns.exists && campaigns.isHittable) else { break }
             app.tapBack()
         }
         XCTAssertTrue(campaigns.waitForExistence(timeout: 5))
