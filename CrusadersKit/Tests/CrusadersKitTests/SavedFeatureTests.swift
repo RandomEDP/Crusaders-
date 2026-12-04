@@ -8,12 +8,13 @@ final class SavedFeatureTests: XCTestCase {
                                      traits: [CreatureFeature(name: "Nimble Escape", description: "Disengage or Hide as a bonus action.")],
                                      reactions: [CreatureFeature(name: "Parry", description: "Adds 2 to its AC.")])
 
-    private func custom(_ name: String, traits: [CreatureFeature] = [], actions: [CreatureFeature] = [],
+    /// Leaving `actions` out keeps the Club every new creature starts with.
+    private func custom(_ name: String, traits: [CreatureFeature] = [], actions: [CreatureFeature]? = nil,
                         reactions: [CreatureFeature] = [], mount: Bool = false) -> Creature {
         var creature = Creature.newCustom(id: "custom-" + name.lowercased())
         creature.name = name
         creature.traits = traits
-        creature.actions = actions
+        if let actions { creature.actions = actions }
         creature.reactions = reactions
         if mount { creature.mount = .default }
         return creature
@@ -80,7 +81,7 @@ final class SavedFeatureTests: XCTestCase {
         let carrion = CreatureFeature(name: "Carrion Consumption", description: "It eats and regains 2d6 hit points.")
         let raptor = custom("Raptor", actions: [bite, carrion])
         let actions = catalog([raptor]).savedFeatures(.action)
-        XCTAssertEqual(actions.map(\.name), ["Bite", "Carrion Consumption", "Club"])
+        XCTAssertEqual(actions.map(\.name), ["Bite", "Carrion Consumption"])
         XCTAssertEqual(actions.first?.roll?.damage, "1d8 + 2")
         XCTAssertNil(actions[1].roll)
     }
