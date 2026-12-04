@@ -30,7 +30,7 @@ DEFAULT_SECONDS = 90.0
 UNIT_TESTS = "CrusadersTests"
 UNIT_TEST_SECONDS = 60.0
 PACKAGE_TEST_SECONDS = 100.0
-SECOND_DEVICE_SECONDS = 150.0
+SECOND_DEVICE_SECONDS = 300.0  # boot it (3 to 5 min, after the first part) + start xcodebuild
 
 CLASS = re.compile(r"^\s*(?:final\s+)?class\s+(\w+)\s*:\s*XCTestCase\b")
 TEST = re.compile(r"^\s*(?:@MainActor\s+)?func\s+(test\w*)\s*\(\s*\)")

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Runs one CI test job's parts (see scripts/ci_shards.py). PARTS is the job's JSON list of
 # {"device": ..., "only_testing": ...}; each part is one simulator.
-#   scripts/ci-run-shard.sh boot   -> starts booting every simulator the job needs (doesn't wait)
-#   scripts/ci-run-shard.sh test   -> waits for them, then runs each part with the shared build
+#   scripts/ci-run-shard.sh boot   -> starts booting the first part's simulator (doesn't wait)
+#   scripts/ci-run-shard.sh test   -> runs each part with the job's build, booting each simulator in turn
+# Only one simulator runs at a time: two booting at once starved a runner until it lost contact.
 # Writes the xcodebuild output to test.log, each device's test times to test-times-<device>.log
 # (for scripts/ci_test_timings.py) and results to TestResults-<n>.xcresult.
 set -euo pipefail
@@ -13,12 +14,10 @@ udid_of() { scripts/pick-simulator.sh "$(jq -r ".[$1].device" <<<"$PARTS")"; }
 
 case "${1:-}" in
   boot)
-    for ((i = 0; i < count; i++)); do
-      udid=$(udid_of "$i")
-      echo "Booting $(jq -r ".[$i].device" <<<"$PARTS") ($udid)"
-      # Returns once the boot has started; the simulator finishes booting while the job does other work.
-      xcrun simctl boot "$udid" 2>&1 || true
-    done
+    udid=$(udid_of 0)
+    echo "Booting $(jq -r ".[0].device" <<<"$PARTS") ($udid)"
+    # Returns once the boot has started; the test step waits for it to finish.
+    xcrun simctl boot "$udid" 2>&1 || true
     ;;
   test)
     xctestrun=$(ls Products/*.xctestrun | head -1)

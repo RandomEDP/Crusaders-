@@ -58,12 +58,14 @@ jobs:
       - uses: actions/checkout@v4
       - name: Select Xcode 27.1 (fails if missing)
         run: scripts/require-xcode.sh
-      - name: Start booting the simulators
-        # They boot (3 to 5 minutes) while the app builds.
-        run: scripts/ci-run-shard.sh boot
-      # Every job builds the app itself (about 3 minutes, while the simulators boot). Sharing one build
-      # meant jobs sat waiting for it in Mac slots while the job doing the build couldn't get one.
+      # Every job builds the app itself (about 2 to 3 minutes). Sharing one build meant jobs sat waiting
+      # for it in Mac slots while the job doing the build couldn't get one. The simulator boots only
+      # after the build: booting it during the build made the build 2 to 4 times slower, and booting
+      # two at once starved one runner until it lost contact with GitHub.
       - name: Generate Xcode project
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: |
           brew install xcodegen
           xcodegen generate
@@ -82,6 +84,9 @@ jobs:
       - name: CrusadersKit package tests
         if: matrix.package_tests
         run: swift test --package-path CrusadersKit
+      - name: Boot the first simulator
+        # Each later simulator boots when the one before it is done.
+        run: scripts/ci-run-shard.sh boot
       - name: Test (${{ matrix.tests }} tests, about ${{ matrix.minutes }} min last time)
         run: scripts/ci-run-shard.sh test
       - name: Upload test times
