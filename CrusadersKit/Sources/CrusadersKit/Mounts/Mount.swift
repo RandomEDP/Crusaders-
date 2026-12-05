@@ -216,6 +216,16 @@ public struct MountState: Identifiable, Hashable, Sendable {
     /// e.g. "13 / 13 HP"
     public var hitPointsText: String { "\(max(0, hitPoints)) / \(mount.maxHitPoints) HP" }
 
+    /// What's in its saddlebags, each item called by its current name in `catalog` (the Library plus the campaign's
+    /// own items), so renaming an item renames it here too. Items no longer in the catalog keep the name they went in with.
+    public func saddlebags(namedFrom catalog: ItemCatalog) -> [InventoryEntry] {
+        saddlebags.map { entry in
+            var entry = entry
+            if let item = catalog.item(id: entry.itemID) { entry.name = item.inventoryName }
+            return entry
+        }
+    }
+
     /// How much its saddlebags weigh, in pounds, from the items' weights in `catalog`. Items with no weight count as 0.
     public func load(catalog: ItemCatalog) -> Double {
         saddlebags.reduce(0) { total, entry in
@@ -384,9 +394,13 @@ extension Campaign {
                 break
             }
         }
-        // A rider who left the campaign is no longer in the saddle.
+        // A rider who left the campaign is no longer in the saddle, and a mount whose controller left goes back
+        // to the DM (so the DM can still edit it or hand it to someone else). If they rejoin, it's theirs again.
         for id in order {
             if let rider = states[id]?.riderID, player(id: rider) == nil { states[id]?.riderID = nil }
+            if let controller = states[id]?.mount.controllerID, player(id: controller) == nil {
+                states[id]?.mount.controllerID = nil
+            }
         }
         return (order.compactMap { states[$0] }, transfers)
     }

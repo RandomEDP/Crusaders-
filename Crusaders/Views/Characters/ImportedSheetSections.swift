@@ -173,7 +173,8 @@ struct ImportedSheetSections: View {
                                     .accessibilityIdentifier("imported.slots.\(level)")
                             }
                         }
-                        ForEach(sheet.spells(atLevel: level), id: \.name) { spell in
+                        // A sheet can list a spell twice (e.g. from two classes), so rows are told apart by position, not name.
+                        ForEach(Array(sheet.spells(atLevel: level).enumerated()), id: \.offset) { _, spell in
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(spell.name)
@@ -221,14 +222,15 @@ struct ImportedSheetSections: View {
 
     private var metamagicSection: some View {
         ThemedSection("Metamagic") {
-            ForEach(sheet.metamagic, id: \.self) { Text($0) }
+            ForEach(Array(sheet.metamagic.enumerated()), id: \.offset) { Text($0.element) }
         }
     }
 
     private var coinsAndEquipmentSection: some View {
         ThemedSection {
             LabeledContent("Coins", value: sheet.coinPurse.text)
-            ForEach(sheet.equipment, id: \.name) { item in
+            // The same item can be listed twice (e.g. one equipped, one carried).
+            ForEach(Array(sheet.equipment.enumerated()), id: \.offset) { _, item in
                 LabeledContent(item.name, value: item.quantity > 1 ? "× \(item.quantity)" : "")
             }
         } header: {

@@ -366,13 +366,16 @@ struct CreatureDropDown: View {
     /// Normal, advantage or disadvantage, then the real-dice-or-app prompt, then the save's total.
     private func chooseHowToSave(_ save: CreatureSave) {
         let name = combatant.name
+        // Its conditions may decide the save: stunned creatures fail Dexterity saves, restrained ones roll with disadvantage.
+        let suggested = combatant.suggestedSaveMode(save.ability)
+        let label = "\(save.label)\(save.isProficient ? " (proficient)" : "")"
         dialogs.present(ThemedDialog(
             title: "\(name): \(save.ability.name) save",
-            message: "\(save.label)\(save.isProficient ? " (proficient)" : "")",
+            message: combatant.savingThrowNote(save.ability).map { "\(label)\n\($0)" } ?? label,
             systemImage: "shield",
-            buttons: RollMode.allCases.map { mode in
+            buttons: ([suggested] + RollMode.allCases.filter { $0 != suggested }).map { mode in
                 DialogButton(title: mode.title, systemImage: mode.systemImage,
-                             role: mode == .normal ? .primary : .standard,
+                             role: mode == suggested ? .primary : .standard,
                              identifier: "battle.saveMode.\(mode.rawValue)") {
                     Task {
                         let title = mode == .normal ? "\(name): \(save.ability.name) save"

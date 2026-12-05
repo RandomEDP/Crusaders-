@@ -74,26 +74,20 @@ struct CloudKitCampaignDirectory: CampaignDirectory {
         for player in try await players(code: code) {
             campaign.addPlayer(player)
         }
-        for change in try await records(type: Self.inventoryType, code: code).compactMap(Self.inventoryChange(from:)) {
-            campaign.apply(change)
-        }
+        let inventory = try await records(type: Self.inventoryType, code: code).compactMap(Self.inventoryChange(from:))
         // Equipment is optional: if the LoadoutChange record type isn't set up yet, campaigns still load.
         let loadoutRecords = (try? await records(type: Self.loadoutType, code: code)) ?? []
-        for change in loadoutRecords.compactMap(Self.loadoutChange(from:)) {
-            campaign.apply(change)
-        }
-        for change in loadoutRecords.compactMap(Self.customItemChange(from:)) {
-            campaign.apply(change)
-        }
-        for change in loadoutRecords.compactMap(Self.portraitChange(from:)) {
-            campaign.apply(change)
-        }
-        for event in ((try? await records(type: Self.combatType, code: code)) ?? []).compactMap(Self.combatEvent(from:)) {
-            campaign.apply(event)
-        }
-        for change in ((try? await records(type: Self.coinType, code: code)) ?? []).compactMap(Self.coinChange(from:)) {
-            campaign.apply(change)
-        }
+        let combat = ((try? await records(type: Self.combatType, code: code)) ?? []).compactMap(Self.combatEvent(from:))
+        let coins = ((try? await records(type: Self.coinType, code: code)) ?? []).compactMap(Self.coinChange(from:))
+        // All the records go in at once and each log is sorted once, so a long campaign still loads quickly.
+        let logs = Campaign(name: campaign.name, joinCode: code, dungeonMaster: campaign.dungeonMaster,
+                            inventoryChanges: inventory,
+                            loadoutChanges: loadoutRecords.compactMap(Self.loadoutChange(from:)),
+                            combatEvents: combat,
+                            coinChanges: coins,
+                            customItemChanges: loadoutRecords.compactMap(Self.customItemChange(from:)),
+                            portraitChanges: loadoutRecords.compactMap(Self.portraitChange(from:)))
+        campaign.mergeLogs(from: logs)
         return campaign
     }
 
