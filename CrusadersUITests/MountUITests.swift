@@ -170,8 +170,9 @@ final class MountUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         row.tap()
 
+        // The uses section is below the fold, and the list only makes rows once they're scrolled to.
+        XCTAssertTrue(app.staticTexts["mount.hp"].waitForExistence(timeout: 5))
         let use = app.buttons["mount.use.Stampede"]
-        XCTAssertTrue(use.waitForExistence(timeout: 5))
         scrollTo(use)
         let left = app.staticTexts["mount.usesLeft.Stampede"]
         XCTAssertEqual(left.label, "2 of 2 left")
