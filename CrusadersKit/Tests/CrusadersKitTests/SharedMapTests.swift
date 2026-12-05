@@ -75,7 +75,8 @@ final class SharedMapTests: XCTestCase {
         XCTAssertTrue(book.maps.isEmpty)
         var big = shared(dmMap())
         big.picture = Data(repeating: 1, count: MapPictureLimits.maxBytes + 1)
-        XCTAssertThrowsError(try WorldMapBook().add(big)) {
+        var empty = WorldMapBook()
+        XCTAssertThrowsError(try empty.add(big)) {
             XCTAssertEqual($0 as? CampaignLibraryError, .pictureTooLarge)
         }
     }
