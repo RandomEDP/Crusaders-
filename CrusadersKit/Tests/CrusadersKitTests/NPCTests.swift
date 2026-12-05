@@ -13,6 +13,7 @@ private func npc(_ name: String, id: String? = nil) -> Creature {
 }
 
 /// NPCs in Library > Custom creatures: their own section, saved as a flag in the creature's payload.
+@MainActor
 final class NPCCreatureTests: XCTestCase {
     func testANewNPCIsAnArmedHumanoidMarkedAsAnNPC() {
         let bram = npc("Sir Bram")
@@ -119,6 +120,8 @@ final class NPCAllyEncounterTests: XCTestCase {
     }
 }
 
+/// A DM and two players sharing one directory.
+@MainActor
 private struct AllyTable {
     let dm: CampaignManager
     let player1: CampaignManager
