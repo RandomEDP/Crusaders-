@@ -573,7 +573,7 @@ private struct ActionRowEditor: View {
         damageFields
         textRow("Extra damage", field(\.extraDamage), prompt: "2d6 (optional)", identifier: "extraDamage")
         if !roll.extraDamage.trimmingCharacters(in: .whitespaces).isEmpty {
-            textRow("Extra damage type", field(\.extraDamageType), prompt: "fire", identifier: "extraDamageType")
+            damageTypePicker("Extra damage type", field(\.extraDamageType), identifier: "extraDamageType")
         }
     }
 
@@ -598,7 +598,26 @@ private struct ActionRowEditor: View {
                 .font(.serif(.caption))
                 .foregroundStyle(Theme.crimson)
         }
-        textRow("Damage type", field(\.damageType), prompt: "slashing", identifier: "damageType")
+        damageTypePicker("Damage type", field(\.damageType), identifier: "damageType")
+    }
+
+    /// A drop-down of the 13 5e damage types. A type written by hand before the drop-down stays as its own
+    /// choice until another is picked, so saved creatures read the same.
+    private func damageTypePicker(_ label: String, _ text: Binding<String>, identifier: String) -> some View {
+        let selection = Binding<String>(get: { DamageTypeChoice.selection(for: text.wrappedValue) },
+                                        set: { text.wrappedValue = $0 })
+        let written = DamageTypeChoice.handWritten(text.wrappedValue)
+        return Picker(label, selection: selection) {
+            Text(DamageTypeChoice.title(for: "")).tag("")
+            ForEach(DamageTypeChoice.all) { type in
+                Text(type.title).tag(type.rawValue)
+            }
+            if let written {
+                Text(DamageTypeChoice.title(for: written)).tag(written)
+            }
+        }
+        .pickerStyle(.menu)
+        .accessibilityIdentifier("\(id).\(identifier)")
     }
 
     /// A count for each of the creature's other attacks.

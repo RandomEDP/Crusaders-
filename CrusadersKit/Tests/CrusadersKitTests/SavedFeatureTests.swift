@@ -53,11 +53,47 @@ final class SavedFeatureTests: XCTestCase {
         XCTAssertEqual(catalog([raptor, wolf]).savedFeatures(.trait).count, 1)
     }
 
-    func testSameNameWithDifferentTextIsListedTwice() {
+    func testSameNameWithDifferentTextIsListedOnceWithTheFullestText() {
         let raptor = custom("Raptor", traits: [packTactics])
-        let wolf = custom("Wolf", traits: [CreatureFeature(name: "Pack Tactics", description: "Its own wording.")])
-        let names = catalog([raptor, wolf]).savedFeatures(.trait).map(\.name)
-        XCTAssertEqual(names, ["Pack Tactics", "Pack Tactics"])
+        let wolf = custom("Wolf", traits: [CreatureFeature(name: "Pack Tactics", description: "Short.")])
+        let listed = catalog([raptor, wolf]).savedFeatures(.trait)
+        XCTAssertEqual(listed.map(\.name), ["Pack Tactics"])
+        XCTAssertEqual(listed.first?.description, packTactics.description)
+    }
+
+    /// Spino's list showed "Battle Trained" three times and both "Mounted combat" and "Mounted Combat".
+    func testNamesDifferingOnlyInCaseOrSpacingAreListedOnce() {
+        let horse = custom("Warhorse", traits: [CreatureFeature(name: "Battle Trained", description: "Doesn't panic in a fight."),
+                                                CreatureFeature(name: "Mounted combat", description: "Rider gets advantage.")], mount: true)
+        let pony = custom("Pony", traits: [CreatureFeature(name: "Battle  Trained", description: "Won't bolt."),
+                                           CreatureFeature(name: "Mounted Combat", description: "Rider gets advantage on melee attacks.")], mount: true)
+        let camel = custom("Camel", traits: [CreatureFeature(name: "battle trained ", description: "Steady when swords are out.")], mount: true)
+        let listed = catalog([horse, pony, camel]).savedFeatures(.trait)
+        XCTAssertEqual(listed.count, 2)
+        XCTAssertEqual(listed.map { $0.name.lowercased() }, ["battle trained", "mounted combat"])
+        XCTAssertEqual(listed.last?.description, "Rider gets advantage on melee attacks.")
+    }
+
+    func testWhichDuplicateIsKeptDoesNotDependOnLoadOrder() {
+        let one = custom("One", traits: [CreatureFeature(name: "Keen Smell", description: "Smells AAA.")])
+        let two = custom("Two", traits: [CreatureFeature(name: "keen smell", description: "Smells BBB.")])
+        XCTAssertEqual(catalog([one, two]).savedFeatures(.trait), catalog([two, one]).savedFeatures(.trait))
+    }
+
+    func testAnActionWithItsRollSetUpBeatsATextOnlyOneOfTheSameName() {
+        let plain = CreatureFeature(name: "Bite", description: "")
+        let first = custom("First", actions: [plain])
+        let second = custom("Second", actions: [bite])
+        let actions = catalog([first, second]).savedFeatures(.action)
+        XCTAssertEqual(actions.map(\.name), ["Bite"])
+        XCTAssertNotNil(actions.first?.roll)
+    }
+
+    func testSameNameInTraitsAndReactionsStaysInEach() {
+        let raptor = custom("Raptor", traits: [CreatureFeature(name: "Dodge", description: "Hard to hit.")],
+                            reactions: [CreatureFeature(name: "Dodge", description: "Steps aside.")])
+        XCTAssertEqual(catalog([raptor]).savedFeatures(.trait).map(\.name), ["Dodge"])
+        XCTAssertEqual(catalog([raptor]).savedFeatures(.reaction).map(\.name), ["Dodge"])
     }
 
     func testNamelessFeaturesAreLeftOutAndNamesAreTidied() {
@@ -137,12 +173,17 @@ final class SavedFeatureTests: XCTestCase {
         XCTAssertEqual(updated.actions.last?.roll?.attackBonus, 9)
     }
 
+    func testACreatureWithTheNameInAnyCaseAlreadyHasIt() {
+        let creature = custom("Alpha", traits: [CreatureFeature(name: "pack  tactics", description: "Other words.")])
+        XCTAssertTrue(SavedFeatures.creature(creature, has: packTactics, as: .trait))
+    }
+
     func testAnAddedAttackCountsAsAddedEvenAfterItsToHitChanged() {
         var strong = custom("Alpha")
         strong.abilities[.str] = 18
         let updated = SavedFeatures.adding(bite, as: .action, to: strong)
-        // Same name, but the line now says +6 rather than +4, so the picker also remembers rows it added itself.
-        XCTAssertFalse(SavedFeatures.creature(updated, has: bite, as: .action))
+        // The line now says +6 rather than +4, but it's the same name, so the row still shows as added.
+        XCTAssertTrue(SavedFeatures.creature(updated, has: bite, as: .action))
         XCTAssertTrue(SavedFeatures.creature(updated, has: updated.actions.last!, as: .action))
     }
 

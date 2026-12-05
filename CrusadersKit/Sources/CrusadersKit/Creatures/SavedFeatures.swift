@@ -38,34 +38,49 @@ extension CreatureFeature {
 
 extension CreatureCatalog {
     /// The traits, actions or reactions the creator has already written on their own creatures and mounts, for
-    /// the "List" picker: one of each (same name and text), alphabetical by name. Nameless ones are left out.
+    /// the "List" picker: one row per name (case and spacing ignored, so "Mounted combat" and "Mounted Combat"
+    /// are one), alphabetical. Where creatures word it differently, the fullest description is kept. Nameless
+    /// ones are left out.
     public func savedFeatures(_ kind: CreatureFeatureKind) -> [CreatureFeature] {
-        var seen = Set<String>()
-        var result: [CreatureFeature] = []
+        var byName: [String: CreatureFeature] = [:]
         for creature in customCreatures {
             for feature in kind.features(of: creature) {
-                let name = feature.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                let name = SavedFeatures.tidy(feature.name)
                 guard !name.isEmpty else { continue }
-                let key = SavedFeatures.key(feature)
-                guard seen.insert(key).inserted else { continue }
                 var tidied = feature
                 tidied.name = name
-                result.append(tidied)
+                let key = SavedFeatures.key(tidied)
+                if let kept = byName[key], !SavedFeatures.isFuller(tidied, than: kept) { continue }
+                byName[key] = tidied
             }
         }
-        return result.sorted {
+        return byName.values.sorted {
             let order = $0.name.localizedStandardCompare($1.name)
-            return order == .orderedSame ? $0.description < $1.description : order == .orderedAscending
+            return order == .orderedSame ? $0.name < $1.name : order == .orderedAscending
         }
     }
 }
 
 /// Searching the "List" picker and adding a picked feature to a creature.
 public enum SavedFeatures {
-    /// Same name (ignoring case and spaces at the ends) and the same text count as one feature.
+    /// The name with spaces at the ends dropped and runs of spaces made one: "  Battle   Trained " is "Battle Trained".
+    static func tidy(_ name: String) -> String {
+        name.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    /// Features with the same name, whatever its case or spacing, count as one.
     static func key(_ feature: CreatureFeature) -> String {
-        feature.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() + "\n"
-            + feature.displayText.trimmingCharacters(in: .whitespacesAndNewlines)
+        tidy(feature.name).lowercased()
+    }
+
+    /// Which of two same-named features the list keeps: the one with more written, then the one with numbers set
+    /// up, then whichever sorts first so the choice doesn't depend on the order creatures load in.
+    static func isFuller(_ candidate: CreatureFeature, than kept: CreatureFeature) -> Bool {
+        let a = candidate.displayText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let b = kept.displayText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if a.count != b.count { return a.count > b.count }
+        if (candidate.roll == nil) != (kept.roll == nil) { return candidate.roll != nil }
+        return (candidate.name, a) < (kept.name, b)
     }
 
     /// The features whose name contains the search (case ignored). A blank search shows them all.
@@ -75,7 +90,7 @@ public enum SavedFeatures {
         return features.filter { $0.name.localizedCaseInsensitiveContains(trimmed) }
     }
 
-    /// Whether the creature already has this feature (same name and text) in that part of its stat block.
+    /// Whether the creature already has a feature by this name (case and spacing ignored) in that part of its stat block.
     public static func creature(_ creature: Creature, has feature: CreatureFeature, as kind: CreatureFeatureKind) -> Bool {
         let wanted = key(feature)
         return kind.features(of: creature).contains { key($0) == wanted }
