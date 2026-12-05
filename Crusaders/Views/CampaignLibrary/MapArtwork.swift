@@ -18,6 +18,20 @@ struct MapPalette {
     }
 
     static let river = Color(red: 0.18, green: 0.42, blue: 0.66)
+
+    /// The wash painted terrain shows in.
+    static func terrainColor(_ terrain: MapTerrain) -> Color {
+        switch terrain {
+        case .open: return .clear
+        case .road: return road
+        case .forest: return Color(red: 0.25, green: 0.5, blue: 0.24)
+        case .hills: return Color(red: 0.62, green: 0.56, blue: 0.3)
+        case .desert: return Color(red: 0.92, green: 0.76, blue: 0.42)
+        case .swamp: return Color(red: 0.38, green: 0.44, blue: 0.28)
+        case .mountains: return Color(red: 0.48, green: 0.43, blue: 0.4)
+        case .water: return Color(red: 0.33, green: 0.55, blue: 0.76)
+        }
+    }
     static let road = Color(red: 0.52, green: 0.34, blue: 0.17)
     static let water = Color(red: 0.55, green: 0.71, blue: 0.82)
 
@@ -76,6 +90,7 @@ struct MapArtworkView: View {
     var selectedID: UUID? = nil
     /// A line still being drawn in the builder.
     var liveStroke: MapStroke? = nil
+    var terrainOpacity = MapDrawingLayer.terrainWash
 
     private var image: UIImage? { map.picture.flatMap(UIImage.init(data:)) }
 
@@ -95,7 +110,7 @@ struct MapArtworkView: View {
             }
             .overlay {
                 MapDrawingLayer(drawing: drawing ?? map.drawing ?? MapDrawing(), shelf: shelf, palette: palette,
-                                selectedID: selectedID, liveStroke: liveStroke)
+                                selectedID: selectedID, liveStroke: liveStroke, terrainOpacity: terrainOpacity)
             }
             .clipped()
     }
@@ -109,11 +124,19 @@ struct MapDrawingLayer: View {
     var selectedID: UUID? = nil
     /// A line still being drawn by a finger.
     var liveStroke: MapStroke? = nil
+    /// How strongly painted terrain shows.
+    var terrainOpacity = MapDrawingLayer.terrainWash
+    static let terrainWash = 0.22
 
     var body: some View {
         GeometryReader { proxy in
             let size = proxy.size
             ZStack(alignment: .topLeading) {
+                if let terrain = drawing.terrain, terrainOpacity > 0 {
+                    Canvas { context, size in drawTerrain(terrain, in: &context, size: size) }
+                        .opacity(terrainOpacity)
+                        .accessibilityHidden(true)
+                }
                 Canvas { context, size in
                     for stroke in drawing.strokes + (liveStroke.map { [$0] } ?? []) {
                         draw(stroke, in: &context, size: size)
@@ -128,6 +151,26 @@ struct MapDrawingLayer: View {
                                     isSelected: asset.id == selectedID)
                         .position(x: asset.position.x * size.width, y: asset.position.y * size.height)
                 }
+            }
+        }
+    }
+
+    /// Painted terrain, one rectangle per run of the same ground along each row.
+    private func drawTerrain(_ grid: MapTerrainGrid, in context: inout GraphicsContext, size: CGSize) {
+        let cellWidth = size.width / CGFloat(grid.columns)
+        let cellHeight = size.height / CGFloat(grid.rows)
+        for row in 0..<grid.rows {
+            var column = 0
+            while column < grid.columns {
+                let ground = grid[column, row]
+                var end = column + 1
+                while end < grid.columns, grid[end, row] == ground { end += 1 }
+                if ground != .open {
+                    let rect = CGRect(x: CGFloat(column) * cellWidth, y: CGFloat(row) * cellHeight,
+                                      width: CGFloat(end - column) * cellWidth + 0.5, height: cellHeight + 0.5)
+                    context.fill(Path(rect), with: .color(MapPalette.terrainColor(ground)))
+                }
+                column = end
             }
         }
     }

@@ -2,8 +2,8 @@ import SwiftUI
 import UIKit
 import CrusadersKit
 
-/// Tap two points on a map to see how far apart they are, and how long the journey takes at the party's speed
-/// (12 hours of travel a day).
+/// Tap two points on a map to see the fastest way between them over its terrain (roads, mountains, rivers
+/// crossed only at bridges...), how far it is, and how long it takes at the party's speed (12 hours of travel a day).
 struct MapMeasureView: View {
     @Environment(\.dismiss) private var dismiss
     let map: WorldMap
@@ -13,14 +13,28 @@ struct MapMeasureView: View {
     @State private var end: MapPoint?
     /// The party's speed, remembered between maps.
     @AppStorage("map.travelSpeed") private var speedText = "3"
+    /// The fastest way between the two points, worked out at 1 mph (times scale with the party's speed).
+    @State private var route: MapRoute?
+    @State private var terrain: MapTerrainMap?
 
     private var aspect: Double {
         map.aspect(pictureAspect: map.picture.flatMap(UIImage.init(data:)).map { Double($0.size.width / max(1, $0.size.height)) })
     }
 
+    /// As the crow flies.
     private var miles: Double? {
         guard let start, let end, let scale = map.scaleMiles else { return nil }
         return MapDistance.miles(from: start, to: end, mapMiles: scale, aspect: aspect)
+    }
+
+    private func findRoute() {
+        guard let start, let end, let scale = map.scaleMiles else {
+            route = nil
+            return
+        }
+        let terrain = self.terrain ?? MapTerrainMap(drawing: map.drawing, aspect: aspect)
+        self.terrain = terrain
+        route = terrain.route(from: start, to: end, mapMiles: scale, mph: 1)
     }
 
     var body: some View {
@@ -55,6 +69,7 @@ struct MapMeasureView: View {
                     Button("Clear", systemImage: "arrow.counterclockwise") {
                         start = nil
                         end = nil
+                        route = nil
                     }
                     .disabled(start == nil)
                     .accessibilityIdentifier("measure.clear")
@@ -70,6 +85,7 @@ struct MapMeasureView: View {
         } else {
             end = point
         }
+        findRoute()
     }
 
     @ViewBuilder
@@ -81,7 +97,15 @@ struct MapMeasureView: View {
                     path.move(to: position(start))
                     path.addLine(to: position(end))
                 }
-                .stroke(Theme.crimson, style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [8, 5]))
+                .stroke(Theme.ink.opacity(0.45), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [4, 4]))
+            }
+            if let route, route.points.count > 1 {
+                Path { path in
+                    path.move(to: position(route.points[0]))
+                    for point in route.points.dropFirst() { path.addLine(to: position(point)) }
+                }
+                .stroke(Theme.crimson, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round, dash: [8, 5]))
+                .accessibilityHidden(true)
             }
             ForEach(Array([start, end].compactMap { $0 }.enumerated()), id: \.offset) { index, point in
                 Circle()
@@ -97,10 +121,19 @@ struct MapMeasureView: View {
 
     private var results: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let miles {
-                Text(MapDistance.format(miles))
+            if let miles, end != nil, route == nil {
+                Text("No way through")
+                    .font(.serifBold(.title2))
+                    .accessibilityIdentifier("measure.noRoute")
+                Text("Water is in the way and there's no bridge. It's \(MapDistance.format(miles)) as the crow flies.")
+                    .font(.serif(.footnote)).foregroundStyle(Theme.inkSoft)
+            } else if let miles, let route {
+                Text(MapDistance.format(route.miles))
                     .font(.serifBold(.title2))
                     .accessibilityIdentifier("measure.distance")
+                Text("by the fastest way · \(MapDistance.format(miles)) as the crow flies")
+                    .font(.serif(.footnote)).foregroundStyle(Theme.inkSoft)
+                    .accessibilityIdentifier("measure.straight")
                 HStack {
                     Text("Party speed")
                     TextField("3", text: $speedText)
@@ -111,11 +144,11 @@ struct MapMeasureView: View {
                     Text("mph")
                 }
                 .font(.serif(.body))
-                if let speed = TravelTime.speed(from: speedText), let time = TravelTime(miles: miles, mph: speed) {
-                    Text(time.description)
+                if let speed = TravelTime.speed(from: speedText) {
+                    Text(TravelTime(totalHours: Int((route.hours / speed).rounded())).description)
                         .font(.serifBold(.headline))
                         .accessibilityIdentifier("measure.time")
-                    Text("At \(speedText.trimmingCharacters(in: .whitespaces)) mph with \(TravelTime.travelHoursPerDay) hours of travel a day, as the crow flies.")
+                    Text("At \(speedText.trimmingCharacters(in: .whitespaces)) mph on roads, slower over rough ground, with \(TravelTime.travelHoursPerDay) hours of travel a day.")
                         .font(.serif(.footnote)).foregroundStyle(Theme.inkSoft)
                 } else {
                     Text("Type the party's speed in miles per hour (mounts and carriages are faster).")
