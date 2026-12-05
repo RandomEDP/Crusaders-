@@ -96,12 +96,15 @@ public struct MapStroke: Identifiable, Hashable, Sendable {
     public var pen: MapPen
     public var size: MapPenSize
     public var points: [MapPoint]
+    /// Hidden from players until the DM reveals it.
+    public var isHidden: Bool
 
-    public init(id: UUID = UUID(), pen: MapPen, size: MapPenSize = .medium, points: [MapPoint]) {
+    public init(id: UUID = UUID(), pen: MapPen, size: MapPenSize = .medium, points: [MapPoint], isHidden: Bool = false) {
         self.id = id
         self.pen = pen
         self.size = size
         self.points = points
+        self.isHidden = isHidden
     }
 
     /// Drops points closer than `MapDrawingLimits.minimumPointSpacing` to the last one kept, so a slow finger
@@ -127,7 +130,7 @@ public struct MapStroke: Identifiable, Hashable, Sendable {
 }
 
 extension MapStroke: Codable {
-    enum CodingKeys: String, CodingKey { case id, pen, size, points }
+    enum CodingKeys: String, CodingKey { case id, pen, size, points, hidden }
 
     /// Points are packed as two 16-bit numbers each (base64 in JSON): about a tenth of the room a list of
     /// decimals would take, and still finer than any screen.
@@ -137,6 +140,7 @@ extension MapStroke: Codable {
         try container.encode(pen, forKey: .pen)
         try container.encode(size, forKey: .size)
         try container.encode(Self.pack(points), forKey: .points)
+        if isHidden { try container.encode(true, forKey: .hidden) }
     }
 
     public init(from decoder: Decoder) throws {
@@ -145,7 +149,8 @@ extension MapStroke: Codable {
             id: (try? container.decode(UUID.self, forKey: .id)) ?? UUID(),
             pen: (try? container.decode(MapPen.self, forKey: .pen)) ?? .coast,
             size: (try? container.decode(MapPenSize.self, forKey: .size)) ?? .medium,
-            points: Self.unpack((try? container.decode(Data.self, forKey: .points)) ?? Data())
+            points: Self.unpack((try? container.decode(Data.self, forKey: .points)) ?? Data()),
+            isHidden: (try? container.decodeIfPresent(Bool.self, forKey: .hidden)) ?? false
         )
     }
 
@@ -188,14 +193,39 @@ public struct MapPlacedAsset: Identifiable, Codable, Hashable, Sendable {
     public var name: String
     public var size: MapItemSize
     public var position: MapPoint
+    /// Hidden from players until the DM reveals it.
+    public var isHidden: Bool
 
     public init(id: UUID = UUID(), source: MapAssetSource, name: String = "", size: MapItemSize = .medium,
-                position: MapPoint) {
+                position: MapPoint, isHidden: Bool = false) {
         self.id = id
         self.source = source
         self.name = name
         self.size = size
         self.position = position
+        self.isHidden = isHidden
+    }
+
+    enum CodingKeys: String, CodingKey { case id, source, name, size, position, hidden }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(id: try container.decode(UUID.self, forKey: .id),
+                  source: try container.decode(MapAssetSource.self, forKey: .source),
+                  name: (try? container.decode(String.self, forKey: .name)) ?? "",
+                  size: (try? container.decode(MapItemSize.self, forKey: .size)) ?? .medium,
+                  position: try container.decode(MapPoint.self, forKey: .position),
+                  isHidden: (try? container.decodeIfPresent(Bool.self, forKey: .hidden)) ?? false)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(source, forKey: .source)
+        try container.encode(name, forKey: .name)
+        try container.encode(size, forKey: .size)
+        try container.encode(position, forKey: .position)
+        if isHidden { try container.encode(true, forKey: .hidden) }
     }
 
     public var isLabel: Bool { source == .label }
@@ -224,14 +254,18 @@ public struct MapDrawing: Codable, Hashable, Sendable {
     public var assets: [MapPlacedAsset]
     /// Ground the DM painted (forest, swamp, water...), which slows or blocks travel. Nil: none painted.
     public var terrain: MapTerrainGrid?
+    /// Regions the DM keeps hidden from players: everything inside is left off the players' map.
+    public var hiddenAreas: [MapHiddenArea]
 
-    public init(strokes: [MapStroke] = [], assets: [MapPlacedAsset] = [], terrain: MapTerrainGrid? = nil) {
+    public init(strokes: [MapStroke] = [], assets: [MapPlacedAsset] = [], terrain: MapTerrainGrid? = nil,
+                hiddenAreas: [MapHiddenArea] = []) {
         self.strokes = strokes
         self.assets = assets
         self.terrain = terrain
+        self.hiddenAreas = hiddenAreas
     }
 
-    enum CodingKeys: String, CodingKey { case strokes, assets, terrain }
+    enum CodingKeys: String, CodingKey { case strokes, assets, terrain, hiddenAreas }
 
     /// Items a newer version of the app added (a kind of asset this version doesn't know) are skipped, not fatal.
     public init(from decoder: Decoder) throws {
@@ -239,11 +273,22 @@ public struct MapDrawing: Codable, Hashable, Sendable {
         self.init(
             strokes: (try? container.decodeIfPresent(Lossy<MapStroke>.self, forKey: .strokes))?.items ?? [],
             assets: (try? container.decodeIfPresent(Lossy<MapPlacedAsset>.self, forKey: .assets))?.items ?? [],
-            terrain: try? container.decodeIfPresent(MapTerrainGrid.self, forKey: .terrain)
+            terrain: try? container.decodeIfPresent(MapTerrainGrid.self, forKey: .terrain),
+            hiddenAreas: (try? container.decodeIfPresent(Lossy<MapHiddenArea>.self, forKey: .hiddenAreas))?.items ?? []
         )
     }
 
-    public var isEmpty: Bool { strokes.isEmpty && assets.isEmpty && (terrain?.isEmpty ?? true) }
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(strokes, forKey: .strokes)
+        try container.encode(assets, forKey: .assets)
+        try container.encodeIfPresent(terrain, forKey: .terrain)
+        if !hiddenAreas.isEmpty { try container.encode(hiddenAreas, forKey: .hiddenAreas) }
+    }
+
+    public var isEmpty: Bool {
+        strokes.isEmpty && assets.isEmpty && (terrain?.isEmpty ?? true) && hiddenAreas.isEmpty
+    }
 
     /// About how many bytes the drawing takes in its iCloud record (JSON with base64 points). Errs high.
     public var estimatedBytes: Int {
@@ -254,7 +299,8 @@ public struct MapDrawing: Codable, Hashable, Sendable {
         }
         let assetBytes = assets.reduce(0) { $0 + 260 + $1.name.utf8.count * 6 }
         let terrainBytes = terrain.map { $0.isEmpty ? 0 : $0.estimatedBytes } ?? 0
-        return strokeBytes + assetBytes + terrainBytes + 40
+        let areaBytes = hiddenAreas.reduce(0) { $0 + 260 + $1.name.utf8.count * 6 }
+        return strokeBytes + assetBytes + terrainBytes + areaBytes + 40
     }
 
     public func asset(id: UUID) -> MapPlacedAsset? {
@@ -325,6 +371,7 @@ public struct MapDrawing: Codable, Hashable, Sendable {
     public mutating func removeItem(_ id: UUID) {
         strokes.removeAll { $0.id == id }
         assets.removeAll { $0.id == id }
+        hiddenAreas.removeAll { $0.id == id }
     }
 
     /// Takes off every placed copy of one of the DM's imported assets (when they delete it from their shelf).
