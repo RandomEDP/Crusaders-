@@ -144,7 +144,9 @@ final class SoundBoardTests: XCTestCase {
     func testEveryDamageTypeAndSchoolHasAFallback() {
         XCTAssertFalse(builtInSounds.isEmpty)
         for type in DamageType.allCases where type != .none {
-            XCTAssertTrue(builtInSounds.contains("damage-\(type.rawValue)"), type.rawValue)
+            // A house damage type with no sound of its own plays its 5e stand-in's.
+            let sound = builtInSounds.contains("damage-\(type.rawValue)") ? type : type.soundStandIn
+            XCTAssertTrue(sound.map { builtInSounds.contains("damage-\($0.rawValue)") } ?? false, type.rawValue)
         }
         for school in Set(RulesCatalog.srd.spells.map(\.school)) {
             XCTAssertTrue(builtInSounds.contains("school-\(SoundBoard.slug(school))"), school)
