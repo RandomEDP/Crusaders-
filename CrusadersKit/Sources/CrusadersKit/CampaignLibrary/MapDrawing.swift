@@ -143,7 +143,7 @@ extension MapStroke: Codable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init(
             id: (try? container.decode(UUID.self, forKey: .id)) ?? UUID(),
-            pen: (try? container.decode(MapPen.self, forKey: .pen)) ?? .ink,
+            pen: (try? container.decode(MapPen.self, forKey: .pen)) ?? .coast,
             size: (try? container.decode(MapPenSize.self, forKey: .size)) ?? .medium,
             points: Self.unpack((try? container.decode(Data.self, forKey: .points)) ?? Data())
         )
