@@ -267,7 +267,7 @@ public final class CampaignManager {
         } catch {
             throw CampaignError.directoryUnavailable
         }
-        book.upsert(updated)
+        keep(updated)
         persist()
         return updated
     }
@@ -317,7 +317,7 @@ public final class CampaignManager {
         } catch {
             throw CampaignError.directoryUnavailable
         }
-        book.upsert(updated)
+        keep(updated)
         persist()
         return updated
     }
@@ -337,7 +337,7 @@ public final class CampaignManager {
         } catch {
             throw CampaignError.directoryUnavailable
         }
-        book.upsert(updated)
+        keep(updated)
         persist()
         return updated
     }
@@ -390,7 +390,7 @@ public final class CampaignManager {
         } catch {
             throw CampaignError.directoryUnavailable
         }
-        book.upsert(updated)
+        keep(updated)
         persist()
         return updated
     }
@@ -545,7 +545,7 @@ public final class CampaignManager {
         } catch {
             throw CampaignError.directoryUnavailable
         }
-        book.upsert(updated)
+        keep(updated)
         persist()
         return updated
     }
@@ -564,7 +564,7 @@ public final class CampaignManager {
         } catch {
             throw CampaignError.directoryUnavailable
         }
-        book.upsert(updated)
+        keep(updated)
         persist()
         return updated
     }
@@ -576,9 +576,8 @@ public final class CampaignManager {
         for code in book.campaigns.map(\.joinCode) {
             do {
                 if let latest = try await directory.campaign(forJoinCode: code) {
-                    // A fetch that started before one of our own saves can land after it; never go backwards.
-                    if let saved = book.campaign(code: code), latest.logCount < saved.logCount { continue }
-                    book.upsert(latest)
+                    // A fetch that started before one of our own saves can land after it: `keep` never goes backwards.
+                    keep(latest)
                 } else if let gone = book.campaign(code: code), role(in: gone) == .player {
                     book.leave(code: code)
                     endedCampaigns.append(gone.name)
@@ -642,7 +641,7 @@ public final class CampaignManager {
         } catch {
             throw CampaignError.directoryUnavailable
         }
-        book.upsert(updated)
+        keep(updated)
         persist()
         return updated
     }
@@ -652,11 +651,24 @@ public final class CampaignManager {
     public func refresh(code: String) async {
         guard book.contains(code: code),
               let latest = try? await directory.campaign(forJoinCode: code) else { return }
-        guard let saved = book.campaign(code: code), latest != saved else { return }
-        // A fetch that started before one of our own saves can land after it; never go backwards.
-        guard latest.logCount >= saved.logCount else { return }
-        book.upsert(latest)
+        guard let saved = book.campaign(code: code) else { return }
+        // A fetch that started before one of our own saves can land after it: keep what this phone already has,
+        // and still take everything new from the other phones.
+        var merged = latest
+        merged.mergeLogs(from: saved)
+        guard merged != saved else { return }
+        book.upsert(merged)
         persist()
+    }
+
+    /// Saves the latest copy of a campaign on this phone without losing any change the phone already had.
+    /// iCloud's search can lag a few seconds behind a save, so a copy fetched straight after one may be missing
+    /// changes made a moment before (e.g. the first half of moving items out of the saddlebags). The logs only
+    /// grow, so both copies' changes are kept; the name and party list come from the latest copy.
+    private func keep(_ latest: Campaign) {
+        var merged = latest
+        if let saved = book.campaign(code: latest.joinCode) { merged.mergeLogs(from: saved) }
+        book.upsert(merged)
     }
 
     /// Removes a campaign from this phone.

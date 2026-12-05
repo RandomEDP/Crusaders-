@@ -185,6 +185,42 @@ extension Combatant {
 
     public var speedIsZero: Bool { conditions.contains { $0.condition.effects.speedZero } }
 
+    /// The 5e conditions that make a creature fail Strength and Dexterity saves without rolling.
+    static let failsStrengthAndDexteritySaves: Set<String> = ["paralyzed", "petrified", "stunned", "unconscious"]
+    /// The 5e conditions that give disadvantage on Dexterity saves.
+    static let hindersDexteritySaves: Set<String> = ["restrained"]
+
+    /// Its conditions that make it fail this saving throw automatically, e.g. ["Stunned"] for a Dexterity save.
+    public func conditionsFailingSave(_ ability: Ability) -> [String] {
+        guard ability == .str || ability == .dex else { return [] }
+        return conditions.filter { Self.failsStrengthAndDexteritySaves.contains($0.condition.id) }.map(\.condition.name)
+    }
+
+    /// Its conditions that give this saving throw disadvantage, e.g. ["Restrained"] for a Dexterity save.
+    public func conditionsHinderingSave(_ ability: Ability) -> [String] {
+        guard ability == .dex else { return [] }
+        return conditions.filter { Self.hindersDexteritySaves.contains($0.condition.id) }.map(\.condition.name)
+    }
+
+    /// How its conditions suggest rolling this save: disadvantage while restrained (Dexterity), otherwise normally.
+    public func suggestedSaveMode(_ ability: Ability) -> RollMode {
+        conditionsHinderingSave(ability).isEmpty ? .normal : .disadvantage
+    }
+
+    /// What its conditions do to this save, for the roll dialog, e.g. "Stunned: it fails Dexterity saves
+    /// automatically." Nil when they do nothing to it.
+    public func savingThrowNote(_ ability: Ability) -> String? {
+        let failing = conditionsFailingSave(ability)
+        if !failing.isEmpty {
+            return "\(failing.joined(separator: ", ")): it fails \(ability.name) saves automatically."
+        }
+        let hindering = conditionsHinderingSave(ability)
+        if !hindering.isEmpty {
+            return "\(hindering.joined(separator: ", ")): disadvantage on \(ability.name) saves is suggested."
+        }
+        return nil
+    }
+
     /// The conditions stopping it acting, e.g. "Stunned". Nil when it can act.
     public var cantActReason: String? {
         let names = conditions.filter(\.condition.effects.cantAct).map(\.condition.name)

@@ -171,6 +171,8 @@ struct WorldMapDetailView: View {
                         .submitLabel(.done)
                         .onSubmit(rename)
                         .onAppear { newTitle = map.title }
+                        // The keyboard's Done button, tapping outside or going back don't submit, so save then too.
+                        .onDisappear(perform: renameIfChanged)
                         .accessibilityIdentifier("map.title")
                     if let picture = map.picture, let image = UIImage(data: picture) {
                         PinnedMapImage(image: image, places: map.places, isPinning: isPinning) { x, y in
@@ -288,6 +290,13 @@ struct WorldMapDetailView: View {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// Renames the map if the name was changed but never submitted with Return.
+    private func renameIfChanged() {
+        let title = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, let map = model.maps(of: owner).map(id: mapID), title != map.title else { return }
+        rename()
     }
 
     private func rename() {

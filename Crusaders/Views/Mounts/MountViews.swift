@@ -590,7 +590,8 @@ struct MountDetailView: View {
             if state.saddlebags.isEmpty {
                 Text("Empty").foregroundStyle(Theme.inkSoft).accessibilityIdentifier("saddlebags.empty")
             }
-            ForEach(state.saddlebags) { entry in
+            // Named from the Library and the campaign's items, so a renamed item shows its new name here too.
+            ForEach(state.saddlebags(namedFrom: catalog)) { entry in
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(entry.quantity > 1 ? "\(entry.name) ×\(entry.quantity)" : entry.name)
