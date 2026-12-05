@@ -103,7 +103,8 @@ public enum DamageType: String, Codable, CaseIterable, Identifiable, Sendable {
     /// Crusaders' own damage types.
     public static let houseRules: [DamageType] = [.aqua, .botanic, .demonic, .divine, .rock, .wind]
 
-    /// For a house damage type with no sound of its own yet, the 5e type whose sound plays instead.
+    /// For a house damage type, a similar 5e type whose sound plays if its own sound is ever missing (each ships
+    /// with its own built-in sound, so this is only a safety net).
     public var soundStandIn: DamageType? {
         switch self {
         case .aqua: return .cold

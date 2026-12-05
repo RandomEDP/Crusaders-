@@ -471,6 +471,82 @@ def d_thunder(rng):
     return reverb(mix(rumble, thud(40, 0.8, 0.6, rng)), 0.3, 1.3)
 
 
+# Crusaders' own damage types (Spino's house rules). Each has its own sound, not a borrowed 5e one.
+
+
+@sound("damage-aqua", "Aqua", "Damage types")
+def d_aqua(rng):
+    """A wave: a rising rush of surf that crashes, then drips and bubbles."""
+    s = 1.3
+    n = int(s * RATE)
+    surf = sweep_filter(pink(s, rng), 300, 2200, "lowpass", 0.8) * swell(n, 0.35, 1.6) * 2.0
+    crash = bandpass(noise(0.6, rng), 800, 5000) * perc(int(0.6 * RATE), 0.01, 0.5) * 0.6
+    track = place(surf, crash, 0.42)
+    track = place(track, bubbles(0.8, rng, 14, 400, 1100) * 0.7, 0.5)
+    return reverb(track, 0.3)
+
+
+@sound("damage-botanic", "Botanic", "Damage types")
+def d_botanic(rng):
+    """Vines: creaking wood, a rustle of leaves and a whip-crack of a lashing tendril."""
+    s = 1.1
+    n = int(s * RATE)
+    creak = saw(glide(95, 140, s) * (1 + 0.04 * np.sin(2 * np.pi * 9 * t_axis(s))), s, 18)
+    creak = bandpass(creak, 300, 1800) * swell(n, 0.5) * 0.5
+    leaves = crackle(s, rng, 140, 2500) * swell(n, 0.3) * 0.9
+    lash = swish(0.22, rng, 1500, 7000)
+    track = place(mix(creak, leaves), lash, 0.55, 1.1)
+    track = place(track, thud(180, 0.15, 0.8, rng) * 0.5, 0.74)
+    return reverb(track, 0.2)
+
+
+@sound("damage-demonic", "Demonic", "Damage types")
+def d_demonic(rng):
+    """Hellish: a low snarl over a dissonant tritone drone and a burst of flame."""
+    s = 1.4
+    n = int(s * RATE)
+    drone = (saw(glide(55, 49, s), s, 16) + saw(glide(77.78, 69.3, s), s, 16)) * 0.5
+    drone = lowpass(drone, 700) * swell(n, 0.45)
+    snarl = growl(0.9, rng, 58) * 0.7
+    flare = fire_roar(0.6, rng, 0.8) * 0.6
+    return reverb(soft_clip(place(place(drone, snarl, 0.15), flare, 0.35), 1.6), 0.35, 1.2)
+
+
+@sound("damage-divine", "Divine", "Damage types")
+def d_divine(rng):
+    """Holy: a struck temple bell over a bright open fifth, with a high halo."""
+    s = 1.6
+    n = int(s * RATE)
+    toll = bell(392, s, decay=1.4, brightness=0.8) * 1.2
+    fifth = chord([392, 587.33, 783.99], s, lambda f, d: sine(f * (1 + 0.003 * np.sin(2 * np.pi * 4 * t_axis(d))), d),
+                  swell(n, 0.25)) * 0.6
+    halo = sine(1567.98, s) * swell(n, 0.5) * 0.12
+    return reverb(mix(toll, fifth, halo, shimmer(s, rng, 3000, 6, 0.6, 0.4) * 0.3), 0.45, 1.3)
+
+
+@sound("damage-rock", "Rock", "Damage types")
+def d_rock(rng):
+    """Stone: a heavy impact followed by tumbling rubble and grit."""
+    s = 1.0
+    impact = thud(55, 0.6, 1.0, rng) * 1.4
+    track = place(silence(s), impact, 0.0)
+    for _ in range(9):
+        f = rng.uniform(120, 340)
+        track = place(track, thud(f, 0.12, 0.9, rng) * rng.uniform(0.2, 0.5), rng.uniform(0.12, 0.75))
+    grit = bandpass(pink(s, rng), 400, 2500) * perc(int(s * RATE), 0.01, 0.8) * 0.6
+    return reverb(mix(track, grit), 0.15)
+
+
+@sound("damage-wind", "Wind", "Damage types")
+def d_wind(rng):
+    """A gale: a howling gust that swoops up and away, with a whistle on top."""
+    s = 1.3
+    n = int(s * RATE)
+    gust = sweep_filter(pink(s, rng), 250, 1400, "bandpass", 2.0) * swell(n, 0.45, 1.3) * 3.0
+    whistle = sine(glide(700, 1300, s) * (1 + 0.02 * np.sin(2 * np.pi * 3 * t_axis(s))), s) * swell(n, 0.55) * 0.12
+    return reverb(mix(gust, whistle, whoosh(0.7, rng, 500, 3500) * 0.5), 0.3)
+
+
 @sound("generic-healing", "Healing", "General")
 def g_healing(rng):
     s = 1.4

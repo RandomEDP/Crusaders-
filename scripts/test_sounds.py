@@ -53,6 +53,19 @@ class ShippedSoundsTests(unittest.TestCase):
         shipped = {f[:-4] for f in os.listdir(SOUNDS_DIR) if f.endswith(".m4a")}
         self.assertEqual(shipped, set(names), "Leftover sound files")
 
+    def test_every_damage_type_in_the_app_has_its_own_sound(self):
+        # Reads the DamageType cases from the app's code, so a damage type added later must come with a sound.
+        with open(os.path.join(ROOT, "CrusadersKit", "Sources", "CrusadersKit", "Item.swift")) as f:
+            source = f.read()
+        enum = source[source.index("public enum DamageType"):]
+        enum = enum[:enum.index("public var id")]
+        types = [t for line in re.findall(r"^\s*case ([a-z, ]+)$", enum, re.M) for t in line.replace(" ", "").split(",")]
+        self.assertIn("aqua", types)
+        names = {s["name"] for s in self.manifest["sounds"]}
+        for t in types:
+            if t != "none":
+                self.assertIn(f"damage-{t}", names, t)
+
     def test_every_effect_is_short_and_titled(self):
         for sound in self.manifest["sounds"]:
             self.assertTrue(sound["title"])

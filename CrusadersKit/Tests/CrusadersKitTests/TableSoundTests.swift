@@ -141,12 +141,19 @@ final class SoundBoardTests: XCTestCase {
         }
     }
 
+    func testHouseDamageTypesPlayTheirOwnBuiltInSound() {
+        let board = SoundBoard.standard(available: builtInSounds)
+        for type in DamageType.houseRules {
+            XCTAssertEqual(board.mainSound(for: .init(action: .attack, name: "Mystery Strike", actor: "Someone", damageType: type)),
+                           "damage-\(type.rawValue)", type.rawValue)
+        }
+    }
+
     func testEveryDamageTypeAndSchoolHasAFallback() {
         XCTAssertFalse(builtInSounds.isEmpty)
         for type in DamageType.allCases where type != .none {
-            // A house damage type with no sound of its own plays its 5e stand-in's.
-            let sound = builtInSounds.contains("damage-\(type.rawValue)") ? type : type.soundStandIn
-            XCTAssertTrue(sound.map { builtInSounds.contains("damage-\($0.rawValue)") } ?? false, type.rawValue)
+            // Every damage type, Crusaders' own included, has a sound of its own: no borrowed 5e sounds.
+            XCTAssertTrue(builtInSounds.contains("damage-\(type.rawValue)"), type.rawValue)
         }
         for school in Set(RulesCatalog.srd.spells.map(\.school)) {
             XCTAssertTrue(builtInSounds.contains("school-\(SoundBoard.slug(school))"), school)
