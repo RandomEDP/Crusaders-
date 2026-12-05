@@ -372,19 +372,17 @@ struct MapSharingSection: View {
         let hidden = map.drawing?.hiddenItems(shelf: model.mapAssetShelf) ?? []
         ThemedSection {
             if let campaign {
-                Menu {
-                    ForEach(campaign.chatChannels(for: manager.me.id)) { channel in
-                        Button(channel == .party ? "Everyone (party chat)" : campaign.chatTitle(channel, for: manager.me.id)) {
-                            run { try await model.sendMap(map.id, code: code, to: channel) }
-                                done: { "Sent to \(channel == .party ? "the party chat" : campaign.chatTitle(channel, for: manager.me.id))." }
-                        }
-                        .accessibilityIdentifier("map.send.\(channel.id)")
+                ForEach(campaign.chatChannels(for: manager.me.id)) { channel in
+                    let place = channel == .party ? "the party chat" : campaign.chatTitle(channel, for: manager.me.id)
+                    Button {
+                        run { try await model.sendMap(map.id, code: code, to: channel) } done: { "Sent to \(place)." }
+                    } label: {
+                        Label(channel == .party ? "Send to everyone (party chat)" : "Send only to \(place.replacingOccurrences(of: "Private: ", with: ""))",
+                              systemImage: channel == .party ? "paperplane" : "lock")
                     }
-                } label: {
-                    Label("Send to players", systemImage: "paperplane")
+                    .disabled(isSending)
+                    .accessibilityIdentifier("map.send.\(channel.id)")
                 }
-                .disabled(isSending)
-                .accessibilityIdentifier("map.send")
                 if !map.sharedTo.isEmpty {
                     Text("Sent to: " + map.sharedTo.map { $0 == .party ? "Party" : campaign.chatTitle($0, for: manager.me.id) }
                         .joined(separator: ", "))

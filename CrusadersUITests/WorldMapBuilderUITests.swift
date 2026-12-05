@@ -132,11 +132,9 @@ final class WorldMapBuilderUITests: XCTestCase {
             .matching(NSPredicate(format: "label CONTAINS %@", "Cursed Wood")).count, 0)
 
         // Send it to the party chat.
-        let send = app.buttons["map.send"]
-        scrollUntilHittable(send)
-        send.tap()
         let everyone = app.buttons["map.send.party"]
         XCTAssertTrue(everyone.waitForExistence(timeout: 5))
+        scrollUntilHittable(everyone)
         everyone.tap()
         let status = app.staticTexts["map.sendStatus"]
         XCTAssertTrue(status.waitForExistence(timeout: 10))
