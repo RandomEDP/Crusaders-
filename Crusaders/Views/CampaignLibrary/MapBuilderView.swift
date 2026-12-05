@@ -1,0 +1,707 @@
+import SwiftUI
+import PhotosUI
+import UIKit
+import CrusadersKit
+
+/// The DM's map builder: pick a background and scale, place assets (built-in or imported) with optional names,
+/// draw coasts, rivers, roads and borders, erase, move, undo. Nothing is saved until Save.
+struct MapBuilderView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let owner: MapOwner
+    let map: WorldMap
+
+    enum Tool: String, CaseIterable, Identifiable {
+        case map, assets, draw, terrain, erase, select
+        var id: String { rawValue }
+
+        var label: String {
+            switch self {
+            case .map: return "Map"
+            case .assets: return "Assets"
+            case .draw: return "Draw"
+            case .terrain: return "Terrain"
+            case .erase: return "Erase"
+            case .select: return "Move"
+            }
+        }
+
+        var systemImage: String {
+            switch self {
+            case .map: return "slider.horizontal.3"
+            case .assets: return "building.columns"
+            case .draw: return "pencil.tip"
+            case .terrain: return "mountain.2"
+            case .erase: return "eraser"
+            case .select: return "hand.point.up.left"
+            }
+        }
+    }
+
+    /// What the next tap on the map places.
+    enum Choice: Hashable {
+        case builtIn(MapAssetKind)
+        case custom(UUID)
+        case label
+    }
+
+    @State private var session: MapDrawingSession
+    @State private var background: MapBackground?
+    @State private var scaleMiles: Double
+    @State private var tool: Tool = .assets
+    @State private var choice: Choice?
+    @State private var style = 0
+    @State private var itemSize: MapItemSize = .medium
+    @State private var pen: MapPen = .coast
+    @State private var penSize: MapPenSize = .medium
+    @State private var liveStroke: MapStroke?
+    @State private var ground: MapTerrain = .forest
+    @State private var brush: Double = 0.03
+    @State private var lastPaint: MapPoint?
+    @State private var selectedID: UUID?
+    @State private var nameDraft = ""
+    @State private var labelText = ""
+    @State private var dragTarget: UUID?
+    @State private var dragIsMove = false
+    @State private var errorMessage: String?
+    @State private var pickedPhoto: PhotosPickerItem?
+    @State private var pendingImport: PendingImport?
+    @State private var confirmingDiscard = false
+    @State private var deletingAsset: MapCustomAsset?
+
+    init(owner: MapOwner, map: WorldMap) {
+        self.owner = owner
+        self.map = map
+        _session = State(initialValue: MapDrawingSession(drawing: map.drawing ?? MapDrawing()))
+        _background = State(initialValue: map.background ?? (map.picture == nil ? .parchment : nil))
+        _scaleMiles = State(initialValue: map.scaleMiles ?? MapScale.defaultMiles)
+    }
+
+    private var assetSet: MapAssetSet { MapScale.assetSet(forMiles: scaleMiles) }
+    private var mapAspect: Double {
+        map.aspect(pictureAspect: map.picture.flatMap(UIImage.init(data:)).map { Double($0.size.width / max(1, $0.size.height)) })
+    }
+    private var hasChanges: Bool {
+        session.drawing != (map.drawing ?? MapDrawing()) || background != map.background || scaleMiles != map.scaleMiles
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                canvas
+                Divider()
+                panel
+            }
+            .navigationTitle(map.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .parchmentScreen()
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", systemImage: "xmark") {
+                        if hasChanges { confirmingDiscard = true } else { dismiss() }
+                    }
+                    .accessibilityIdentifier("mapBuilder.cancel")
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { save() }
+                        .accessibilityIdentifier("mapBuilder.save")
+                }
+            }
+            .themedDialog(isPresented: $confirmingDiscard) {
+                ThemedDialog(title: "Throw away your changes?", message: "Everything since you opened the builder is lost.",
+                             systemImage: "trash",
+                             buttons: [DialogButton(title: "Throw away", role: .destructive, identifier: "mapBuilder.discard") {
+                                 dismiss()
+                             }])
+            }
+            .themedDialog(isPresented: Binding(get: { deletingAsset != nil }, set: { if !$0 { deletingAsset = nil } })) {
+                let asset = deletingAsset
+                return ThemedDialog(title: "Delete \(asset?.name ?? "this asset")?",
+                                    message: "It comes off your shelf and off every map it's on.", systemImage: "trash",
+                                    buttons: [DialogButton(title: "Delete asset", role: .destructive) {
+                                        if let asset { deleteCustomAsset(asset) }
+                                    }])
+            }
+            .sheet(item: $pendingImport) { pending in
+                MapAssetImportSheet(prepared: pending.prepared, startingSet: assetSet) { name, sets in
+                    let asset = try model.importMapAsset(name: name, picture: pending.prepared.png,
+                                                         clearBackground: pending.prepared.clearBackground, sets: sets)
+                    if asset.sets.contains(assetSet) { choice = .custom(asset.id) }
+                }
+                .dialogHost()
+            }
+            .onChange(of: pickedPhoto) { _, item in
+                guard let item else { return }
+                load(item)
+            }
+            .onChange(of: assetSet) { _, set in
+                if let choice, !offers(choice, in: set) { self.choice = nil }
+                if !MapPen.offered(in: set).contains(pen) { pen = .coast }
+            }
+        }
+    }
+
+    // MARK: The map
+
+    private var canvas: some View {
+        GeometryReader { proxy in
+            let size = Self.fit(aspect: mapAspect, in: CGSize(width: proxy.size.width - 16, height: proxy.size.height - 16))
+            MapArtworkView(map: map, shelf: model.mapAssetShelf, drawing: session.drawing, background: .some(background),
+                           selectedID: tool == .select || tool == .assets ? selectedID : nil, liveStroke: liveStroke,
+                           terrainOpacity: tool == .terrain ? 0.5 : MapDrawingLayer.terrainWash)
+                .frame(width: size.width, height: size.height)
+                .overlay(Rectangle().stroke(Theme.rule, lineWidth: 1))
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                        .onChanged { value in dragChanged(value, size: size) }
+                        .onEnded { value in dragEnded(value, size: size) }
+                )
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("mapBuilder.canvas")
+                .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    static func fit(aspect: Double, in box: CGSize) -> CGSize {
+        guard box.width > 0, box.height > 0, aspect > 0 else { return .zero }
+        let width = min(box.width, box.height * aspect)
+        return CGSize(width: width, height: width / aspect)
+    }
+
+    private func point(_ location: CGPoint, size: CGSize) -> MapPoint {
+        MapPoint(x: size.width > 0 ? location.x / size.width : 0, y: size.height > 0 ? location.y / size.height : 0)
+    }
+
+    private func isTap(_ value: DragGesture.Value) -> Bool {
+        abs(value.translation.width) < 6 && abs(value.translation.height) < 6
+    }
+
+    private func dragChanged(_ value: DragGesture.Value, size: CGSize) {
+        let here = point(value.location, size: size)
+        switch tool {
+        case .draw:
+            if liveStroke == nil {
+                liveStroke = MapStroke(pen: pen, size: penSize, points: [point(value.startLocation, size: size)])
+            }
+            liveStroke?.points.append(here)
+        case .terrain:
+            let from = lastPaint ?? point(value.startLocation, size: size)
+            let aspect = mapAspect
+            session.liveChange { $0.paintTerrain(ground, from: from, to: here, radius: brush, aspect: aspect) }
+            lastPaint = here
+        case .erase:
+            session.liveChange { $0.erase(near: here, radius: 0.025) }
+        case .select:
+            if dragTarget == nil && !dragIsMove {
+                commitName()
+                dragTarget = session.drawing.item(near: point(value.startLocation, size: size))
+                dragIsMove = true
+                select(dragTarget)
+            }
+            if let dragTarget, !isTap(value) {
+                session.liveChange { $0.moveItem(dragTarget, to: here) }
+            }
+        case .map, .assets:
+            break
+        }
+    }
+
+    private func dragEnded(_ value: DragGesture.Value, size: CGSize) {
+        let here = point(value.location, size: size)
+        switch tool {
+        case .draw:
+            if let stroke = liveStroke {
+                session.change { $0.addStroke(stroke) }
+            }
+            liveStroke = nil
+        case .terrain:
+            if lastPaint == nil {
+                let aspect = mapAspect
+                session.liveChange { $0.paintTerrain(ground, from: here, to: here, radius: brush, aspect: aspect) }
+            }
+            session.endLiveChange()
+            lastPaint = nil
+        case .erase:
+            if isTap(value) { session.liveChange { $0.erase(near: here, radius: 0.025) } }
+            session.endLiveChange()
+        case .select:
+            session.endLiveChange()
+            dragTarget = nil
+            dragIsMove = false
+        case .assets:
+            if isTap(value) { place(at: here) }
+        case .map:
+            break
+        }
+    }
+
+    private func place(at point: MapPoint) {
+        guard let choice else {
+            errorMessage = "Pick an asset below first."
+            return
+        }
+        commitName()
+        let source: MapAssetSource
+        switch choice {
+        case .builtIn(let kind): source = .builtIn(kind, style: style)
+        case .custom(let id): source = .custom(id)
+        case .label: source = .label
+        }
+        do {
+            let placed = try session.change {
+                try $0.place(source, name: choice == .label ? labelText : "", size: itemSize, at: point)
+            }
+            errorMessage = nil
+            select(placed.id)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func select(_ id: UUID?) {
+        selectedID = id
+        nameDraft = id.flatMap { session.drawing.asset(id: $0)?.name } ?? ""
+    }
+
+    /// Saves a typed name onto the selected asset (names are typed in the panel, then kept when the
+    /// selection moves on, or on Save).
+    private func commitName() {
+        guard let id = selectedID, let asset = session.drawing.asset(id: id) else { return }
+        let trimmed = nameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed != asset.name else { return }
+        do {
+            try session.change { try $0.edit(id, name: trimmed, size: asset.size) }
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func offers(_ choice: Choice, in set: MapAssetSet) -> Bool {
+        switch choice {
+        case .builtIn(let kind): return kind.sets.contains(set)
+        case .custom(let id): return model.mapAssetShelf.asset(id: id)?.sets.contains(set) ?? false
+        case .label: return true
+        }
+    }
+
+    private func save() {
+        commitName()
+        do {
+            try model.saveMapBuilder(owner: owner, mapID: map.id, background: background, scaleMiles: scaleMiles,
+                                     drawing: session.drawing)
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    // MARK: The panel
+
+    private var panel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 4) {
+                ForEach(Tool.allCases) { item in
+                    Button {
+                        commitName()
+                        tool = item
+                    } label: {
+                        VStack(spacing: 2) {
+                            Image(systemName: item.systemImage).font(.system(size: 18))
+                            Text(item.label).font(.serif(.caption2))
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .foregroundStyle(tool == item ? Theme.parchment : Theme.ink)
+                        .background(tool == item ? Theme.crimson : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("mapBuilder.tool.\(item.rawValue)")
+                    .accessibilityAddTraits(tool == item ? .isSelected : [])
+                }
+                Divider().frame(height: 36)
+                Button("Undo", systemImage: "arrow.uturn.backward") {
+                    session.undo()
+                    select(selectedID.flatMap { session.drawing.asset(id: $0) }?.id)
+                }
+                .labelStyle(.iconOnly)
+                .disabled(!session.canUndo)
+                .frame(minWidth: 40, minHeight: 44)
+                .accessibilityIdentifier("mapBuilder.undo")
+                Button("Redo", systemImage: "arrow.uturn.forward") { session.redo() }
+                    .labelStyle(.iconOnly)
+                    .disabled(!session.canRedo)
+                    .frame(minWidth: 40, minHeight: 44)
+                    .accessibilityIdentifier("mapBuilder.redo")
+            }
+
+            Group {
+                switch tool {
+                case .map: mapPanel
+                case .assets: assetsPanel
+                case .draw: drawPanel
+                case .terrain: terrainPanel
+                case .erase:
+                    Text("Rub over lines or assets to erase them. Undo brings them back.")
+                        .font(.serif(.footnote)).foregroundStyle(Theme.inkSoft)
+                case .select: selectPanel
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if let errorMessage {
+                Text(errorMessage).font(.serif(.footnote)).foregroundStyle(Theme.crimson)
+                    .accessibilityIdentifier("mapBuilder.error")
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(Theme.card)
+    }
+
+    private var mapPanel: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(MapBackground.allCases) { item in
+                        Button {
+                            background = item
+                        } label: {
+                            VStack(spacing: 2) {
+                                MapBackgroundView(background: item)
+                                    .frame(width: 56, height: 42)
+                                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                                    .overlay(RoundedRectangle(cornerRadius: 6)
+                                        .stroke(background == item ? Theme.crimson : Theme.rule, lineWidth: background == item ? 3 : 1))
+                                Text(item.label).font(.serif(.caption2))
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("mapBuilder.background.\(item.rawValue)")
+                    }
+                }
+            }
+            if map.picture != nil {
+                Text("This map uses your picture as its background. Remove the picture on the map page to use one of these.")
+                    .font(.serif(.caption)).foregroundStyle(Theme.inkSoft)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(MapScalePreset.allCases) { preset in
+                        Button(preset.label) { scaleMiles = preset.miles }
+                            .buttonStyle(ParchmentButtonStyle(kind: MapScale.nearestPreset(scaleMiles) == preset ? .primary : .secondary))
+                            .accessibilityIdentifier("mapBuilder.scale.\(preset.rawValue)")
+                    }
+                }
+            }
+            Slider(value: Binding(get: { MapScale.sliderPosition(forMiles: scaleMiles) },
+                                  set: { scaleMiles = MapScale.miles(forSlider: $0) }), in: 0...1)
+                .accessibilityLabel("Map scale")
+                .accessibilityValue(MapScale.describe(scaleMiles))
+                .accessibilityIdentifier("mapBuilder.scaleSlider")
+            Text("\(MapScale.describe(scaleMiles)) · \(assetSet.label) assets")
+                .font(.serifBold(.footnote))
+                .accessibilityIdentifier("mapBuilder.scale")
+        }
+    }
+
+    private var assetsPanel: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    trayButton(.label, title: "Label", identifier: "mapBuilder.asset.label") {
+                        Text("Aa").font(.serifBold(.title3)).foregroundStyle(Theme.ink)
+                    }
+                    ForEach(MapAssetKind.offered(in: assetSet)) { kind in
+                        trayButton(.builtIn(kind), title: kind.label, identifier: "mapBuilder.asset.\(kind.rawValue)") {
+                            BuiltInAssetGlyph(kind: kind, style: choice == .builtIn(kind) ? style : 0)
+                        }
+                    }
+                    ForEach(model.mapAssetShelf.offered(in: assetSet)) { asset in
+                        trayButton(.custom(asset.id), title: asset.name, identifier: "mapBuilder.custom") {
+                            if let image = UIImage(data: asset.picture) {
+                                Image(uiImage: image).resizable().scaledToFit()
+                            }
+                        }
+                        .contextMenu {
+                            Button("Delete from your shelf", systemImage: "trash", role: .destructive) { deletingAsset = asset }
+                        }
+                    }
+                    PhotosPicker(selection: $pickedPhoto, matching: .images, photoLibrary: .shared()) {
+                        VStack(spacing: 2) {
+                            Image(systemName: "square.and.arrow.down").font(.system(size: 22)).frame(width: 44, height: 44)
+                            Text("Import").font(.serif(.caption2))
+                        }
+                        .frame(width: 64)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("mapBuilder.import")
+                }
+            }
+            HStack {
+                Picker("Size", selection: $itemSize) {
+                    ForEach(MapItemSize.allCases) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                if case .builtIn(let kind)? = choice, kind.styleCount > 1 {
+                    Picker("Style", selection: $style) {
+                        ForEach(0..<kind.styleCount, id: \.self) { Text("Style \($0 + 1)").tag($0) }
+                    }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("mapBuilder.style")
+                }
+            }
+            if choice == .label {
+                TextField("Label text, e.g. The Sea of Glass", text: $labelText)
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityIdentifier("mapBuilder.labelText")
+            } else if let id = selectedID, let asset = session.drawing.asset(id: id), !asset.isLabel {
+                nameField(for: asset)
+            } else {
+                Text(choice == nil ? "Pick an asset, then tap the map to place it." : "Tap the map to place it.")
+                    .font(.serif(.footnote)).foregroundStyle(Theme.inkSoft)
+            }
+        }
+    }
+
+    private func trayButton<Picture: View>(_ item: Choice, title: String, identifier: String,
+                                           @ViewBuilder picture: () -> Picture) -> some View {
+        Button {
+            commitName()
+            choice = item
+            style = 0
+            selectedID = nil
+            errorMessage = nil
+        } label: {
+            VStack(spacing: 2) {
+                picture()
+                    .frame(width: 44, height: 44)
+                    .padding(2)
+                    .background(choice == item ? Theme.crimson.opacity(0.18) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(choice == item ? Theme.crimson : Color.clear, lineWidth: 2))
+                Text(title).font(.serif(.caption2)).lineLimit(1)
+            }
+            .frame(width: 70)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityIdentifier(identifier)
+        .accessibilityAddTraits(choice == item ? .isSelected : [])
+    }
+
+    private func nameField(for asset: MapPlacedAsset) -> some View {
+        TextField(asset.isLabel ? "Label text" : "Name it (optional)", text: $nameDraft)
+            .textFieldStyle(.roundedBorder)
+            .submitLabel(.done)
+            .onSubmit(commitName)
+            .accessibilityIdentifier("mapBuilder.name")
+    }
+
+    private var drawPanel: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                ForEach(MapPen.offered(in: assetSet)) { item in
+                    Button {
+                        pen = item
+                    } label: {
+                        VStack(spacing: 4) {
+                            Capsule()
+                                .fill(MapPalette(dark: false).color(for: item))
+                                .frame(width: 34, height: item == .street ? 6 : 4)
+                            Text(item.label).font(.serif(.caption))
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(pen == item ? Theme.crimson.opacity(0.18) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(pen == item ? Theme.crimson : Theme.rule, lineWidth: pen == item ? 2 : 1))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("mapBuilder.pen.\(item.rawValue)")
+                }
+            }
+            Picker("Line", selection: $penSize) {
+                ForEach(MapPenSize.allCases) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            Text("Draw with your finger or Apple Pencil.").font(.serif(.footnote)).foregroundStyle(Theme.inkSoft)
+        }
+    }
+
+    private var terrainPanel: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(MapTerrain.paintable) { item in
+                        Button {
+                            ground = item
+                        } label: {
+                            VStack(spacing: 3) {
+                                RoundedRectangle(cornerRadius: 4)
+                                    .fill(item == .open ? Color.clear : MapPalette.terrainColor(item))
+                                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(Theme.rule, lineWidth: 1))
+                                    .overlay { if item == .open { Image(systemName: "eraser").font(.caption) } }
+                                    .frame(width: 40, height: 26)
+                                Text(item == .open ? "Clear" : item.label).font(.serif(.caption2)).lineLimit(1)
+                            }
+                            .frame(width: 66, height: 52)
+                            .background(ground == item ? Theme.crimson.opacity(0.18) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(ground == item ? Theme.crimson : Color.clear, lineWidth: 2))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("mapBuilder.terrain.\(item.label)")
+                    }
+                }
+            }
+            Picker("Brush", selection: $brush) {
+                Text("Small brush").tag(0.015)
+                Text("Medium").tag(0.03)
+                Text("Large").tag(0.06)
+            }
+            .pickerStyle(.segmented)
+            Text(groundHint).font(.serif(.footnote)).foregroundStyle(Theme.inkSoft)
+        }
+    }
+
+    private var groundHint: String {
+        if ground == .open { return "Paint to clear terrain back to open ground (75% speed)." }
+        guard let share = ground.speedShare else {
+            return "Water can only be crossed at a bridge. Rivers you draw, lakes and seas count as water too."
+        }
+        return "\(ground.label): \(Int((share * 100).rounded()))% of the party's speed. Mountain, forest, hill, swamp and desert assets set their ground too."
+    }
+
+    private var selectPanel: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let id = selectedID, let asset = session.drawing.asset(id: id) {
+                nameField(for: asset)
+                HStack {
+                    Picker("Size", selection: Binding(get: { asset.size }, set: { size in
+                        commitName()
+                        try? session.change { try $0.edit(id, name: asset.name, size: size) }
+                    })) {
+                        ForEach(MapItemSize.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    if case .builtIn(let kind, let current) = asset.source, kind.styleCount > 1 {
+                        Picker("Style", selection: Binding(get: { current }, set: { newStyle in
+                            commitName()
+                            try? session.change { try $0.edit(id, name: asset.name, size: asset.size, style: newStyle) }
+                        })) {
+                            ForEach(0..<kind.styleCount, id: \.self) { Text("Style \($0 + 1)").tag($0) }
+                        }
+                        .pickerStyle(.menu)
+                    }
+                    Button("Delete", systemImage: "trash", role: .destructive) {
+                        session.change { $0.removeItem(id) }
+                        select(nil)
+                    }
+                    .labelStyle(.iconOnly)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .accessibilityIdentifier("mapBuilder.delete")
+                }
+            } else {
+                Text("Tap an asset to rename it, change its size or delete it. Drag it to move it.")
+                    .font(.serif(.footnote)).foregroundStyle(Theme.inkSoft)
+            }
+        }
+    }
+
+    // MARK: Imported assets
+
+    private func load(_ item: PhotosPickerItem) {
+        Task {
+            defer { pickedPhoto = nil }
+            guard let data = try? await item.loadTransferable(type: Data.self),
+                  let prepared = MapAssetPicture.prepare(data: data) else {
+                errorMessage = MapAssetError.pictureTooLarge.localizedDescription
+                return
+            }
+            guard prepared.clearBackground else {
+                errorMessage = MapAssetError.noClearBackground.localizedDescription
+                return
+            }
+            errorMessage = nil
+            pendingImport = PendingImport(prepared: prepared)
+        }
+    }
+
+    private func deleteCustomAsset(_ asset: MapCustomAsset) {
+        do {
+            try model.deleteMapAsset(asset.id)
+            session.change { $0.removeCustomAsset(asset.id) }
+            if choice == .custom(asset.id) { choice = nil }
+            select(selectedID.flatMap { session.drawing.asset(id: $0) }?.id)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+/// An imported picture waiting to be named, for `.sheet(item:)`.
+private struct PendingImport: Identifiable {
+    let id = UUID()
+    let prepared: MapAssetPicture.Prepared
+}
+
+/// Names an imported asset and picks the scales it shows up at.
+struct MapAssetImportSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let prepared: MapAssetPicture.Prepared
+    let save: (String, Set<MapAssetSet>) throws -> Void
+
+    @State private var name = ""
+    @State private var sets: Set<MapAssetSet> = Set(MapAssetSet.allCases)
+    @State private var errorMessage: String?
+
+    init(prepared: MapAssetPicture.Prepared, startingSet: MapAssetSet,
+         save: @escaping (String, Set<MapAssetSet>) throws -> Void) {
+        self.prepared = prepared
+        self.save = save
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                ThemedSection {
+                    if let image = UIImage(data: prepared.png) {
+                        Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 140)
+                            .frame(maxWidth: .infinity)
+                    }
+                    TextField("Name, e.g. Dragon roost", text: $name)
+                        .accessibilityIdentifier("assetImport.name")
+                }
+                ThemedSection {
+                    ForEach(MapAssetSet.allCases) { set in
+                        Toggle(set.label, isOn: Binding(get: { sets.contains(set) }, set: { on in
+                            if on { sets.insert(set) } else { sets.remove(set) }
+                        }))
+                    }
+                } header: {
+                    Text("Show it on")
+                } footer: {
+                    Text("It stays on your shelf for every map you make, until you delete it.")
+                }
+                if let errorMessage {
+                    Text(errorMessage).foregroundStyle(Theme.crimson).parchmentRow()
+                }
+            }
+            .navigationTitle("New asset")
+            .navigationBarTitleDisplayMode(.inline)
+            .parchmentScreen()
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        do {
+                            try save(name, sets)
+                            dismiss()
+                        } catch {
+                            errorMessage = error.localizedDescription
+                        }
+                    }
+                    .accessibilityIdentifier("assetImport.save")
+                }
+            }
+        }
+    }
+}

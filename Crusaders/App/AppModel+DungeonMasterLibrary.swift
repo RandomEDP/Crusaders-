@@ -24,6 +24,7 @@ extension AppModel {
         } catch {
             dungeonMasterLibraryProblem = "Couldn't load your DM library: \(error.localizedDescription)"
         }
+        reloadMapAssets()
     }
 
     /// True when this user runs the campaign, so it has a DM library.
