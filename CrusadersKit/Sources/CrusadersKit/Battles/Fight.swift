@@ -343,8 +343,12 @@ extension Campaign {
         for id in players.map(\.id) + playerRolls.keys.sorted() where !playerIDs.contains(id) { playerIDs.append(id) }
         for id in playerIDs {
             guard let member = player(id: id) else { continue }
+            // Ties go to the higher initiative modifier: for a player, the total less what the d20 showed.
+            var bonus = 0
+            if let total = playerRolls[id], let natural = playerNaturals[id] { bonus = total - natural }
             combatants.append(Combatant(id: id, name: member.character?.name ?? member.name, player: member,
-                                        initiative: playerRolls[id], initiativeNatural: playerNaturals[id],
+                                        initiative: playerRolls[id], initiativeBonus: bonus,
+                                        initiativeNatural: playerNaturals[id],
                                         riderID: nil, mountName: mountStates.first { $0.riderID == id }?.mount.name))
         }
         // The party's mounts: any ridden by someone in the fight, and any that rolled initiative in it.

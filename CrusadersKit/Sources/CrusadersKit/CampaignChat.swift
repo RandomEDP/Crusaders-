@@ -120,9 +120,23 @@ extension Campaign {
     }
 
     /// Whether this message obeys the rules: the sender may use the channel, and only the DM narrates.
+    /// A player who has left still has what they said in the party chat shown to the table, so the history
+    /// doesn't lose half a conversation. They can't send anything new (see `CampaignChat.send`).
     public func allows(_ message: ChatMessage) -> Bool {
+        if message.channel == .party, !message.isNarration, role(of: message.senderID) == nil,
+           wasPlayer(message.senderID) { return true }
         guard canUse(message.channel, memberID: message.senderID) else { return false }
         return !message.isNarration || message.senderID == dungeonMaster.id
+    }
+
+    /// Whether someone no longer on the party list played here: the campaign's logs hold something they did
+    /// to their own character (every player's phone reports their max HP and AC on opening the campaign).
+    func wasPlayer(_ memberID: String) -> Bool {
+        guard !memberID.isEmpty, memberID != dungeonMaster.id else { return false }
+        return combatEvents.contains { $0.playerID == memberID && $0.authorID == memberID }
+            || inventoryChanges.contains { $0.playerID == memberID && $0.authorID == memberID }
+            || loadoutChanges.contains { $0.playerID == memberID && $0.authorID == memberID }
+            || coinChanges.contains { $0.playerID == memberID && $0.authorID == memberID }
     }
 
     /// A channel's title as this person sees it, e.g. "Party", "Private: Thorin (Sam)" or "Private with Dana (DM)".
