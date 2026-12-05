@@ -158,8 +158,10 @@ final class CreaturesUITests: XCTestCase {
         type.tap()
         let fire = app.buttons["Fire"]
         XCTAssertTrue(fire.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Thunder"].exists)
+        // The menu scrolls once it's longer than the screen, so check names near the top: a 5e type and one of
+        // Crusaders' own.
         XCTAssertTrue(app.buttons["Acid"].exists)
+        XCTAssertTrue(app.buttons["Aqua"].exists)
         fire.tap()
         app.buttons["creatureEditor.save"].tap()
 
