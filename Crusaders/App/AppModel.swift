@@ -20,6 +20,8 @@ final class AppModel {
     var dungeonMasterLibraries: [String: DungeonMasterLibrary] = [:]
     /// Set when the DM library couldn't be loaded or saved.
     var dungeonMasterLibraryProblem: String?
+    /// The DM's imported map assets, shared by all their maps (see `AppModel+WorldMapBuilder`).
+    var mapAssetShelf = MapAssetShelf()
     let campaigns: CampaignManager
     /// Party and private chats in campaigns. Shared through CloudKit when campaigns are (see `CloudKitChatService`).
     let chat: CampaignChat

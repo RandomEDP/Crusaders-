@@ -360,7 +360,7 @@ public final class InMemoryDungeonMasterLibraryStore: DungeonMasterLibraryStore 
     }
 }
 
-/// One saved piece of a DM library: its writing, or one of its maps.
+/// One saved piece of a DM library: its writing, one of its maps, or one of the DM's imported map assets.
 ///
 /// These ride in the same private iCloud records as characters (`StoredCharacter`), so iCloud needs no new
 /// record type. Each map gets a record of its own, so map pictures never crowd the 1 MB record limit.
@@ -371,7 +371,12 @@ public struct DungeonMasterLibraryRecord: Codable, Hashable, Sendable {
     public enum Content: Codable, Hashable, Sendable {
         case writing(DungeonMasterLibrary)
         case map(WorldMap)
+        /// One of the DM's imported map assets. Older versions of the app can't read this case, so they skip it.
+        case asset(MapCustomAsset)
     }
+
+    /// Asset records belong to no campaign: the shelf is shared by all the DM's maps.
+    public static let assetShelfCode = "-map-assets-"
 
     /// Always `marker`, so these records are told apart from characters.
     public var crusadersRecord: String
@@ -389,8 +394,20 @@ public struct DungeonMasterLibraryRecord: Codable, Hashable, Sendable {
     public var recordID: UUID {
         switch content {
         case .map(let map): return map.id
+        case .asset(let asset): return asset.id
         case .writing: return Self.writingID(code: campaignCode)
         }
+    }
+
+    /// A record for one of the DM's imported map assets.
+    public init(asset: MapCustomAsset) {
+        self.init(campaignCode: Self.assetShelfCode, content: .asset(asset))
+    }
+
+    /// The imported asset this record holds, if it holds one.
+    public var customAsset: MapCustomAsset? {
+        if case .asset(let asset) = content { return asset }
+        return nil
     }
 
     public static func writingID(code: String) -> UUID {

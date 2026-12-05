@@ -141,6 +141,38 @@ extension SwiftDataCharacterStore: DungeonMasterLibraryStore {
     }
 }
 
+/// The DM's imported map assets ride in the same private records too, one per asset, under no campaign.
+extension SwiftDataCharacterStore: MapAssetStore {
+    func loadMapAssets() throws -> [MapCustomAsset] {
+        try newestLibraryRows().compactMap(\.record.customAsset)
+    }
+
+    func saveMapAsset(_ asset: MapCustomAsset) throws {
+        let payload = try DungeonMasterLibraryRecord(asset: asset).encoded()
+        let rows = try assetRows(id: asset.id)
+        if rows.isEmpty {
+            context.insert(StoredCharacter(characterID: asset.id, payload: payload))
+        }
+        for row in rows where row.payload != payload {
+            row.payload = payload
+            row.updatedAt = Date()
+        }
+        try context.save()
+    }
+
+    func deleteMapAsset(id: UUID) throws {
+        for row in try assetRows(id: id) {
+            context.delete(row)
+        }
+        try context.save()
+    }
+
+    private func assetRows(id: UUID) throws -> [StoredCharacter] {
+        let descriptor = FetchDescriptor<StoredCharacter>(predicate: #Predicate { $0.characterID == id })
+        return try context.fetch(descriptor).filter { DungeonMasterLibraryRecord.decode($0.payload)?.customAsset != nil }
+    }
+}
+
 /// Picks where characters are saved when the app starts.
 @MainActor
 enum CharacterPersistence {
