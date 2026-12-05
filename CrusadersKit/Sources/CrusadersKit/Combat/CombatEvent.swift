@@ -153,6 +153,11 @@ public struct CombatEvent: Identifiable, Codable, Hashable, Sendable {
         case mountInitiativeRolled(fightID: UUID, mountID: UUID, total: Int, natural: Int?)
         /// The DM gave a mount experience (playerID is empty).
         case mountExperience(mountID: UUID, amount: Int)
+
+        // NPC allies (see Battles/Fight.swift). Older app versions skip it.
+
+        /// The DM handed control of an ally in the fight to playerID, or took it back (playerID is empty).
+        case allyControlGiven(fightID: UUID, creatureID: UUID)
     }
 
     public let id: UUID

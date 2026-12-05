@@ -85,11 +85,13 @@ public struct Combatant: Identifiable, Hashable, Sendable {
     public var mountName: String?
     /// A controlled mount acts on its rider's turn instead of taking its own.
     public var followsRider: Bool
+    /// For an ally: the player the DM handed it to. Nil while the DM runs it.
+    public var controllerID: String?
 
     public init(id: String, name: String, creature: BattleCreature? = nil, player: CampaignMember? = nil,
                 initiative: Int?, initiativeBonus: Int = 0, initiativeNatural: Int? = nil, hitPoints: Int? = nil,
                 conditions: [AppliedCondition] = [], mount: Mount? = nil, riderID: String? = nil,
-                mountName: String? = nil, followsRider: Bool = false) {
+                mountName: String? = nil, followsRider: Bool = false, controllerID: String? = nil) {
         self.id = id
         self.name = name
         self.creature = creature
@@ -103,6 +105,7 @@ public struct Combatant: Identifiable, Hashable, Sendable {
         self.riderID = riderID
         self.mountName = mountName
         self.followsRider = followsRider
+        self.controllerID = controllerID
     }
 
     /// "17 (d20 14 + 3)", or just "17" when the d20 isn't known.
@@ -117,6 +120,14 @@ public struct Combatant: Identifiable, Hashable, Sendable {
     public var isCreature: Bool { creature != nil }
 
     public var isMount: Bool { mount != nil }
+
+    /// An NPC (or other creature) fighting on the players' side.
+    public var isAlly: Bool { creature?.isAlly == true }
+
+    /// Whether `memberID` runs this ally: the player it was handed to. The DM always can.
+    public func isControlled(by memberID: String) -> Bool {
+        isAlly && controllerID == memberID
+    }
 
     /// Gets turns of its own: everyone with initiative who isn't defeated and isn't a controlled mount.
     public var takesTurns: Bool { initiative != nil && !isDefeated && !followsRider }
@@ -235,15 +246,23 @@ public struct Fight: Identifiable, Hashable, Sendable {
         return (last, round - 1)
     }
 
-    /// The fight is won when every creature is down (the party's mounts don't count).
+    /// The fight is won when every enemy creature is down (the party's mounts and allies don't count).
     public var allCreaturesDefeated: Bool {
-        let creatures = combatants.filter { $0.isCreature && !$0.isMount }
+        let creatures = combatants.filter { $0.isCreature && !$0.isMount && !$0.isAlly }
         return !creatures.isEmpty && creatures.allSatisfy(\.isDefeated)
     }
 
-    /// Experience for the creatures in this fight, from the Library's challenge ratings.
+    /// The allies fighting on the players' side.
+    public var allies: [Combatant] { combatants.filter(\.isAlly) }
+
+    /// The allies `memberID` was handed to run.
+    public func allies(controlledBy memberID: String) -> [Combatant] {
+        allies.filter { $0.isControlled(by: memberID) }
+    }
+
+    /// Experience for the enemy creatures in this fight, from the Library's challenge ratings. Allies give none.
     public func experience(catalog: CreatureCatalog) -> Int {
-        start.creatures.reduce(0) { $0 + (catalog.creature(id: $1.creatureID)?.experience ?? 0) }
+        start.creatures.filter { !$0.isAlly }.reduce(0) { $0 + (catalog.creature(id: $1.creatureID)?.experience ?? 0) }
     }
 }
 
@@ -256,7 +275,7 @@ extension Campaign {
         case .battleFolderSaved, .battleFolderDeleted, .fightStarted, .initiativeRolled,
              .turnPassed, .creatureHitPoints, .fightEnded,
              .creatureConditionAdded, .creatureConditionRemoved, .customConditionSaved, .customConditionDeleted,
-             .mountInitiativeRolled:
+             .mountInitiativeRolled, .allyControlGiven:
             return true
         default:
             return false
@@ -290,8 +309,10 @@ extension Campaign {
         var pointer: String?
         var round = 1
         var mountRolls: [UUID: (total: Int, natural: Int?)] = [:]
+        var controllers: [UUID: String] = [:]
         let mountStates = mounts
-        for event in combatEvents where allows(event) {
+        for event in combatEvents {
+            guard allows(event) || allowsAllyController(event, controllers: controllers) else { continue }
             switch event.kind {
             case .fightStarted(let started):
                 start = started
@@ -299,6 +320,7 @@ extension Campaign {
                 playerNaturals = [:]
                 conditions = [:]
                 mountRolls = [:]
+                controllers = [:]
                 pointer = nil
                 round = 1
                 hitPoints = Dictionary(started.creatures.map { ($0.id, $0.maxHitPoints) }, uniquingKeysWith: { a, _ in a })
@@ -316,6 +338,9 @@ extension Campaign {
                 hitPoints[creatureID] = Swift.min(max, Swift.max(0, now + change))
             case .mountInitiativeRolled(let id, let mountID, let total, let natural) where id == start?.fightID:
                 mountRolls[mountID] = (total, natural)
+            case .allyControlGiven(let id, let creatureID) where id == start?.fightID:
+                guard start?.creatures.contains(where: { $0.id == creatureID && $0.isAlly }) == true else { break }
+                controllers[creatureID] = event.playerID.isEmpty ? nil : event.playerID
             case .creatureConditionAdded(let id, let creatureID, let applied) where id == start?.fightID:
                 guard start?.creatures.contains(where: { $0.id == creatureID }) == true
                         || mountStates.contains(where: { $0.id == creatureID }) else { break }
@@ -336,7 +361,9 @@ extension Campaign {
                              initiative: roll?.total, initiativeBonus: creature.initiativeBonus,
                              initiativeNatural: roll?.natural,
                              hitPoints: hitPoints[creature.id] ?? creature.maxHitPoints,
-                             conditions: (conditions[creature.id] ?? []).filter { $0.isActive(atRound: round) })
+                             conditions: (conditions[creature.id] ?? []).filter { $0.isActive(atRound: round) },
+                             // A player who left the campaign hands the ally back to the DM.
+                             controllerID: controllers[creature.id].flatMap { player(id: $0) == nil ? nil : $0 })
         }
         // Everyone in the party when it started, then anyone who joined since (so they're asked to roll too).
         var playerIDs = start.playerIDs
@@ -369,5 +396,17 @@ extension Campaign {
                                         mount: state.mount, riderID: rider, followsRider: follows))
         }
         return Fight(start: start, combatants: combatants, round: round, pointer: pointer)
+    }
+
+    /// A player's character name (their own name if they have no character), or "A player who left".
+    public func characterName(of playerID: String) -> String {
+        guard let member = player(id: playerID) else { return "A player who left" }
+        return member.character?.name ?? member.name
+    }
+
+    /// A player the DM handed an ally to may damage and heal that ally, and nothing else.
+    func allowsAllyController(_ event: CombatEvent, controllers: [UUID: String]) -> Bool {
+        guard case .creatureHitPoints(_, let creatureID, _) = event.kind, !event.authorID.isEmpty else { return false }
+        return controllers[creatureID] == event.authorID && player(id: event.authorID) != nil
     }
 }

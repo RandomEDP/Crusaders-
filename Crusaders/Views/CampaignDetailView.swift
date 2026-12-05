@@ -22,6 +22,8 @@ struct CampaignDetailView: View {
     @State private var errorMessage: String?
     @State private var choosingBase: BaseChoice?
     @State private var combatAction: CombatAction?
+    /// Damage or healing a player is typing in for an ally the DM handed them.
+    @State private var allyEntry: BattleScreen.Entry?
     @State private var coinAction: CoinAction?
     @State private var campaignItemRoute: CampaignItemRoute?
     @State private var showsBattle = false
@@ -128,6 +130,10 @@ struct CampaignDetailView: View {
             }
             .task(id: campaign.portraitChanges.count) {
                 await model.sharePicture(inCampaign: code)
+            }
+            .sheet(item: $allyEntry) { entry in
+                allyEntrySheet(entry)
+                    .dialogHost()
             }
             .sheet(item: $combatAction) { action in
                 CombatAmountSheet(action: action) { amount, type in
@@ -410,7 +416,21 @@ struct CampaignDetailView: View {
                 Text("Plan each session's fights with creatures from the Library, then start one: the creatures roll initiative and the players are asked for theirs.")
             }
         } else if let fight = campaign.activeFight {
-            playerFight(fight, me: manager.me)
+            playerFight(fight, me: manager.me, campaign: campaign)
+            ForEach(fight.allies(controlledBy: manager.me.id)) { ally in
+                if let creature = ally.creature {
+                    ThemedSection {
+                        CreatureDropDown(code: code, combatant: ally, battleCreature: creature, round: fight.round,
+                                         entry: $allyEntry, conditionTarget: .constant(nil), errorMessage: $errorMessage,
+                                         managesConditions: false)
+                    } header: {
+                        Text("You run \(ally.name)")
+                    } footer: {
+                        Text("The DM handed you this NPC ally for the fight. Roll their actions and track their hit points here.")
+                    }
+                    .accessibilityIdentifier("combat.ally.\(ally.name)")
+                }
+            }
         }
 
         ThemedSection {
@@ -506,10 +526,11 @@ struct CampaignDetailView: View {
 
     /// A player's view of the fight: the initiative order (no creature hit points) and their roll.
     @ViewBuilder
-    private func playerFight(_ fight: Fight, me: CampaignMember) -> some View {
+    private func playerFight(_ fight: Fight, me: CampaignMember, campaign: Campaign) -> some View {
         ThemedSection {
             ForEach(fight.ranked) { combatant in
-                InitiativeRow(combatant: combatant, isCurrent: combatant.id == fight.current?.id, showsHitPoints: false)
+                InitiativeRow(combatant: combatant, isCurrent: combatant.id == fight.current?.id, showsHitPoints: false,
+                              controllerName: combatant.controllerID.map { campaign.characterName(of: $0) })
                     .accessibilityIdentifier("combat.initiative.\(combatant.name)")
             }
             if fight.waiting.contains(where: { $0.id == me.id }) {
@@ -529,6 +550,25 @@ struct CampaignDetailView: View {
             if !fight.waiting.isEmpty {
                 Text("Waiting for \(fight.waiting.map(\.name).joined(separator: ", ")) to roll initiative.")
             }
+        }
+    }
+
+    /// Damage or healing for an ally the player runs.
+    @ViewBuilder
+    private func allyEntrySheet(_ entry: BattleScreen.Entry) -> some View {
+        switch entry {
+        case .damage(let ally):
+            NumberEntrySheet(title: "Damage \(ally.name)", prompt: "Damage", confirmTitle: "Deal") { amount in
+                guard amount > 0, let creature = ally.creature else { throw BattleError.invalidAmount }
+                _ = try await model.campaigns.changeCreatureHitPoints(creature.id, by: -amount, inCampaign: code)
+            }
+        case .heal(let ally):
+            NumberEntrySheet(title: "Heal \(ally.name)", prompt: "Hit points", confirmTitle: "Heal") { amount in
+                guard amount > 0, let creature = ally.creature else { throw BattleError.invalidAmount }
+                _ = try await model.campaigns.changeCreatureHitPoints(creature.id, by: amount, inCampaign: code)
+            }
+        case .initiative:
+            EmptyView()
         }
     }
 

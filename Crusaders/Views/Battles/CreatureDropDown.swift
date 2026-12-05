@@ -29,6 +29,9 @@ struct CreatureDropDown: View {
     @Binding var entry: BattleScreen.Entry?
     @Binding var conditionTarget: Combatant?
     @Binding var errorMessage: String?
+    /// False on a player's phone for an ally the DM handed them: they see its status effects but only the DM
+    /// gives or removes them.
+    var managesConditions = true
 
     @Environment(AppModel.self) private var model
     @Environment(\.dialogs) private var dialogs
@@ -206,8 +209,8 @@ struct CreatureDropDown: View {
                             .overlay(Capsule().strokeBorder(Theme.crimson.opacity(0.5), lineWidth: 1))
                         }
                         .buttonStyle(.plain)
-                        .disabled(isWorking)
-                        .accessibilityLabel("\(applied.label(atRound: round)). Tap to remove.")
+                        .disabled(isWorking || !managesConditions)
+                        .accessibilityLabel(managesConditions ? "\(applied.label(atRound: round)). Tap to remove." : applied.label(atRound: round))
                         .accessibilityIdentifier("battle.condition.\(applied.condition.name)")
                     }
                 }
@@ -224,14 +227,16 @@ struct CreatureDropDown: View {
                     .foregroundStyle(Theme.crimson)
                     .accessibilityIdentifier("battle.cantAct")
             }
-            Button {
-                conditionTarget = combatant
-            } label: {
-                Label("Add status effect", systemImage: "plus.circle").font(.serif(.subheadline))
+            if managesConditions {
+                Button {
+                    conditionTarget = combatant
+                } label: {
+                    Label("Add status effect", systemImage: "plus.circle").font(.serif(.subheadline))
+                }
+                .buttonStyle(.borderless)
+                .disabled(combatant.isDefeated)
+                .accessibilityIdentifier("battle.addCondition")
             }
-            .buttonStyle(.borderless)
-            .disabled(combatant.isDefeated)
-            .accessibilityIdentifier("battle.addCondition")
         }
     }
 

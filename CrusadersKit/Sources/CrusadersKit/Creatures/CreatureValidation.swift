@@ -88,6 +88,9 @@ public enum CreatureValidator {
         if let mount = c.mount, !mount.isValid { throw CreatureValidationError.invalidMountProgression }
         // Mounts have their own section, not a category.
         if c.mount != nil { c.category = nil }
+        // NPCs have their own section too. Only the creator's creatures can be NPCs, and never mounts.
+        if !c.isCustom || c.mount != nil { c.npc = nil }
+        if c.isNPC { c.category = nil }
 
         c.traits = try features(c.traits)
         c.actions = try features(c.actions)

@@ -103,7 +103,7 @@ struct CreatureEditorView: View {
                 }
 
                 ThemedSection("Details") {
-                    if draft.isCustom && draft.mount == nil {
+                    if draft.isCustom && draft.mount == nil && !draft.isNPC {
                         Picker("Category", selection: categorySelection(catalog)) {
                             Text("None").tag("")
                             ForEach(categoryChoices(catalog), id: \.self) { Text($0).tag($0) }
@@ -168,6 +168,7 @@ struct CreatureEditorView: View {
                 }
 
                 if draft.isCustom {
+                    npcSection
                     mountSection
                 }
 
@@ -278,12 +279,32 @@ struct CreatureEditorView: View {
         )
     }
 
+    /// Whether it's an NPC: listed under NPCs in Library > Custom creatures, and offered first when the DM adds
+    /// allies to a fight or NPCs to the Narrative page.
+    private var npcSection: some View {
+        ThemedSection {
+            Toggle("It's an NPC", isOn: Binding(get: { draft.isNPC },
+                                                set: { on in
+                                                    draft.isNPC = on
+                                                    if on { draft.mount = nil }
+                                                }))
+                .accessibilityIdentifier("creatureEditor.isNPC")
+        } header: {
+            Text("NPC")
+        } footer: {
+            Text("NPCs have their own section in Custom creatures. The DM can bring them into a fight on the players' side.")
+        }
+    }
+
     /// A mount's levels: the max level and the XP each level after 1 needs. Off for ordinary creatures.
     @ViewBuilder
     private var mountSection: some View {
         ThemedSection {
             Toggle("It's a mount", isOn: Binding(get: { draft.mount != nil },
-                                                 set: { draft.mount = $0 ? (draft.mount ?? .default) : nil }))
+                                                 set: { on in
+                                                     draft.mount = on ? (draft.mount ?? .default) : nil
+                                                     if on { draft.isNPC = false }
+                                                 }))
                 .accessibilityIdentifier("creatureEditor.isMount")
             if let progression = draft.mount {
                 Stepper("Max level: \(progression.maxLevel)",
@@ -321,6 +342,7 @@ struct CreatureEditorView: View {
 
     private var title: String {
         if isNew && draft.mount != nil { return "New mount" }
+        if isNew && draft.isNPC { return "New NPC" }
         if isNew { return "New creature" }
         return "Edit \(draft.name.isEmpty ? "creature" : draft.name)"
     }

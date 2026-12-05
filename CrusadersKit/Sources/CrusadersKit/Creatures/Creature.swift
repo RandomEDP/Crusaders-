@@ -153,6 +153,9 @@ public struct Creature: Identifiable, Codable, Hashable, Sendable {
     public var category: String?
     /// Set when the creature is a mount the DM can give to the party: its max level and XP milestones.
     public var mount: MountProgression?
+    /// Set (true) for an NPC: a named person the DM can bring into the story or a fight, listed in the NPCs
+    /// section of Library > Custom creatures. Nil for everything else, so older payloads stay as they were.
+    public var npc: Bool?
 
     public init(
         id: String, name: String, size: CreatureSize, type: CreatureType, subtype: String? = nil,
@@ -206,6 +209,25 @@ public struct Creature: Identifiable, Codable, Hashable, Sendable {
         return creature
     }
 
+    /// A blank NPC for the creator to fill in: a Medium humanoid with a weapon, listed under NPCs.
+    public static func newNPC(id: String = Creature.customPrefix + UUID().uuidString.lowercased(),
+                              category: String? = nil) -> Creature {
+        var creature = Creature(id: id, name: "", size: .medium, type: .humanoid, alignment: "neutral", armorClass: 12,
+                                hitPoints: 11, hitDice: "", languages: "Common",
+                                actions: [CreatureFeature(name: "Shortsword", description: "").withRoll(
+                                    CreatureActionRoll(kind: .attack, attackBonus: 3, attackAbility: .dex, damage: "1d6 + 1",
+                                                       damageType: "piercing"))])
+        creature.category = category
+        creature.npc = true
+        return creature
+    }
+
+    /// Whether it's an NPC (see `npc`). A mount is never also an NPC.
+    public var isNPC: Bool {
+        get { npc == true && mount == nil }
+        set { npc = newValue ? true : nil }
+    }
+
     /// Whether the creator added this creature (rather than it coming from the SRD).
     public var isCustom: Bool { id.hasPrefix(Self.customPrefix) }
 
@@ -230,9 +252,10 @@ public struct Creature: Identifiable, Codable, Hashable, Sendable {
     public var experience: Int { ChallengeRating.experience(challengeRating) }
     public var proficiencyBonus: Int { ChallengeRating.proficiencyBonus(challengeRating) }
 
-    /// What its sheet shows as its category: "Mount" for a mount, else the creator's category or "Uncategorised".
+    /// What its sheet shows as its category: "Mount" for a mount, "NPC" for an NPC, else the creator's category or "Uncategorised".
     public var categoryTitle: String {
         if mount != nil { return "Mount" }
+        if isNPC { return "NPC" }
         let trimmed = category?.trimmingCharacters(in: .whitespaces) ?? ""
         return trimmed.isEmpty ? "Uncategorised" : trimmed
     }
