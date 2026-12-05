@@ -140,6 +140,39 @@ final class CreaturesUITests: XCTestCase {
         XCTAssertTrue(shown.label.contains("+0 (Dex)") || (shown.value as? String)?.contains("+0 (Dex)") == true, shown.label)
     }
 
+    /// An attack's damage type is a drop-down of the 13 5e damage types instead of typed text.
+    func testCreatorPicksAnAttacksDamageTypeFromADropDown() {
+        let app = launch(creator: true, custom: true)
+        addFromMenu("New creature", in: app)
+        let name = app.textFields["creatureEditor.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText("Ember Imp\n")
+
+        // The starting Club deals bludgeoning damage; the type is picked, not typed.
+        scrollTo(labelled("To hit: +2", in: app), in: app)
+        let type = app.buttons["creatureEditor.actions.0.damageType"]
+        scrollTo(type, in: app)
+        XCTAssertFalse(app.textFields["creatureEditor.actions.0.damageType"].exists)
+        XCTAssertTrue(type.label.contains("Bludgeoning") || (type.value as? String)?.contains("Bludgeoning") == true, type.label)
+        type.tap()
+        let fire = app.buttons["Fire"]
+        XCTAssertTrue(fire.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Thunder"].exists)
+        XCTAssertTrue(app.buttons["Acid"].exists)
+        fire.tap()
+        app.buttons["creatureEditor.save"].tap()
+
+        let closed = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: name)
+        wait(for: [closed], timeout: 5)
+        search("Ember Imp", in: app)
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Ember Imp")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+        let line = labelled("fire damage", in: app)
+        scrollTo(line, in: app)
+    }
+
     /// The small corrections: Done above the keyboard, save proficiency boxes, a minimum range and an on-hit effect
     /// that shows under the attack line instead of replacing it.
     func testCreatorTicksASaveAndGivesAnAttackAMinimumRangeAndAnEffect() {
