@@ -159,7 +159,10 @@ public final class CampaignManager {
                 throw CampaignError.campaignNotFound
             }
             guard found.role(of: me.id) != .dungeonMaster else { throw CampaignError.alreadyJoined }
-            joined = try await directory.addPlayer(player, toCampaignWithCode: code)
+            var added = try await directory.addPlayer(player, toCampaignWithCode: code)
+            // iCloud's search can lag behind the save that just listed the user, so make sure they're in.
+            added.addPlayer(player)
+            joined = added
         } catch let error as CampaignError {
             throw error
         } catch {
@@ -633,7 +636,7 @@ public final class CampaignManager {
         let snapshot = CampaignCharacter(character)
         guard member.character != snapshot else { return nil }
         member.character = snapshot
-        let updated: Campaign
+        var updated: Campaign
         do {
             updated = try await directory.addPlayer(member, toCampaignWithCode: code)
         } catch let error as CampaignError {
@@ -641,6 +644,8 @@ public final class CampaignManager {
         } catch {
             throw CampaignError.directoryUnavailable
         }
+        // The search may still show the old name and level for a few seconds.
+        updated.addPlayer(member)
         keep(updated)
         persist()
         return updated
@@ -654,8 +659,7 @@ public final class CampaignManager {
         guard let saved = book.campaign(code: code) else { return }
         // A fetch that started before one of our own saves can land after it: keep what this phone already has,
         // and still take everything new from the other phones.
-        var merged = latest
-        merged.mergeLogs(from: saved)
+        let merged = merging(latest, into: saved)
         guard merged != saved else { return }
         book.upsert(merged)
         persist()
@@ -666,9 +670,19 @@ public final class CampaignManager {
     /// changes made a moment before (e.g. the first half of moving items out of the saddlebags). The logs only
     /// grow, so both copies' changes are kept; the name and party list come from the latest copy.
     private func keep(_ latest: Campaign) {
+        guard let saved = book.campaign(code: latest.joinCode) else { return book.upsert(latest) }
+        book.upsert(merging(latest, into: saved))
+    }
+
+    /// The latest copy of a campaign with every log entry the saved copy has. The user stays on its party list
+    /// too: iCloud's search for players can lag a few seconds behind the save that listed them (straight after
+    /// joining, or after a level-up), and only the user can take themselves off it (leaving drops the campaign
+    /// from this phone anyway).
+    private func merging(_ latest: Campaign, into saved: Campaign) -> Campaign {
         var merged = latest
-        if let saved = book.campaign(code: latest.joinCode) { merged.mergeLogs(from: saved) }
-        book.upsert(merged)
+        merged.mergeLogs(from: saved)
+        if let mine = saved.player(id: me.id), merged.player(id: me.id) == nil { merged.addPlayer(mine) }
+        return merged
     }
 
     /// Removes a campaign from this phone.
