@@ -56,6 +56,8 @@ extension ChatError: LocalizedError {
         case .privateChatNotReady: return "Your private chat opens once the Dungeon Master opens it on their phone. Pull down to check again."
         case .unavailable: return "Couldn't reach iCloud. Check you're online and signed in to iCloud, then try again."
         case .iCloud(let step, let reason): return "Couldn't \(step). \(reason)"
+        case .onlyDungeonMasterCanShareMaps: return "Only the Dungeon Master can send maps."
+        case .mapTooLarge: return "That map is too big to send. Try a smaller picture."
         }
     }
 }
