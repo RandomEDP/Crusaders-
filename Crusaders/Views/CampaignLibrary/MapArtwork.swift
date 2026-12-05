@@ -91,6 +91,8 @@ struct MapArtworkView: View {
     /// A line still being drawn in the builder.
     var liveStroke: MapStroke? = nil
     var terrainOpacity = MapDrawingLayer.terrainWash
+    /// How hidden parts look: faded for the DM, or covered in fog on the players' copy.
+    var hiddenStyle = MapDrawingLayer.HiddenStyle.faded
 
     private var image: UIImage? { map.picture.flatMap(UIImage.init(data:)) }
 
@@ -110,7 +112,10 @@ struct MapArtworkView: View {
             }
             .overlay {
                 MapDrawingLayer(drawing: drawing ?? map.drawing ?? MapDrawing(), shelf: shelf, palette: palette,
-                                selectedID: selectedID, liveStroke: liveStroke, terrainOpacity: terrainOpacity)
+                                selectedID: selectedID, liveStroke: liveStroke,
+                                // On a player's copy of a DM's map the terrain is only for working out routes, never drawn.
+                                terrainOpacity: map.sharedFrom == nil ? terrainOpacity : 0,
+                                hiddenStyle: hiddenStyle)
             }
             .clipped()
     }
@@ -127,6 +132,17 @@ struct MapDrawingLayer: View {
     /// How strongly painted terrain shows.
     var terrainOpacity = MapDrawingLayer.terrainWash
     static let terrainWash = 0.22
+    var hiddenStyle = HiddenStyle.faded
+
+    enum HiddenStyle {
+        /// The DM's view: hidden things show faded, hidden areas shaded with their name.
+        case faded
+        /// What players get: hidden areas covered in fog (hidden things themselves are already left out).
+        case fog
+    }
+
+    /// How see-through a hidden asset or line is on the DM's map.
+    static let hiddenOpacity = 0.35
 
     var body: some View {
         GeometryReader { proxy in
@@ -139,7 +155,9 @@ struct MapDrawingLayer: View {
                 }
                 Canvas { context, size in
                     for stroke in drawing.strokes + (liveStroke.map { [$0] } ?? []) {
-                        draw(stroke, in: &context, size: size)
+                        var layer = context
+                        if stroke.isHidden { layer.opacity = Self.hiddenOpacity }
+                        draw(stroke, in: &layer, size: size)
                     }
                 }
                 .accessibilityElement()
@@ -149,7 +167,14 @@ struct MapDrawingLayer: View {
                 ForEach(drawing.assets) { asset in
                     PlacedAssetView(asset: asset, shelf: shelf, palette: palette, mapWidth: size.width,
                                     isSelected: asset.id == selectedID)
+                        .opacity(asset.isHidden ? Self.hiddenOpacity : 1)
                         .position(x: asset.position.x * size.width, y: asset.position.y * size.height)
+                }
+
+                ForEach(drawing.hiddenAreas) { area in
+                    HiddenAreaView(area: area, style: hiddenStyle, palette: palette)
+                        .frame(width: area.width * size.width, height: area.height * size.height)
+                        .position(x: (area.x + area.width / 2) * size.width, y: (area.y + area.height / 2) * size.height)
                 }
             }
         }
@@ -197,6 +222,46 @@ struct MapDrawingLayer: View {
         let style = StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round,
                                 dash: MapPalette.dashes(for: stroke.pen).map { $0 * width })
         context.stroke(path, with: .color(palette.color(for: stroke.pen)), style: style)
+    }
+}
+
+/// A hidden area: shaded and named on the DM's map, solid fog on the players' copy.
+struct HiddenAreaView: View {
+    let area: MapHiddenArea
+    let style: MapDrawingLayer.HiddenStyle
+    let palette: MapPalette
+
+    var body: some View {
+        switch style {
+        case .faded:
+            Rectangle()
+                .fill(palette.ink.opacity(0.12))
+                .overlay { Rectangle().strokeBorder(palette.ink.opacity(0.6), style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])) }
+                .overlay(alignment: .topLeading) {
+                    Label(area.name, systemImage: "eye.slash")
+                        .font(.serif(.caption2))
+                        .foregroundStyle(palette.ink)
+                        .padding(3)
+                        .lineLimit(1)
+                }
+                .allowsHitTesting(false)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Hidden: \(area.name)")
+                .accessibilityIdentifier("map.hiddenArea")
+        case .fog:
+            Rectangle()
+                .fill(LinearGradient(colors: [palette.paper, palette.paper.opacity(0.92)], startPoint: .top, endPoint: .bottom))
+                .overlay { Rectangle().stroke(palette.ink.opacity(0.25), lineWidth: 1) }
+                .overlay {
+                    Image(systemName: "cloud.fog")
+                        .font(.title3)
+                        .foregroundStyle(palette.ink.opacity(0.35))
+                }
+                .allowsHitTesting(false)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Unexplored")
+                .accessibilityIdentifier("map.fog")
+        }
     }
 }
 

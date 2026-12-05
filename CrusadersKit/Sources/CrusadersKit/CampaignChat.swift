@@ -57,6 +57,8 @@ public struct ChatMessage: Identifiable, Hashable, Codable, Sendable {
     /// Shown in italics without a name. Only the DM can narrate.
     public var isNarration: Bool
     public var sentAt: Date
+    /// A map the DM sent, which players can add to their maps. Older versions of the app show only `text`.
+    public var sharedMap: SharedMap?
 
     public init(
         id: UUID = UUID(),
@@ -65,7 +67,8 @@ public struct ChatMessage: Identifiable, Hashable, Codable, Sendable {
         senderName: String,
         text: String,
         isNarration: Bool = false,
-        sentAt: Date = Date()
+        sentAt: Date = Date(),
+        sharedMap: SharedMap? = nil
     ) {
         self.id = id
         self.channel = channel
@@ -74,6 +77,7 @@ public struct ChatMessage: Identifiable, Hashable, Codable, Sendable {
         self.text = text
         self.isNarration = isNarration
         self.sentAt = sentAt
+        self.sharedMap = sharedMap
     }
 }
 
@@ -90,6 +94,10 @@ public enum ChatError: Error, Equatable, Sendable {
     case unavailable
     /// iCloud refused one step, with the real reason, e.g. step "set up Lucy's private chat (saving the share)".
     case iCloud(step: String, reason: String)
+    /// Only the DM can send maps.
+    case onlyDungeonMasterCanShareMaps
+    /// The map's picture is too big to send.
+    case mapTooLarge
 }
 
 extension Campaign {
@@ -126,6 +134,7 @@ extension Campaign {
         if message.channel == .party, !message.isNarration, role(of: message.senderID) == nil,
            wasPlayer(message.senderID) { return true }
         guard canUse(message.channel, memberID: message.senderID) else { return false }
+        if message.sharedMap != nil, message.senderID != dungeonMaster.id { return false }
         return !message.isNarration || message.senderID == dungeonMaster.id
     }
 
@@ -322,6 +331,43 @@ public final class CampaignChat {
         }
         merge([message], into: key(campaign, channel), campaign: campaign, channel: channel)
         return message
+    }
+
+    /// The DM sends a map to the party chat or to one player's private chat. Players can then add it to their maps.
+    @discardableResult
+    public func sendMap(
+        _ map: SharedMap,
+        in channel: ChatChannel,
+        campaign: Campaign,
+        as sender: CampaignMember,
+        now: Date = Date()
+    ) async throws -> ChatMessage {
+        guard campaign.canUse(channel, memberID: sender.id) else { throw ChatError.notAllowed }
+        guard campaign.role(of: sender.id) == .dungeonMaster else { throw ChatError.onlyDungeonMasterCanShareMaps }
+        guard MapPictureLimits.accepts(map.picture) else { throw ChatError.mapTooLarge }
+        let message = ChatMessage(channel: channel, senderID: sender.id, senderName: campaign.dungeonMaster.name,
+                                  text: map.chatText, sentAt: now, sharedMap: map)
+        do {
+            try await service.send(message, campaign: campaign)
+        } catch let error as ChatError {
+            throw error
+        } catch {
+            throw ChatError.unavailable
+        }
+        merge([message], into: key(campaign, channel), campaign: campaign, channel: channel)
+        return message
+    }
+
+    /// The newest version of each map sent in the chats loaded for this campaign, by the DM's map id.
+    public func newestSharedMaps(in campaign: Campaign) -> [UUID: SharedMap] {
+        var newest: [UUID: SharedMap] = [:]
+        for (key, messages) in loaded where key.hasPrefix(campaign.joinCode + "/") {
+            for map in messages.compactMap(\.sharedMap)
+            where (newest[map.sourceMapID]?.version ?? .distantPast) < map.version {
+                newest[map.sourceMapID] = map
+            }
+        }
+        return newest
     }
 
     private func merge(_ incoming: [ChatMessage], into key: String, campaign: Campaign, channel: ChatChannel) {

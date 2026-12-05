@@ -162,6 +162,25 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(CloudKitChatService.message(from: CKRecord(recordType: "ChatMessage")))
     }
 
+    func testCloudKitChatRecordsCarryASentMap() {
+        let map = SharedMap(sourceMapID: UUID(), title: "The Reach", picture: Data([1, 2, 3]), scaleMiles: 300,
+                            terrain: nil, version: Date(timeIntervalSince1970: 3_000))
+        let message = ChatMessage(channel: .whisper(playerID: "p1"), senderID: "dm", senderName: "Dana",
+                                  text: map.chatText, sentAt: Date(timeIntervalSince1970: 3_000), sharedMap: map)
+        let zoneID = CKRecordZone.ID(zoneName: "whisper-042917-p1", ownerName: CKCurrentUserDefaultName)
+        let record = CloudKitChatService.record(for: message, code: "042917", zoneID: zoneID)
+        XCTAssertNotNil(record["map"] as? Data)
+        XCTAssertEqual(CloudKitChatService.message(from: record), message)
+
+        // A plain message has no map field, so nothing changes for it, and a map this version can't read is dropped.
+        let plain = ChatMessage(channel: .party, senderID: "p1", senderName: "Sam", text: "Hi")
+        let plainRecord = CloudKitChatService.record(for: plain, code: "042917", zoneID: nil)
+        XCTAssertNil(plainRecord["map"])
+        plainRecord["map"] = Data("not a map".utf8) as CKRecordValue
+        XCTAssertNil(CloudKitChatService.message(from: plainRecord)?.sharedMap)
+        XCTAssertEqual(CloudKitChatService.message(from: plainRecord)?.text, "Hi")
+    }
+
     func testCloudKitChatErrorsSayWhichStepFailedAndWhy() {
         func text(_ error: Error, _ step: String = "set up Lucy's private chat (saving the share)") -> String {
             CloudKitChatService.chatError(error, step: step).localizedDescription

@@ -63,9 +63,14 @@ public struct WorldMap: Identifiable, Codable, Hashable, Sendable {
     public var background: MapBackground?
     /// How many miles the map is across, left to right, for measuring distances. Nil: no scale set yet.
     public var scaleMiles: Double?
+    /// On a player's map: the DM's map it is a copy of, so a newer send replaces it. Nil: their own map.
+    public var sharedFrom: SharedMapSource?
+    /// On a DM's map: the chats it was sent to, so revealing a hidden part sends the new version there too.
+    public var sharedTo: [ChatChannel]
 
     public init(id: UUID = UUID(), title: String, picture: Data? = nil, places: [MapPlace] = [],
-                drawing: MapDrawing? = nil, background: MapBackground? = nil, scaleMiles: Double? = nil) {
+                drawing: MapDrawing? = nil, background: MapBackground? = nil, scaleMiles: Double? = nil,
+                sharedFrom: SharedMapSource? = nil, sharedTo: [ChatChannel] = []) {
         self.id = id
         self.title = title
         self.picture = picture
@@ -73,9 +78,24 @@ public struct WorldMap: Identifiable, Codable, Hashable, Sendable {
         self.drawing = drawing
         self.background = background
         self.scaleMiles = scaleMiles.map(MapScale.clamp)
+        self.sharedFrom = sharedFrom
+        self.sharedTo = sharedTo
     }
 
-    enum CodingKeys: String, CodingKey { case id, title, picture, places, drawing, background, scaleMiles }
+    enum CodingKeys: String, CodingKey { case id, title, picture, places, drawing, background, scaleMiles, sharedFrom, sharedTo }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(title, forKey: .title)
+        try container.encodeIfPresent(picture, forKey: .picture)
+        try container.encode(places, forKey: .places)
+        try container.encodeIfPresent(drawing, forKey: .drawing)
+        try container.encodeIfPresent(background, forKey: .background)
+        try container.encodeIfPresent(scaleMiles, forKey: .scaleMiles)
+        try container.encodeIfPresent(sharedFrom, forKey: .sharedFrom)
+        if !sharedTo.isEmpty { try container.encode(sharedTo, forKey: .sharedTo) }
+    }
 
     /// Maps saved before the map builder have no drawing, background or scale. A background or drawing this
     /// version can't read is dropped rather than losing the map.
@@ -88,7 +108,9 @@ public struct WorldMap: Identifiable, Codable, Hashable, Sendable {
             places: (try? container.decodeIfPresent([MapPlace].self, forKey: .places)) ?? [],
             drawing: try? container.decodeIfPresent(MapDrawing.self, forKey: .drawing),
             background: try? container.decodeIfPresent(MapBackground.self, forKey: .background),
-            scaleMiles: try? container.decodeIfPresent(Double.self, forKey: .scaleMiles)
+            scaleMiles: try? container.decodeIfPresent(Double.self, forKey: .scaleMiles),
+            sharedFrom: try? container.decodeIfPresent(SharedMapSource.self, forKey: .sharedFrom),
+            sharedTo: (try? container.decodeIfPresent(Lossy<ChatChannel>.self, forKey: .sharedTo))?.items ?? []
         )
     }
 
@@ -521,7 +543,7 @@ public struct WorldMapBook: Hashable, Sendable {
         try changeMap(mapID) { $0.places.removeAll { $0.id == placeID } }
     }
 
-    private mutating func changeMap(_ id: UUID, _ change: (inout WorldMap) -> Void) throws {
+    mutating func changeMap(_ id: UUID, _ change: (inout WorldMap) -> Void) throws {
         guard let index = maps.firstIndex(where: { $0.id == id }) else { throw CampaignLibraryError.mapNotFound }
         change(&maps[index])
     }
