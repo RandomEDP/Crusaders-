@@ -544,7 +544,6 @@ struct InitiativeRow: View {
                     Text(controllerName.map { "NPC ally · \($0) runs them" } ?? "NPC ally")
                         .font(.serifItalic(.caption))
                         .foregroundStyle(Theme.inkSoft)
-                        .accessibilityIdentifier("initiative.ally")
                 }
                 if combatant.followsRider {
                     Text("Mount · acts on its rider's turn").font(.serif(.caption)).foregroundStyle(Theme.inkSoft)
