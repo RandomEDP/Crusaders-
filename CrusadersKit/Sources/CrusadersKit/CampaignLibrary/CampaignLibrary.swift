@@ -48,19 +48,48 @@ public struct MapPlace: Identifiable, Codable, Hashable, Sendable {
     }
 }
 
-/// One map of the world: a picture (a photo of the DM's map, or a sketch) and its kingdoms and settlements.
+/// One map of the world: a picture (a photo of the DM's map), a drawing made in the app, or both, and its kingdoms
+/// and settlements.
 public struct WorldMap: Identifiable, Codable, Hashable, Sendable {
     public let id: UUID
     public var title: String
     /// A small JPEG (see `MapPictureLimits`). Nil: a list of places with no picture yet.
     public var picture: Data?
     public var places: [MapPlace]
+    /// Lines, stamps and labels drawn in the app, on top of the picture or on blank parchment (see `MapDrawing`).
+    /// Nil: nothing drawn. Older versions of the app ignore it.
+    public var drawing: MapDrawing?
+    /// The built-in background the DM picked in the map builder. Nil: none picked (the picture, or plain parchment).
+    public var background: MapBackground?
+    /// How many miles the map is across, left to right, for measuring distances. Nil: no scale set yet.
+    public var scaleMiles: Double?
 
-    public init(id: UUID = UUID(), title: String, picture: Data? = nil, places: [MapPlace] = []) {
+    public init(id: UUID = UUID(), title: String, picture: Data? = nil, places: [MapPlace] = [],
+                drawing: MapDrawing? = nil, background: MapBackground? = nil, scaleMiles: Double? = nil) {
         self.id = id
         self.title = title
         self.picture = picture
         self.places = places
+        self.drawing = drawing
+        self.background = background
+        self.scaleMiles = scaleMiles.map(MapScale.clamp)
+    }
+
+    enum CodingKeys: String, CodingKey { case id, title, picture, places, drawing, background, scaleMiles }
+
+    /// Maps saved before the map builder have no drawing, background or scale. A background or drawing this
+    /// version can't read is dropped rather than losing the map.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try container.decode(UUID.self, forKey: .id),
+            title: try container.decode(String.self, forKey: .title),
+            picture: try container.decodeIfPresent(Data.self, forKey: .picture),
+            places: (try? container.decodeIfPresent([MapPlace].self, forKey: .places)) ?? [],
+            drawing: try? container.decodeIfPresent(MapDrawing.self, forKey: .drawing),
+            background: try? container.decodeIfPresent(MapBackground.self, forKey: .background),
+            scaleMiles: try? container.decodeIfPresent(Double.self, forKey: .scaleMiles)
+        )
     }
 
     public func places(_ kind: MapPlaceKind) -> [MapPlace] {
@@ -230,7 +259,7 @@ extension CampaignLibraryError: LocalizedError {
         case .entryNotFound: return "That entry isn't in your library any more."
         case .pictureTooLarge: return "That map picture is too big to save. Try a different one."
         case .mapPicturesFull:
-            return "Your map pictures are using all the room this character has. Remove a map picture to add another."
+            return "Your map pictures and drawings are using all the room this character has. Remove a picture or erase a drawing to make room."
         case .notInCampaign: return "The campaign library is only in a campaign this character plays in."
         }
     }
@@ -280,7 +309,8 @@ public struct CampaignLibrary: Codable, Hashable, Sendable {
 
     public var isEmpty: Bool { maps.isEmpty && creatures.isEmpty && characters.isEmpty && notes.isEmpty }
 
-    public var mapPictureBytes: Int { maps.reduce(0) { $0 + ($1.picture?.count ?? 0) } }
+    /// Bytes every map picture and drawing in this library takes.
+    public var mapPictureBytes: Int { maps.reduce(0) { $0 + $1.artworkBytes } }
 
     // MARK: Entries
 
@@ -405,6 +435,11 @@ public struct CampaignLibrary: Codable, Hashable, Sendable {
         changeMaps { $0.deleteMap(id) }
     }
 
+    /// Saves a map's drawing, sharing the character's map room with their pictures (see `setPicture`).
+    public mutating func setDrawing(_ drawing: MapDrawing?, ofMap id: UUID, otherCharacterBytes: Int = 0) throws {
+        try changeMaps(otherCharacterBytes: otherCharacterBytes) { try $0.setDrawing(drawing, ofMap: id) }
+    }
+
     /// Adds a place (`place.id` new) or changes one.
     public mutating func savePlace(_ place: MapPlace, onMap mapID: UUID) throws {
         try changeMaps { try $0.savePlace(place, onMap: mapID) }
@@ -428,7 +463,8 @@ public struct WorldMapBook: Hashable, Sendable {
         self.pictureAllowance = pictureAllowance
     }
 
-    public var pictureBytes: Int { maps.reduce(0) { $0 + ($1.picture?.count ?? 0) } }
+    /// Bytes all these maps' pictures and drawings take.
+    public var pictureBytes: Int { maps.reduce(0) { $0 + $1.artworkBytes } }
 
     public func map(id: UUID) -> WorldMap? {
         maps.first { $0.id == id }

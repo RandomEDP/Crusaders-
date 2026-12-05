@@ -81,7 +81,7 @@ struct WorldMapsView: View {
                     WorldMapDetailView(owner: owner, mapID: map.id)
                 } label: {
                     HStack(spacing: 12) {
-                        MapThumbnail(picture: map.picture)
+                        MapThumbnail(map: map, shelf: model.mapAssetShelf)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(map.title).font(.serifBold(.headline))
                             Text(summary(map)).font(.serif(.footnote)).foregroundStyle(Theme.inkSoft)
@@ -104,7 +104,8 @@ struct WorldMapsView: View {
     private var footer: String {
         switch owner {
         case .character: return "Add a photo of a map and pin the kingdoms and settlements you learn about."
-        case .dungeonMaster: return "Add your campaign's maps and pin its kingdoms and settlements. Only you can see them."
+        case .dungeonMaster:
+            return "Build your world's maps or add a picture of one, and pin its kingdoms and settlements. Only you can see them."
         }
     }
 
@@ -126,13 +127,16 @@ struct WorldMapsView: View {
 }
 
 struct MapThumbnail: View {
-    let picture: Data?
+    let map: WorldMap
+    var shelf = MapAssetShelf()
     var size: CGFloat = 56
 
     var body: some View {
         Group {
-            if let picture, let image = UIImage(data: picture) {
+            if let picture = map.picture, let image = UIImage(data: picture) {
                 Image(uiImage: image).resizable().scaledToFill()
+            } else if map.hasArtwork {
+                MapArtworkView(map: map, shelf: shelf).scaledToFill()
             } else {
                 Image(systemName: "map")
                     .font(.system(size: size * 0.45))
@@ -158,6 +162,8 @@ struct WorldMapDetailView: View {
     @State private var isPinning = false
     @State private var editingPlace: MapPlace?
     @State private var showingFullMap = false
+    @State private var showingBuilder = false
+    @State private var showingMeasure = false
     @State private var newTitle = ""
     @State private var errorMessage: String?
     @State private var isWorking = false
@@ -174,14 +180,29 @@ struct WorldMapDetailView: View {
                         // The keyboard's Done button, tapping outside or going back don't submit, so save then too.
                         .onDisappear(perform: renameIfChanged)
                         .accessibilityIdentifier("map.title")
-                    if let picture = map.picture, let image = UIImage(data: picture) {
-                        PinnedMapImage(image: image, places: map.places, isPinning: isPinning) { x, y in
+                    if map.hasArtwork {
+                        PinnedMapImage(map: map, shelf: model.mapAssetShelf, isPinning: isPinning) { x, y in
                             editingPlace = MapPlace(name: "", kind: .settlement, x: x, y: y)
                             isPinning = false
                         } onTapPlace: { place in
                             editingPlace = place
                         }
                         .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
+                    }
+                    if case .dungeonMaster = owner {
+                        Button {
+                            showingBuilder = true
+                        } label: {
+                            Label(map.drawing == nil && map.scaleMiles == nil ? "Build this map" : "Open the map builder",
+                                  systemImage: "paintbrush.pointed")
+                        }
+                        .accessibilityIdentifier("map.build")
+                    }
+                    if map.hasArtwork {
+                        if map.scaleMiles != nil {
+                            Button("Measure distance and travel time", systemImage: "ruler") { showingMeasure = true }
+                                .accessibilityIdentifier("map.measure")
+                        }
                         Button {
                             isPinning.toggle()
                         } label: {
@@ -251,15 +272,20 @@ struct WorldMapDetailView: View {
                 load(item)
             }
             .sheet(item: $editingPlace) { place in
-                MapPlaceEditor(place: place, canPin: map.picture != nil, notePrompt: notePrompt) { saved in
+                MapPlaceEditor(place: place, canPin: map.hasArtwork, notePrompt: notePrompt) { saved in
                     try model.updateMaps(of: owner) { try $0.savePlace(saved, onMap: mapID) }
                 }
                 .dialogHost()
             }
             .fullScreenCover(isPresented: $showingFullMap) {
-                if let picture = map.picture, let image = UIImage(data: picture) {
-                    FullMapView(title: map.title, image: image, places: map.places)
-                }
+                FullMapView(map: map, shelf: model.mapAssetShelf)
+            }
+            .fullScreenCover(isPresented: $showingBuilder) {
+                MapBuilderView(owner: owner, map: map)
+                    .dialogHost()
+            }
+            .fullScreenCover(isPresented: $showingMeasure) {
+                MapMeasureView(map: map, shelf: model.mapAssetShelf)
             }
         } else {
             ContentUnavailableView("Map not found", systemImage: "map")
@@ -317,18 +343,18 @@ struct WorldMapDetailView: View {
     }
 }
 
-/// The map picture with a pin for each placed kingdom (crown) and settlement (house).
+/// The map (its picture, or what the DM built) with a pin for each placed kingdom (crown) and settlement (house).
 struct PinnedMapImage: View {
-    let image: UIImage
-    let places: [MapPlace]
+    let map: WorldMap
+    var shelf = MapAssetShelf()
     var isPinning = false
     var onTapMap: (Double, Double) -> Void = { _, _ in }
     var onTapPlace: (MapPlace) -> Void = { _ in }
 
+    private var places: [MapPlace] { map.places }
+
     var body: some View {
-        Image(uiImage: image)
-            .resizable()
-            .scaledToFit()
+        MapArtworkView(map: map, shelf: shelf)
             .overlay {
                 GeometryReader { proxy in
                     ZStack(alignment: .topLeading) {
@@ -381,9 +407,8 @@ struct MapPin: View {
 /// The map on its own, with pinch to zoom.
 struct FullMapView: View {
     @Environment(\.dismiss) private var dismiss
-    let title: String
-    let image: UIImage
-    let places: [MapPlace]
+    let map: WorldMap
+    var shelf = MapAssetShelf()
 
     @State private var zoom: CGFloat = 1
     @GestureState private var pinch: CGFloat = 1
@@ -392,7 +417,7 @@ struct FullMapView: View {
         NavigationStack {
             GeometryReader { proxy in
                 ScrollView([.horizontal, .vertical]) {
-                    PinnedMapImage(image: image, places: places)
+                    PinnedMapImage(map: map, shelf: shelf)
                         .frame(width: proxy.size.width * min(6, max(1, zoom * pinch)))
                 }
                 .gesture(
@@ -401,7 +426,7 @@ struct FullMapView: View {
                         .onEnded { value in zoom = min(6, max(1, zoom * value.magnification)) }
                 )
             }
-            .navigationTitle(title)
+            .navigationTitle(map.title)
             .navigationBarTitleDisplayMode(.inline)
             .parchmentScreen()
             .toolbar {

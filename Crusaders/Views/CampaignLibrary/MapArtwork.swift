@@ -1,0 +1,277 @@
+import SwiftUI
+import UIKit
+import CrusadersKit
+
+/// Colours for drawing on a map, light or dark to suit its background.
+struct MapPalette {
+    let ink: Color
+    /// Fills the inside of built-in assets, so lines behind them don't show through.
+    let paper: Color
+
+    init(dark: Bool) {
+        ink = dark ? Color(red: 0.93, green: 0.87, blue: 0.72) : Theme.ink
+        paper = dark ? Color(red: 0.24, green: 0.16, blue: 0.11) : Color(red: 0.96, green: 0.92, blue: 0.82)
+    }
+
+    init(map: WorldMap) {
+        self.init(dark: map.picture == nil && (map.background?.isDark ?? false))
+    }
+
+    static let river = Color(red: 0.18, green: 0.42, blue: 0.66)
+    static let road = Color(red: 0.52, green: 0.34, blue: 0.17)
+    static let water = Color(red: 0.55, green: 0.71, blue: 0.82)
+
+    func color(for pen: MapPen) -> Color {
+        switch pen {
+        case .coast, .street: return ink
+        case .river: return Self.river
+        case .road: return Self.road
+        case .border: return Theme.crimson
+        }
+    }
+
+    /// Dashes as multiples of the line width. Empty: a solid line.
+    static func dashes(for pen: MapPen) -> [CGFloat] {
+        switch pen {
+        case .coast, .river: return []
+        case .street: return []
+        case .road: return [3, 2]
+        case .border: return [4, 2, 1, 2]
+        }
+    }
+}
+
+/// One of the built-in backgrounds.
+struct MapBackgroundView: View {
+    let background: MapBackground
+
+    var body: some View {
+        switch background {
+        case .parchment:
+            Image("Parchment").resizable().scaledToFill()
+        case .agedParchment:
+            Image("Parchment").resizable().scaledToFill()
+                .overlay(Color(red: 0.55, green: 0.38, blue: 0.18).opacity(0.28))
+                .overlay(RadialGradient(colors: [.clear, Color(red: 0.35, green: 0.22, blue: 0.1).opacity(0.55)],
+                                        center: .center, startRadius: 40, endRadius: 400))
+        case .seaChart:
+            LinearGradient(colors: [Color(red: 0.62, green: 0.76, blue: 0.84), Color(red: 0.48, green: 0.65, blue: 0.77)],
+                           startPoint: .top, endPoint: .bottom)
+                .overlay(Image("Parchment").resizable().scaledToFill().opacity(0.25))
+        case .darkLeather:
+            RadialGradient(colors: [Color(red: 0.36, green: 0.24, blue: 0.16), Color(red: 0.18, green: 0.11, blue: 0.07)],
+                           center: .center, startRadius: 20, endRadius: 420)
+        }
+    }
+}
+
+/// A map's picture or background with everything drawn and placed on it, at the map's shape.
+struct MapArtworkView: View {
+    let map: WorldMap
+    let shelf: MapAssetShelf
+    /// A drawing being edited, shown instead of the saved one.
+    var drawing: MapDrawing? = nil
+    /// A background being picked in the builder, shown instead of the saved one.
+    var background: MapBackground?? = nil
+    var selectedID: UUID? = nil
+    /// A line still being drawn in the builder.
+    var liveStroke: MapStroke? = nil
+
+    private var image: UIImage? { map.picture.flatMap(UIImage.init(data:)) }
+
+    var aspect: Double { map.aspect(pictureAspect: image.map { Double($0.size.width / max(1, $0.size.height)) }) }
+
+    var body: some View {
+        let shownBackground = background ?? map.background
+        let palette = MapPalette(dark: image == nil && (shownBackground?.isDark ?? false))
+        Color.clear
+            .aspectRatio(aspect, contentMode: .fit)
+            .background {
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else {
+                    MapBackgroundView(background: shownBackground ?? .parchment)
+                }
+            }
+            .overlay {
+                MapDrawingLayer(drawing: drawing ?? map.drawing ?? MapDrawing(), shelf: shelf, palette: palette,
+                                selectedID: selectedID, liveStroke: liveStroke)
+            }
+            .clipped()
+    }
+}
+
+/// Lines and placed assets, drawn over whatever size the map has on screen.
+struct MapDrawingLayer: View {
+    let drawing: MapDrawing
+    let shelf: MapAssetShelf
+    let palette: MapPalette
+    var selectedID: UUID? = nil
+    /// A line still being drawn by a finger.
+    var liveStroke: MapStroke? = nil
+
+    var body: some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            ZStack(alignment: .topLeading) {
+                Canvas { context, size in
+                    for stroke in drawing.strokes + (liveStroke.map { [$0] } ?? []) {
+                        draw(stroke, in: &context, size: size)
+                    }
+                }
+                .accessibilityElement()
+                .accessibilityLabel(drawing.strokes.count == 1 ? "1 line" : "\(drawing.strokes.count) lines")
+                .accessibilityIdentifier("map.lines")
+
+                ForEach(drawing.assets) { asset in
+                    PlacedAssetView(asset: asset, shelf: shelf, palette: palette, mapWidth: size.width,
+                                    isSelected: asset.id == selectedID)
+                        .position(x: asset.position.x * size.width, y: asset.position.y * size.height)
+                }
+            }
+        }
+    }
+
+    private func draw(_ stroke: MapStroke, in context: inout GraphicsContext, size: CGSize) {
+        guard let first = stroke.points.first else { return }
+        let width = max(1, stroke.size.widthFraction * size.width * (stroke.pen == .street ? 1.6 : 1))
+        let point = { (p: MapPoint) in CGPoint(x: p.x * size.width, y: p.y * size.height) }
+        var path = Path()
+        if stroke.points.count == 1 {
+            let centre = point(first)
+            path.addEllipse(in: CGRect(x: centre.x - width / 2, y: centre.y - width / 2, width: width, height: width))
+            context.fill(path, with: .color(palette.color(for: stroke.pen)))
+            return
+        }
+        // Smooth curves through the midpoints, so a shaky finger still draws a flowing river.
+        path.move(to: point(first))
+        let points = stroke.points.map(point)
+        for index in 1..<points.count {
+            let mid = CGPoint(x: (points[index - 1].x + points[index].x) / 2, y: (points[index - 1].y + points[index].y) / 2)
+            path.addQuadCurve(to: mid, control: points[index - 1])
+        }
+        path.addLine(to: points[points.count - 1])
+        let style = StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round,
+                                dash: MapPalette.dashes(for: stroke.pen).map { $0 * width })
+        context.stroke(path, with: .color(palette.color(for: stroke.pen)), style: style)
+    }
+}
+
+/// One placed asset: its picture (or just its text, for a label) with its name underneath.
+struct PlacedAssetView: View {
+    let asset: MapPlacedAsset
+    let shelf: MapAssetShelf
+    let palette: MapPalette
+    let mapWidth: CGFloat
+    var isSelected = false
+
+    var body: some View {
+        let side = max(12, asset.size.stampFraction * mapWidth)
+        VStack(spacing: 1) {
+            switch asset.source {
+            case .label:
+                Text(asset.name)
+                    .font(.custom(ThemeFont.serifBold.rawValue, size: max(9, asset.size.labelFraction * mapWidth)))
+                    .italic()
+                    .foregroundStyle(palette.ink)
+                    .shadow(color: palette.paper.opacity(0.9), radius: 1.5)
+                    .fixedSize()
+            case .builtIn(let kind, let style):
+                BuiltInAssetGlyph(kind: kind, style: style, palette: palette)
+                    .frame(width: side, height: side)
+            case .custom(let id):
+                if let asset = shelf.asset(id: id), let image = UIImage(data: asset.picture) {
+                    Image(uiImage: image).resizable().scaledToFit().frame(width: side, height: side)
+                } else {
+                    Image(systemName: "questionmark.square.dashed")
+                        .resizable().scaledToFit()
+                        .foregroundStyle(palette.ink.opacity(0.5))
+                        .frame(width: side * 0.7, height: side * 0.7)
+                }
+            }
+            if !asset.isLabel && !asset.name.isEmpty {
+                Text(asset.name)
+                    .font(.custom(ThemeFont.serifBold.rawValue, size: max(8, 0.02 * mapWidth)))
+                    .foregroundStyle(palette.ink)
+                    .padding(.horizontal, 3)
+                    .background(palette.paper.opacity(0.75), in: Capsule())
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+        }
+        .padding(2)
+        .overlay {
+            if isSelected {
+                RoundedRectangle(cornerRadius: 4).stroke(Theme.crimson, style: StrokeStyle(lineWidth: 2, dash: [4, 3]))
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityText)
+        .accessibilityIdentifier("map.asset")
+    }
+
+    private var accessibilityText: String {
+        let what: String
+        switch asset.source {
+        case .label: return "Label: \(asset.name)"
+        case .builtIn(let kind, _): what = kind.label
+        case .custom(let id): what = shelf.asset(id: id)?.name ?? "Missing picture"
+        }
+        return asset.name.isEmpty ? what : "\(what): \(asset.name)"
+    }
+}
+
+/// Shrinks and checks a picture the DM imports as an asset.
+enum MapAssetPicture {
+    struct Prepared {
+        let png: Data
+        let clearBackground: Bool
+    }
+
+    /// Shrinks the picture to `MapAssetShelf.maxPixelSize` as a PNG (keeping its see-through parts) and checks
+    /// that it has a clear background. Nil if it isn't a picture.
+    static func prepare(data: Data) -> Prepared? {
+        guard let image = UIImage(data: data) else { return nil }
+        var side = MapAssetShelf.maxPixelSize
+        while side >= 96 {
+            let resized = resize(image, maxSide: side)
+            if let png = resized.pngData(), png.count <= MapAssetShelf.maxBytes {
+                return Prepared(png: png, clearBackground: MapAssetShelf.hasClearBackground(alpha: alphaValues(of: resized)))
+            }
+            side = side * 3 / 4
+        }
+        return nil
+    }
+
+    private static func resize(_ image: UIImage, maxSide: Int) -> UIImage {
+        let width = image.size.width * image.scale
+        let height = image.size.height * image.scale
+        guard width > 0, height > 0 else { return image }
+        let scale = min(1, CGFloat(maxSide) / max(width, height))
+        let size = CGSize(width: max(1, (width * scale).rounded()), height: max(1, (height * scale).rounded()))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+    }
+
+    /// The opacity of every pixel, read by drawing the picture into a plain RGBA buffer.
+    static func alphaValues(of image: UIImage) -> [UInt8] {
+        guard let cgImage = image.cgImage else { return [] }
+        let width = cgImage.width
+        let height = cgImage.height
+        guard width > 0, height > 0 else { return [] }
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let drawn: Bool = pixels.withUnsafeMutableBytes { buffer in
+            guard let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                          bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard drawn else { return [] }
+        return stride(from: 3, to: pixels.count, by: 4).map { pixels[$0] }
+    }
+}
