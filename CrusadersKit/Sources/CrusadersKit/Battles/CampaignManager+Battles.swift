@@ -112,9 +112,10 @@ extension CampaignManager {
     }
 
     /// Moves the fight on to the next turn. When the order goes back to the top, a new round starts and the
-    /// campaign's round goes up too, so potion effects count down.
+    /// campaign's round goes up too, so potion effects count down. Whoever's turn starts takes their ongoing
+    /// damage (bleeding), rolled with `roller`.
     @discardableResult
-    public func nextTurn(inCampaign code: String) async throws -> Campaign {
+    public func nextTurn(inCampaign code: String, roller: DiceRoller = .random) async throws -> Campaign {
         let campaign = try requireDungeonMaster(code)
         guard let fight = campaign.activeFight else { throw BattleError.noFight }
         guard let next = fight.nextTurn else { throw BattleError.notInFight }
@@ -126,6 +127,7 @@ extension CampaignManager {
             events.append(CombatEvent(playerID: "", kind: .roundsAdvanced(count: next.round - fight.round),
                                       authorID: me.id, date: date.addingTimeInterval(0.001)))
         }
+        events += ongoingDamageEvents(for: next.combatant, in: fight, roller: roller, date: date.addingTimeInterval(0.002))
         return try await record(events, code: code)
     }
 
@@ -230,7 +232,7 @@ extension CampaignManager {
     /// Initiative totals the app accepts.
     public static let initiativeRange = -10...50
 
-    private func requireDungeonMaster(_ code: String) throws -> Campaign {
+    func requireDungeonMaster(_ code: String) throws -> Campaign {
         let campaign = try requireCampaign(code)
         guard campaign.role(of: me.id) == .dungeonMaster else { throw BattleError.onlyDungeonMaster }
         return campaign

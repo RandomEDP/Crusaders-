@@ -85,6 +85,8 @@ public struct CreatureActionRoll: Codable, Hashable, Sendable {
     /// DC 15 Constitution saving throw or bleed for 1d3 damage at the start of each of its turns." Shown under the
     /// attack line, never instead of it. Blank for none.
     public var onHit: String
+    /// Venom or bleed that the app applies on a hit (see Battles/HitEffects.swift). Nil for none.
+    public var hitEffect: HitEffect?
 
     // Multiattack
     public var steps: [MultiattackStep]
@@ -93,7 +95,7 @@ public struct CreatureActionRoll: Codable, Hashable, Sendable {
                 distance: String = "5 ft.", minimumDistance: String = "",
                 target: String = "one target", damage: String = "1d6", damageType: String = "slashing",
                 extraDamage: String = "", extraDamageType: String = "", saveDC: Int = 12, saveAbility: Ability = .dex,
-                halfOnSave: Bool = true, onHit: String = "", steps: [MultiattackStep] = []) {
+                halfOnSave: Bool = true, onHit: String = "", hitEffect: HitEffect? = nil, steps: [MultiattackStep] = []) {
         self.kind = kind
         self.attackBonus = attackBonus
         self.attackAbility = attackAbility
@@ -109,12 +111,13 @@ public struct CreatureActionRoll: Codable, Hashable, Sendable {
         self.saveAbility = saveAbility
         self.halfOnSave = halfOnSave
         self.onHit = onHit
+        self.hitEffect = hitEffect
         self.steps = steps
     }
 
     private enum CodingKeys: String, CodingKey {
         case kind, attackBonus, attackAbility, reach, distance, minimumDistance, target, damage, damageType
-        case extraDamage, extraDamageType, saveDC, saveAbility, halfOnSave, onHit, steps
+        case extraDamage, extraDamageType, saveDC, saveAbility, halfOnSave, onHit, hitEffect, steps
     }
 
     /// Missing fields take their defaults, so later versions can add more.
@@ -136,6 +139,7 @@ public struct CreatureActionRoll: Codable, Hashable, Sendable {
         saveAbility = (try? c.decodeIfPresent(Ability.self, forKey: .saveAbility)) ?? blank.saveAbility
         halfOnSave = try c.decodeIfPresent(Bool.self, forKey: .halfOnSave) ?? blank.halfOnSave
         onHit = try c.decodeIfPresent(String.self, forKey: .onHit) ?? ""
+        hitEffect = try? c.decodeIfPresent(HitEffect.self, forKey: .hitEffect)
         steps = try c.decodeIfPresent([MultiattackStep].self, forKey: .steps) ?? []
     }
 
@@ -583,9 +587,10 @@ extension AttackOption {
                 damage = damage.map { $0.adding(extra) } ?? extra
                 if !roll.extraDamageType.trimmed.isEmpty { types.append(roll.extraDamageType.trimmed) }
             }
+            let effects = [feature.effectText, feature.hitEffect?.summary ?? ""].filter { !$0.isEmpty }
             self.init(id: id, name: feature.name, attackBonus: roll.attackBonus, damage: damage,
                       damageType: types.isEmpty ? nil : types.joined(separator: " + "),
-                      effect: feature.effectText.isEmpty ? nil : feature.effectText)
+                      effect: effects.isEmpty ? nil : effects.joined(separator: "\n"))
         case .savingThrow:
             guard let damage = roll.damageDice else { return nil }
             self.init(id: id, name: feature.name, attackBonus: nil,

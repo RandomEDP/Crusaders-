@@ -28,6 +28,7 @@ struct CreatureDropDown: View {
     let round: Int
     @Binding var entry: BattleScreen.Entry?
     @Binding var conditionTarget: Combatant?
+    @Binding var hitEffect: PendingHitEffect?
     @Binding var errorMessage: String?
 
     @Environment(AppModel.self) private var model
@@ -48,20 +49,33 @@ struct CreatureDropDown: View {
             let attacks = creature.attackOptions
             Text("Actions").font(.serifBold(.subheadline)).dropDownRow()
             ForEach(multiattacks) { multiattack in
-                actionButton(name: multiattack.name, detail: multiattack.summary,
-                             badge: "× \(multiattack.attacks.count)", identifier: "battle.multiattack.\(multiattack.name)") {
-                    chooseHowToMultiattack(multiattack)
+                let limited = limitedFeature(multiattack.name, in: creature)
+                actionButton(name: multiattack.name,
+                             detail: [multiattack.summary, usesText(limited)].compactMap { $0 }.joined(separator: " · "),
+                             badge: "× \(multiattack.attacks.count)", identifier: "battle.multiattack.\(multiattack.name)",
+                             usedUp: isUsedUp(limited)) {
+                    chooseHowToMultiattack(multiattack, spending: limited)
                 }
                 .dropDownRow()
             }
             ForEach(attacks) { attack in
+                let limited = limitedFeature(attack.name, in: creature)
                 actionButton(name: attack.name,
-                             detail: attack.damage.map { [$0.text, attack.damageType].compactMap { $0 }.joined(separator: " ") },
+                             detail: [attack.damage.map { [$0.text, attack.damageType].compactMap { $0 }.joined(separator: " ") },
+                                      usesText(limited)].compactMap { $0 }.joined(separator: " · "),
                              badge: attack.attackBonus.map(AbilityScores.signed) ?? attack.saveText ?? "",
-                             identifier: "battle.attack.\(attack.name)") {
-                    chooseHowToAttack(attack)
+                             identifier: "battle.attack.\(attack.name)",
+                             usedUp: isUsedUp(limited)) {
+                    chooseHowToAttack(attack, spending: limited)
                 }
                 .dropDownRow()
+                if let effect = creature.feature(named: attack.name)?.hitEffect {
+                    HitEffectButton(attackName: attack.name, effect: effect, isDisabled: combatant.isDefeated) {
+                        hitEffect = PendingHitEffect(source: "\(combatant.name): \(attack.name)", effect: effect,
+                                                     attackerID: combatant.id)
+                    }
+                    .dropDownRow()
+                }
             }
             if multiattacks.isEmpty && attacks.isEmpty {
                 Text("Nothing to roll. Actions set up as attacks or saving throws in Library > Creatures show here as buttons.")
@@ -212,6 +226,7 @@ struct CreatureDropDown: View {
                     }
                 }
             }
+            OngoingDamageList(code: code, combatant: combatant, errorMessage: $errorMessage)
             if let reason = combatant.attackModeReason {
                 Text("\(combatant.attackMode == .advantage ? "Advantage" : "Disadvantage") on its attacks (\(reason)).")
                     .font(.serif(.caption))
@@ -289,7 +304,41 @@ struct CreatureDropDown: View {
 
     // MARK: Actions
 
-    private func actionButton(name: String, detail: String?, badge: String, identifier: String,
+    // MARK: A mount's uses per long rest
+
+    /// The mount as it is now, for a party mount in the fight.
+    private var mountState: MountState? {
+        guard let mount = combatant.mount else { return nil }
+        return model.campaigns.campaign(code: code)?.mount(id: mount.id)
+    }
+
+    /// For a party mount: its trait or action called `name` when it has uses per long rest.
+    private func limitedFeature(_ name: String, in creature: Creature) -> CreatureFeature? {
+        guard combatant.mount != nil else { return nil }
+        return creature.feature(named: name).flatMap { $0.limitedUses == nil ? nil : $0 }
+    }
+
+    private func usesText(_ feature: CreatureFeature?) -> String? {
+        guard let feature, let state = mountState else { return nil }
+        return state.usesLeftText(of: feature)
+    }
+
+    private func isUsedUp(_ feature: CreatureFeature?) -> Bool {
+        guard let feature, let state = mountState else { return false }
+        return !state.canUse(feature)
+    }
+
+    /// Spends a use of a mount's limited action after a roll that counted.
+    private func spend(_ feature: CreatureFeature?) async {
+        guard let feature, let mount = combatant.mount else { return }
+        do {
+            _ = try await model.campaigns.useMountFeature(feature, of: mount.id, inCampaign: code)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func actionButton(name: String, detail: String?, badge: String, identifier: String, usedUp: Bool = false,
                               action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(alignment: .center, spacing: 10) {
@@ -297,6 +346,9 @@ struct CreatureDropDown: View {
                     Text(name).font(.serifBold(.headline))
                     if let detail, !detail.isEmpty {
                         Text(detail).font(.serif(.subheadline)).foregroundStyle(Theme.inkSoft)
+                    }
+                    if usedUp {
+                        Text("Used up until a long rest").font(.serif(.caption)).foregroundStyle(Theme.crimson)
                     }
                 }
                 Spacer()
@@ -315,7 +367,7 @@ struct CreatureDropDown: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(combatant.isDefeated)
+        .disabled(combatant.isDefeated || usedUp)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier(identifier)
@@ -333,9 +385,9 @@ struct CreatureDropDown: View {
         return "\(reason): \(combatant.attackMode == .advantage ? "advantage" : "disadvantage") is suggested."
     }
 
-    private func chooseHowToAttack(_ attack: AttackOption) {
+    private func chooseHowToAttack(_ attack: AttackOption, spending limited: CreatureFeature? = nil) {
         guard attack.attackBonus != nil else {
-            roll(attack, mode: .normal)
+            roll(attack, mode: .normal, spending: limited)
             return
         }
         let suggested = combatant.attackMode
@@ -347,19 +399,20 @@ struct CreatureDropDown: View {
                 DialogButton(title: mode.title, systemImage: mode.systemImage,
                              role: mode == suggested ? .primary : .standard,
                              identifier: "battle.attackMode.\(mode.rawValue)") {
-                    roll(attack, mode: mode)
+                    roll(attack, mode: mode, spending: limited)
                 }
             },
             identifier: "battle.attackDialog"
         ))
     }
 
-    private func roll(_ attack: AttackOption, mode: RollMode) {
+    private func roll(_ attack: AttackOption, mode: RollMode, spending limited: CreatureFeature? = nil) {
         let name = combatant.name
         Task {
             let title = mode == .normal ? "\(name): \(attack.name)" : "\(name): \(attack.name), \(mode.shortTitle)"
             guard let choice = await dialogs.rollDice(title, dice: model.creatureAttackDice(attack, mode: mode)) else { return }
             model.battleRolls[code] = model.rollCreatureAttack(attack, by: name, mode: mode, roller: choice.roller)
+            await spend(limited)
         }
     }
 
@@ -390,19 +443,19 @@ struct CreatureDropDown: View {
     }
 
     /// Advantage or disadvantage for every attack at once, or one at a time.
-    private func chooseHowToMultiattack(_ multiattack: CreatureMultiattack) {
+    private func chooseHowToMultiattack(_ multiattack: CreatureMultiattack, spending limited: CreatureFeature? = nil) {
         let suggested = combatant.attackMode
         var buttons = modesSuggestedFirst.map { mode in
             DialogButton(title: Self.allTitle(mode), systemImage: mode.systemImage,
                          role: mode == suggested ? .primary : .standard,
                          identifier: "battle.multiattackMode.\(mode.rawValue)") {
-                rollMultiattack(multiattack, modes: Array(repeating: mode, count: multiattack.attacks.count))
+                rollMultiattack(multiattack, modes: Array(repeating: mode, count: multiattack.attacks.count), spending: limited)
             }
         }
         if multiattack.attacks.count > 1 {
             buttons.append(DialogButton(title: "Choose for each attack", systemImage: "list.number",
                                         identifier: "battle.multiattackMode.each") {
-                askEachMode(multiattack, chosen: [])
+                askEachMode(multiattack, chosen: [], spending: limited)
             })
         }
         dialogs.present(ThemedDialog(
@@ -415,16 +468,16 @@ struct CreatureDropDown: View {
     }
 
     /// Asks for the next attack's mode, then the next, then rolls them all.
-    private func askEachMode(_ multiattack: CreatureMultiattack, chosen: [RollMode]) {
+    private func askEachMode(_ multiattack: CreatureMultiattack, chosen: [RollMode], spending limited: CreatureFeature? = nil) {
         let index = chosen.count
         guard index < multiattack.attacks.count else {
-            rollMultiattack(multiattack, modes: chosen)
+            rollMultiattack(multiattack, modes: chosen, spending: limited)
             return
         }
         let attack = multiattack.attacks[index]
         // A saving throw has nothing to roll with advantage.
         guard attack.attackBonus != nil else {
-            askEachMode(multiattack, chosen: chosen + [.normal])
+            askEachMode(multiattack, chosen: chosen + [.normal], spending: limited)
             return
         }
         let suggested = combatant.attackMode
@@ -436,19 +489,20 @@ struct CreatureDropDown: View {
                 DialogButton(title: mode.title, systemImage: mode.systemImage,
                              role: mode == suggested ? .primary : .standard,
                              identifier: "battle.attackMode.\(mode.rawValue)") {
-                    askEachMode(multiattack, chosen: chosen + [mode])
+                    askEachMode(multiattack, chosen: chosen + [mode], spending: limited)
                 }
             },
             identifier: "battle.attackDialog"
         ))
     }
 
-    private func rollMultiattack(_ multiattack: CreatureMultiattack, modes: [RollMode]) {
+    private func rollMultiattack(_ multiattack: CreatureMultiattack, modes: [RollMode], spending limited: CreatureFeature? = nil) {
         let name = combatant.name
         Task {
             guard let choice = await dialogs.rollDice("\(name): \(multiattack.name)",
                                                       dice: model.creatureMultiattackDice(multiattack, modes: modes)) else { return }
             model.battleRolls[code] = model.rollCreatureMultiattack(multiattack, by: name, modes: modes, roller: choice.roller)
+            await spend(limited)
         }
     }
 
