@@ -91,6 +91,67 @@ final class WorldMapBuilderUITests: XCTestCase {
         app.buttons["measure.done"].tap()
     }
 
+    func testTheDMHidesPartOfAMapSendsItAndRevealsIt() {
+        app.launchArguments = ["-resetCharacters", "-dmTestCampaign"]
+        app.launch()
+        app.buttons["home.campaigns"].tap()
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Test Table")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+        XCTAssertTrue(app.staticTexts["campaign.code"].waitForExistence(timeout: 5))
+        let maps = app.buttons["dmLibrary.maps"]
+        scrollUntilHittable(maps)
+        maps.tap()
+        type("Secret Isle", into: "maps.newTitle")
+        app.buttons["maps.add"].tap()
+        app.buttons.matching(identifier: "maps.row").firstMatch.tap()
+        let build = app.buttons["map.build"]
+        XCTAssertTrue(build.waitForExistence(timeout: 5))
+        build.tap()
+        let canvas = app.descendants(matching: .any)["mapBuilder.canvas"].firstMatch
+        XCTAssertTrue(canvas.waitForExistence(timeout: 5))
+
+        // A castle, then a hidden area dragged over the east, named for the Reveal list.
+        app.buttons["mapBuilder.tool.assets"].tap()
+        app.buttons["mapBuilder.asset.castle"].tap()
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.4)).tap()
+        app.buttons["mapBuilder.tool.hide"].tap()
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.2))
+            .press(forDuration: 0.1, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.8)))
+        let areaName = app.textFields["mapBuilder.hiddenAreaName"]
+        XCTAssertTrue(areaName.waitForExistence(timeout: 5))
+        areaName.tap()
+        areaName.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20) + "Cursed Wood\n")
+        app.buttons["mapBuilder.save"].tap()
+
+        // The map page shows the hidden area and a Reveal list.
+        XCTAssertTrue(app.descendants(matching: .any)["map.hiddenArea"].firstMatch.waitForExistence(timeout: 5))
+        let reveal = app.buttons.matching(identifier: "map.reveal.item").firstMatch
+        scrollUntilHittable(reveal)
+        XCTAssertGreaterThan(app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "Cursed Wood")).count, 0)
+
+        // Send it to the party chat.
+        let send = app.buttons["map.send"]
+        scrollUntilHittable(send)
+        send.tap()
+        let everyone = app.buttons["Everyone (party chat)"]
+        XCTAssertTrue(everyone.waitForExistence(timeout: 5))
+        everyone.tap()
+        let status = app.staticTexts["map.sendStatus"]
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        XCTAssertEqual(status.label, "Sent to the party chat.")
+        XCTAssertTrue(app.staticTexts["map.sentTo"].exists)
+
+        // Reveal everything: the list goes and the new version goes out.
+        let revealAll = app.buttons["map.revealAll"]
+        scrollUntilHittable(revealAll)
+        revealAll.tap()
+        let revealed = expectation(for: NSPredicate(format: "label == %@", "Everything is revealed."), evaluatedWith: status)
+        wait(for: [revealed], timeout: 10)
+        XCTAssertFalse(app.buttons["map.revealAll"].exists)
+    }
+
     // MARK: Helpers
 
     private func type(_ text: String, into identifier: String) {

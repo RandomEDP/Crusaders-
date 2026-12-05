@@ -225,6 +225,17 @@ struct WorldMapDetailView: View {
                     if let errorMessage {
                         Text(errorMessage).foregroundStyle(Theme.crimson).accessibilityIdentifier("map.error")
                     }
+                    if map.sharedFrom != nil {
+                        Label("Sent by your Dungeon Master. It updates when they send a new version.",
+                              systemImage: "person.badge.shield.checkmark")
+                            .font(.serif(.footnote))
+                            .foregroundStyle(Theme.inkSoft)
+                            .accessibilityIdentifier("map.sharedNote")
+                    }
+                }
+
+                if case .dungeonMaster(let code) = owner, map.hasArtwork {
+                    MapSharingSection(map: map, code: code)
                 }
 
                 ForEach(MapPlaceKind.allCases) { kind in
@@ -344,6 +355,108 @@ struct WorldMapDetailView: View {
 }
 
 /// The map (its picture, or what the DM built) with a pin for each placed kingdom (crown) and settlement (house).
+/// The DM sends a map to the players and reveals its hidden parts. Revealing sends the new version to every chat
+/// the map went to, so players' copies update by themselves.
+struct MapSharingSection: View {
+    let map: WorldMap
+    let code: String
+
+    @Environment(AppModel.self) private var model
+    @State private var isSending = false
+    @State private var status: String?
+    @State private var errorMessage: String?
+
+    var body: some View {
+        let manager = model.campaigns
+        let campaign = manager.campaign(code: code)
+        let hidden = map.drawing?.hiddenItems(shelf: model.mapAssetShelf) ?? []
+        ThemedSection {
+            if let campaign {
+                Menu {
+                    ForEach(campaign.chatChannels(for: manager.me.id)) { channel in
+                        Button(channel == .party ? "Everyone (party chat)" : campaign.chatTitle(channel, for: manager.me.id)) {
+                            run { try await model.sendMap(map.id, code: code, to: channel) }
+                                done: { "Sent to \(channel == .party ? "the party chat" : campaign.chatTitle(channel, for: manager.me.id))." }
+                        }
+                        .accessibilityIdentifier("map.send.\(channel.id)")
+                    }
+                } label: {
+                    Label("Send to players", systemImage: "paperplane")
+                }
+                .disabled(isSending)
+                .accessibilityIdentifier("map.send")
+                if !map.sharedTo.isEmpty {
+                    Text("Sent to: " + map.sharedTo.map { $0 == .party ? "Party" : campaign.chatTitle($0, for: manager.me.id) }
+                        .joined(separator: ", "))
+                        .font(.serif(.footnote))
+                        .foregroundStyle(Theme.inkSoft)
+                        .accessibilityIdentifier("map.sentTo")
+                    Button("Send the latest version again", systemImage: "arrow.triangle.2.circlepath") {
+                        run { try await model.resendMap(map.id, code: code) } done: { "Players' copies are up to date." }
+                    }
+                    .disabled(isSending)
+                    .accessibilityIdentifier("map.resend")
+                }
+            }
+            if isSending { ProgressView() }
+            if let status {
+                Text(status).font(.serif(.footnote)).foregroundStyle(Theme.inkSoft).accessibilityIdentifier("map.sendStatus")
+            }
+            if let errorMessage {
+                Text(errorMessage).font(.serif(.footnote)).foregroundStyle(Theme.crimson).accessibilityIdentifier("map.sendError")
+            }
+        } header: {
+            Text("Players")
+        } footer: {
+            Text("Players only get what isn't hidden. Hidden areas show as fog.")
+        }
+
+        if !hidden.isEmpty {
+            ThemedSection {
+                ForEach(hidden) { item in
+                    HStack {
+                        Label(item.title, systemImage: item.kind == .area ? "rectangle.dashed" : "eye.slash")
+                            .font(.serif(.body))
+                        Spacer()
+                        Button("Reveal") {
+                            run { try await model.reveal([item.id], onMap: map.id, code: code) } done: { "\(item.title) revealed." }
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(isSending)
+                        .accessibilityIdentifier("map.reveal.item")
+                    }
+                }
+                Button("Reveal everything", systemImage: "eye") {
+                    run { try await model.reveal([], onMap: map.id, code: code) } done: { "Everything is revealed." }
+                }
+                .disabled(isSending)
+                .accessibilityIdentifier("map.revealAll")
+            } header: {
+                Text("Reveal")
+            } footer: {
+                Text(map.sharedTo.isEmpty ? "Hidden from players until you reveal it."
+                     : "Revealing sends the new version to the chats above, and players' copies update.")
+            }
+        }
+    }
+
+    private func run(_ work: @escaping () async throws -> Void, done: @escaping () -> String) {
+        guard !isSending else { return }
+        isSending = true
+        Task {
+            defer { isSending = false }
+            do {
+                try await work()
+                status = done()
+                errorMessage = nil
+            } catch {
+                errorMessage = error.localizedDescription
+                status = nil
+            }
+        }
+    }
+}
+
 struct PinnedMapImage: View {
     let map: WorldMap
     var shelf = MapAssetShelf()

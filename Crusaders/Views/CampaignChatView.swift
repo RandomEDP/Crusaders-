@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import CrusadersKit
 
 /// One campaign chat: the party chat, or a private chat between the DM and one player.
@@ -48,9 +49,16 @@ struct CampaignChatView: View {
                     ForEach(campaign.chatTimeline(messages)) { item in
                         switch item {
                         case .message(let message):
-                            ChatMessageRow(message: message, isMine: message.senderID == me.id)
-                                .id(message.id)
-                                .parchmentRow()
+                            Group {
+                                if let map = message.sharedMap {
+                                    SharedMapRow(message: message, map: map, code: code,
+                                                 isMine: message.senderID == me.id)
+                                } else {
+                                    ChatMessageRow(message: message, isMine: message.senderID == me.id)
+                                }
+                            }
+                            .id(message.id)
+                            .parchmentRow()
                         case .sessionDivider(let start):
                             SessionDividerRow(start: start)
                                 .parchmentRow()
@@ -68,10 +76,15 @@ struct CampaignChatView: View {
             }
             .chatTitle(isEmbedded ? nil : campaign.chatTitle(channel, for: me.id))
             .parchmentScreen()
-            .refreshable { await model.chat.load(channel, campaign: campaign, viewer: me) }
+            .refreshable {
+                await model.chat.load(channel, campaign: campaign, viewer: me)
+                model.updateSharedMapCopies(code: code)
+            }
             .task(id: channel) {
                 while !Task.isCancelled {
                     await model.chat.load(channel, campaign: campaign, viewer: me)
+                    // Maps the player already added follow the DM's newest version by themselves.
+                    model.updateSharedMapCopies(code: code)
                     try? await Task.sleep(for: Self.refreshInterval)
                 }
             }
@@ -254,6 +267,116 @@ struct ChatMessageRow: View {
                 Text(message.text)
                     .accessibilityIdentifier("chat.message")
             }
+        }
+    }
+}
+
+/// A map the DM sent: its picture, and for players "Add to my maps" (or "Update my copy").
+struct SharedMapRow: View {
+    let message: ChatMessage
+    let map: SharedMap
+    let code: String
+    let isMine: Bool
+
+    @Environment(AppModel.self) private var model
+    @State private var errorMessage: String?
+    @State private var showingMap = false
+
+    var body: some View {
+        let status = model.status(of: map, code: code)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(isMine ? "You" : message.senderName)
+                    .font(.serifBold(.subheadline))
+                    .foregroundStyle(isMine ? Theme.crimson : Theme.ink)
+                Spacer()
+                Text(message.sentAt, style: .time)
+                    .font(.serif(.caption))
+                    .foregroundStyle(Theme.inkSoft)
+            }
+            Label(isMine ? "You sent the map \u{201C}\(map.title)\u{201D}" : "Sent the map \u{201C}\(map.title)\u{201D}",
+                  systemImage: "map")
+                .font(.serif(.body))
+                .accessibilityIdentifier("chat.map.title")
+            if let image = UIImage(data: map.picture) {
+                Button {
+                    showingMap = true
+                } label: {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxHeight: 180)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                        .overlay { RoundedRectangle(cornerRadius: 6).stroke(Theme.rule, lineWidth: 1) }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open the map \(map.title)")
+                .accessibilityIdentifier("chat.map.picture")
+            }
+            switch status {
+            case .notAdded, .updateAvailable:
+                Button {
+                    add()
+                } label: {
+                    Label(status == .notAdded ? "Add to my maps" : "Update my copy",
+                          systemImage: status == .notAdded ? "plus.circle" : "arrow.triangle.2.circlepath")
+                        .font(.serif(.subheadline))
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Theme.crimson)
+                .accessibilityIdentifier("chat.map.add")
+            case .added:
+                Label("In your maps", systemImage: "checkmark.circle")
+                    .font(.serif(.subheadline))
+                    .foregroundStyle(Theme.inkSoft)
+                    .accessibilityIdentifier("chat.map.added")
+            case .unavailable:
+                EmptyView()
+            }
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.serif(.footnote))
+                    .foregroundStyle(Theme.crimson)
+                    .accessibilityIdentifier("chat.map.error")
+            }
+        }
+        .fullScreenCover(isPresented: $showingMap) {
+            SharedMapPreview(map: map)
+        }
+    }
+
+    private func add() {
+        do {
+            try model.addSharedMap(map, code: code)
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+/// A sent map at full size, before it's added.
+private struct SharedMapPreview: View {
+    let map: SharedMap
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let image = UIImage(data: map.picture) {
+                    ScrollView([.horizontal, .vertical]) {
+                        Image(uiImage: image).resizable().scaledToFit().frame(minWidth: 320)
+                    }
+                }
+            }
+            .navigationTitle(map.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }.accessibilityIdentifier("chat.map.done")
+                }
+            }
+            .parchmentScreen()
         }
     }
 }

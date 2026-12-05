@@ -12,7 +12,7 @@ struct MapBuilderView: View {
     let map: WorldMap
 
     enum Tool: String, CaseIterable, Identifiable {
-        case map, assets, draw, terrain, erase, select
+        case map, assets, draw, terrain, hide, erase, select
         var id: String { rawValue }
 
         var label: String {
@@ -21,6 +21,7 @@ struct MapBuilderView: View {
             case .assets: return "Assets"
             case .draw: return "Draw"
             case .terrain: return "Terrain"
+            case .hide: return "Hide"
             case .erase: return "Erase"
             case .select: return "Move"
             }
@@ -32,6 +33,7 @@ struct MapBuilderView: View {
             case .assets: return "building.columns"
             case .draw: return "pencil.tip"
             case .terrain: return "mountain.2"
+            case .hide: return "eye.slash"
             case .erase: return "eraser"
             case .select: return "hand.point.up.left"
             }
@@ -68,6 +70,11 @@ struct MapBuilderView: View {
     @State private var pendingImport: PendingImport?
     @State private var confirmingDiscard = false
     @State private var deletingAsset: MapCustomAsset?
+    /// The hidden area being dragged out with the Hide tool.
+    @State private var hideStart: MapPoint?
+    @State private var hideEnd: MapPoint?
+    @State private var renamingAreaID: UUID?
+    @State private var areaName = ""
 
     init(owner: MapOwner, map: WorldMap) {
         self.owner = owner
@@ -151,6 +158,16 @@ struct MapBuilderView: View {
                            terrainOpacity: tool == .terrain ? 0.5 : MapDrawingLayer.terrainWash)
                 .frame(width: size.width, height: size.height)
                 .overlay(Rectangle().stroke(Theme.rule, lineWidth: 1))
+                .overlay(alignment: .topLeading) {
+                    if let start = hideStart, let end = hideEnd {
+                        Rectangle()
+                            .strokeBorder(Theme.crimson, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                            .background(Theme.crimson.opacity(0.1))
+                            .frame(width: abs(end.x - start.x) * size.width, height: abs(end.y - start.y) * size.height)
+                            .offset(x: min(start.x, end.x) * size.width, y: min(start.y, end.y) * size.height)
+                            .allowsHitTesting(false)
+                    }
+                }
                 .contentShape(Rectangle())
                 .gesture(
                     DragGesture(minimumDistance: 0, coordinateSpace: .local)
@@ -191,6 +208,11 @@ struct MapBuilderView: View {
             let aspect = mapAspect
             session.liveChange { $0.paintTerrain(ground, from: from, to: here, radius: brush, aspect: aspect) }
             lastPaint = here
+        case .hide:
+            if !isTap(value) {
+                hideStart = point(value.startLocation, size: size)
+                hideEnd = here
+            }
         case .erase:
             session.liveChange { $0.erase(near: here, radius: 0.025) }
         case .select:
@@ -223,6 +245,18 @@ struct MapBuilderView: View {
             }
             session.endLiveChange()
             lastPaint = nil
+        case .hide:
+            if isTap(value) {
+                toggleHidden(near: here)
+            } else if let start = hideStart {
+                let made = session.change { $0.hideArea(named: "", from: start, to: here) }
+                if let made {
+                    renamingAreaID = made.id
+                    areaName = made.name
+                }
+            }
+            hideStart = nil
+            hideEnd = nil
         case .erase:
             if isTap(value) { session.liveChange { $0.erase(near: here, radius: 0.025) } }
             session.endLiveChange()
@@ -292,6 +326,13 @@ struct MapBuilderView: View {
         do {
             try model.saveMapBuilder(owner: owner, mapID: map.id, background: background, scaleMiles: scaleMiles,
                                      drawing: session.drawing)
+            // Revealing something here updates the players' copies, the same as the Reveal list does.
+            let hiddenBefore = Set((map.drawing?.hiddenItems() ?? []).map(\.id))
+            let hiddenNow = Set(session.drawing.hiddenItems().map(\.id))
+            if case .dungeonMaster(let code) = owner, !map.sharedTo.isEmpty, !hiddenBefore.isSubset(of: hiddenNow) {
+                let mapID = map.id
+                Task { try? await model.resendMap(mapID, code: code) }
+            }
             dismiss()
         } catch {
             errorMessage = error.localizedDescription
@@ -310,7 +351,7 @@ struct MapBuilderView: View {
                     } label: {
                         VStack(spacing: 2) {
                             Image(systemName: item.systemImage).font(.system(size: 18))
-                            Text(item.label).font(.serif(.caption2))
+                            Text(item.label).font(.serif(.caption2)).lineLimit(1).minimumScaleFactor(0.7)
                         }
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .foregroundStyle(tool == item ? Theme.parchment : Theme.ink)
@@ -342,6 +383,7 @@ struct MapBuilderView: View {
                 case .assets: assetsPanel
                 case .draw: drawPanel
                 case .terrain: terrainPanel
+                case .hide: hidePanel
                 case .erase:
                     Text("Rub over lines or assets to erase them. Undo brings them back.")
                         .font(.serif(.footnote)).foregroundStyle(Theme.inkSoft)
@@ -570,6 +612,61 @@ struct MapBuilderView: View {
         return "\(ground.label): \(Int((share * 100).rounded()))% of the party's speed. Mountain, forest, hill, swamp and desert assets set their ground too."
     }
 
+    /// Tapping a hidden asset or line shows it again; tapping a shown one hides it.
+    private func toggleHidden(near point: MapPoint) {
+        guard let id = session.drawing.item(near: point) else {
+            errorMessage = "Tap an asset or line to hide it, or drag a box over an area."
+            return
+        }
+        let hidden = session.drawing.asset(id: id)?.isHidden ?? session.drawing.strokes.first { $0.id == id }?.isHidden ?? false
+        session.change { $0.setHidden(id, !hidden) }
+        errorMessage = nil
+    }
+
+    private func commitAreaName() {
+        guard let id = renamingAreaID else { return }
+        let name = areaName
+        if session.drawing.hiddenAreas.first(where: { $0.id == id })?.name != name.trimmingCharacters(in: .whitespacesAndNewlines) {
+            session.change { $0.renameHiddenArea(id, to: name) }
+        }
+    }
+
+    private var hidePanel: some View {
+        let hidden = session.drawing.hiddenItems(shelf: model.mapAssetShelf)
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Drag a box to hide an area. Tap an asset or line to hide or show it. Players never see hidden parts.")
+                .font(.serif(.footnote)).foregroundStyle(Theme.inkSoft)
+            if let id = renamingAreaID, session.drawing.hiddenAreas.contains(where: { $0.id == id }) {
+                TextField("Name this area (only you see it)", text: $areaName)
+                    .textFieldStyle(.roundedBorder)
+                    .submitLabel(.done)
+                    .onSubmit(commitAreaName)
+                    .onChange(of: tool) { commitAreaName() }
+                    .accessibilityIdentifier("mapBuilder.hiddenAreaName")
+            }
+            if !hidden.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(hidden) { item in
+                            Button {
+                                commitAreaName()
+                                session.change { $0.reveal(item.id) }
+                                if item.id == renamingAreaID { renamingAreaID = nil }
+                            } label: {
+                                Label(item.title, systemImage: "eye")
+                                    .font(.serif(.caption))
+                                    .lineLimit(1)
+                            }
+                            .buttonStyle(.bordered)
+                            .accessibilityLabel("Reveal \(item.title)")
+                            .accessibilityIdentifier("mapBuilder.reveal")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private var selectPanel: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let id = selectedID, let asset = session.drawing.asset(id: id) {
@@ -591,6 +688,13 @@ struct MapBuilderView: View {
                         }
                         .pickerStyle(.menu)
                     }
+                    Button(asset.isHidden ? "Show to players" : "Hide from players",
+                           systemImage: asset.isHidden ? "eye.slash.fill" : "eye") {
+                        session.change { $0.setHidden(id, !asset.isHidden) }
+                    }
+                    .labelStyle(.iconOnly)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .accessibilityIdentifier("mapBuilder.hidden")
                     Button("Delete", systemImage: "trash", role: .destructive) {
                         session.change { $0.removeItem(id) }
                         select(nil)

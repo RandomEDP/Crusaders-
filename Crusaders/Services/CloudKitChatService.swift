@@ -6,7 +6,8 @@ import CrusadersKit
 /// **Party chat** lives in the public database, like the rest of the campaign, because everyone with the code can read it.
 /// Record type `ChatMessage`, one per message, named `chat-<uuid>`, written by its sender:
 /// - `joinCode` (String, queryable), `channel`, `senderID`, `senderName`, `text` (String),
-///   `narration` (Int64, 1 for DM narration), `sentAt` (Date)
+///   `narration` (Int64, 1 for DM narration), `sentAt` (Date),
+///   `map` (Bytes, optional: a map the DM sent, as `SharedMap` JSON; older apps show only `text`)
 ///
 /// **Private chats** (DM and one player) are never in the public database. Each one is a record zone
 /// `whisper-<code>-<playerID>` in the **DM's private database**, shared with that one player through a zone-wide
@@ -352,6 +353,9 @@ actor CloudKitChatService: ChatService {
         record["text"] = message.text as CKRecordValue
         record["narration"] = (message.isNarration ? 1 : 0) as CKRecordValue
         record["sentAt"] = message.sentAt as CKRecordValue
+        if let map = message.sharedMap, let data = try? JSONEncoder().encode(map) {
+            record["map"] = data as CKRecordValue
+        }
         return record
     }
 
@@ -364,8 +368,9 @@ actor CloudKitChatService: ChatService {
               let senderName = record["senderName"] as? String,
               let text = record["text"] as? String,
               let sentAt = record["sentAt"] as? Date else { return nil }
+        let map = (record["map"] as? Data).flatMap { try? JSONDecoder().decode(SharedMap.self, from: $0) }
         return ChatMessage(id: id, channel: channel, senderID: senderID, senderName: senderName, text: text,
-                           isNarration: (record["narration"] as? Int ?? 0) != 0, sentAt: sentAt)
+                           isNarration: (record["narration"] as? Int ?? 0) != 0, sentAt: sentAt, sharedMap: map)
     }
 }
 
