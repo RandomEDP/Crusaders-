@@ -12,7 +12,7 @@ struct MapBuilderView: View {
     let map: WorldMap
 
     enum Tool: String, CaseIterable, Identifiable {
-        case map, assets, draw, erase, select
+        case map, assets, draw, terrain, erase, select
         var id: String { rawValue }
 
         var label: String {
@@ -20,6 +20,7 @@ struct MapBuilderView: View {
             case .map: return "Map"
             case .assets: return "Assets"
             case .draw: return "Draw"
+            case .terrain: return "Terrain"
             case .erase: return "Erase"
             case .select: return "Move"
             }
@@ -30,6 +31,7 @@ struct MapBuilderView: View {
             case .map: return "slider.horizontal.3"
             case .assets: return "building.columns"
             case .draw: return "pencil.tip"
+            case .terrain: return "mountain.2"
             case .erase: return "eraser"
             case .select: return "hand.point.up.left"
             }
@@ -53,6 +55,9 @@ struct MapBuilderView: View {
     @State private var pen: MapPen = .coast
     @State private var penSize: MapPenSize = .medium
     @State private var liveStroke: MapStroke?
+    @State private var ground: MapTerrain = .forest
+    @State private var brush: Double = 0.03
+    @State private var lastPaint: MapPoint?
     @State private var selectedID: UUID?
     @State private var nameDraft = ""
     @State private var labelText = ""
@@ -73,6 +78,9 @@ struct MapBuilderView: View {
     }
 
     private var assetSet: MapAssetSet { MapScale.assetSet(forMiles: scaleMiles) }
+    private var mapAspect: Double {
+        map.aspect(pictureAspect: map.picture.flatMap(UIImage.init(data:)).map { Double($0.size.width / max(1, $0.size.height)) })
+    }
     private var hasChanges: Bool {
         session.drawing != (map.drawing ?? MapDrawing()) || background != map.background || scaleMiles != map.scaleMiles
     }
@@ -137,12 +145,10 @@ struct MapBuilderView: View {
 
     private var canvas: some View {
         GeometryReader { proxy in
-            let aspect = map.aspect(pictureAspect: map.picture.flatMap(UIImage.init(data:)).map {
-                Double($0.size.width / max(1, $0.size.height))
-            })
-            let size = Self.fit(aspect: aspect, in: CGSize(width: proxy.size.width - 16, height: proxy.size.height - 16))
+            let size = Self.fit(aspect: mapAspect, in: CGSize(width: proxy.size.width - 16, height: proxy.size.height - 16))
             MapArtworkView(map: map, shelf: model.mapAssetShelf, drawing: session.drawing, background: .some(background),
-                           selectedID: tool == .select || tool == .assets ? selectedID : nil, liveStroke: liveStroke)
+                           selectedID: tool == .select || tool == .assets ? selectedID : nil, liveStroke: liveStroke,
+                           terrainOpacity: tool == .terrain ? 0.5 : MapDrawingLayer.terrainWash)
                 .frame(width: size.width, height: size.height)
                 .overlay(Rectangle().stroke(Theme.rule, lineWidth: 1))
                 .contentShape(Rectangle())
@@ -180,6 +186,11 @@ struct MapBuilderView: View {
                 liveStroke = MapStroke(pen: pen, size: penSize, points: [point(value.startLocation, size: size)])
             }
             liveStroke?.points.append(here)
+        case .terrain:
+            let from = lastPaint ?? point(value.startLocation, size: size)
+            let aspect = mapAspect
+            session.liveChange { $0.paintTerrain(ground, from: from, to: here, radius: brush, aspect: aspect) }
+            lastPaint = here
         case .erase:
             session.liveChange { $0.erase(near: here, radius: 0.025) }
         case .select:
@@ -205,6 +216,13 @@ struct MapBuilderView: View {
                 session.change { $0.addStroke(stroke) }
             }
             liveStroke = nil
+        case .terrain:
+            if lastPaint == nil {
+                let aspect = mapAspect
+                session.liveChange { $0.paintTerrain(ground, from: here, to: here, radius: brush, aspect: aspect) }
+            }
+            session.endLiveChange()
+            lastPaint = nil
         case .erase:
             if isTap(value) { session.liveChange { $0.erase(near: here, radius: 0.025) } }
             session.endLiveChange()
@@ -323,6 +341,7 @@ struct MapBuilderView: View {
                 case .map: mapPanel
                 case .assets: assetsPanel
                 case .draw: drawPanel
+                case .terrain: terrainPanel
                 case .erase:
                     Text("Rub over lines or assets to erase them. Undo brings them back.")
                         .font(.serif(.footnote)).foregroundStyle(Theme.inkSoft)
@@ -506,6 +525,49 @@ struct MapBuilderView: View {
             .pickerStyle(.segmented)
             Text("Draw with your finger or Apple Pencil.").font(.serif(.footnote)).foregroundStyle(Theme.inkSoft)
         }
+    }
+
+    private var terrainPanel: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(MapTerrain.paintable) { item in
+                        Button {
+                            ground = item
+                        } label: {
+                            VStack(spacing: 3) {
+                                RoundedRectangle(cornerRadius: 4)
+                                    .fill(item == .open ? Color.clear : MapPalette.terrainColor(item))
+                                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(Theme.rule, lineWidth: 1))
+                                    .overlay { if item == .open { Image(systemName: "eraser").font(.caption) } }
+                                    .frame(width: 40, height: 26)
+                                Text(item == .open ? "Clear" : item.label).font(.serif(.caption2)).lineLimit(1)
+                            }
+                            .frame(width: 66, height: 52)
+                            .background(ground == item ? Theme.crimson.opacity(0.18) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(ground == item ? Theme.crimson : Color.clear, lineWidth: 2))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("mapBuilder.terrain.\(item.label)")
+                    }
+                }
+            }
+            Picker("Brush", selection: $brush) {
+                Text("Small brush").tag(0.015)
+                Text("Medium").tag(0.03)
+                Text("Large").tag(0.06)
+            }
+            .pickerStyle(.segmented)
+            Text(groundHint).font(.serif(.footnote)).foregroundStyle(Theme.inkSoft)
+        }
+    }
+
+    private var groundHint: String {
+        if ground == .open { return "Paint to clear terrain back to open ground (75% speed)." }
+        guard let share = ground.speedShare else {
+            return "Water can only be crossed at a bridge. Rivers you draw, lakes and seas count as water too."
+        }
+        return "\(ground.label): \(Int((share * 100).rounded()))% of the party's speed. Mountain, forest, hill, swamp and desert assets set their ground too."
     }
 
     private var selectPanel: some View {

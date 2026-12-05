@@ -217,29 +217,33 @@ public enum MapDrawingLimits {
     public static let minimumPointSpacing = 0.002
 }
 
-/// Everything the DM drew and placed on one world map: lines and assets. Places pinned on the map stay in
-/// `WorldMap.places`.
+/// Everything the DM drew, placed and painted on one world map: lines, assets and terrain. Places pinned on the
+/// map stay in `WorldMap.places`.
 public struct MapDrawing: Codable, Hashable, Sendable {
     public var strokes: [MapStroke]
     public var assets: [MapPlacedAsset]
+    /// Ground the DM painted (forest, swamp, water...), which slows or blocks travel. Nil: none painted.
+    public var terrain: MapTerrainGrid?
 
-    public init(strokes: [MapStroke] = [], assets: [MapPlacedAsset] = []) {
+    public init(strokes: [MapStroke] = [], assets: [MapPlacedAsset] = [], terrain: MapTerrainGrid? = nil) {
         self.strokes = strokes
         self.assets = assets
+        self.terrain = terrain
     }
 
-    enum CodingKeys: String, CodingKey { case strokes, assets }
+    enum CodingKeys: String, CodingKey { case strokes, assets, terrain }
 
     /// Items a newer version of the app added (a kind of asset this version doesn't know) are skipped, not fatal.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init(
             strokes: (try? container.decodeIfPresent(Lossy<MapStroke>.self, forKey: .strokes))?.items ?? [],
-            assets: (try? container.decodeIfPresent(Lossy<MapPlacedAsset>.self, forKey: .assets))?.items ?? []
+            assets: (try? container.decodeIfPresent(Lossy<MapPlacedAsset>.self, forKey: .assets))?.items ?? [],
+            terrain: try? container.decodeIfPresent(MapTerrainGrid.self, forKey: .terrain)
         )
     }
 
-    public var isEmpty: Bool { strokes.isEmpty && assets.isEmpty }
+    public var isEmpty: Bool { strokes.isEmpty && assets.isEmpty && (terrain?.isEmpty ?? true) }
 
     /// About how many bytes the drawing takes in its iCloud record (JSON with base64 points). Errs high.
     public var estimatedBytes: Int {
@@ -249,7 +253,8 @@ public struct MapDrawing: Codable, Hashable, Sendable {
             return total + base64 + base64 / 16 + 100
         }
         let assetBytes = assets.reduce(0) { $0 + 260 + $1.name.utf8.count * 6 }
-        return strokeBytes + assetBytes + 40
+        let terrainBytes = terrain.map { $0.isEmpty ? 0 : $0.estimatedBytes } ?? 0
+        return strokeBytes + assetBytes + terrainBytes + 40
     }
 
     public func asset(id: UUID) -> MapPlacedAsset? {
@@ -301,6 +306,14 @@ public struct MapDrawing: Codable, Hashable, Sendable {
     static func cleanStyle(_ source: MapAssetSource) -> MapAssetSource {
         guard case .builtIn(let kind, let style) = source else { return source }
         return .builtIn(kind, style: min(max(0, style), kind.styleCount - 1))
+    }
+
+    /// Paints terrain along a brush stroke (a single dab when `from` and `to` are the same). `radius` is a share of
+    /// the map's width; `aspect` is the map's width divided by its height.
+    public mutating func paintTerrain(_ ground: MapTerrain, from a: MapPoint, to b: MapPoint, radius: Double, aspect: Double) {
+        var grid = terrain ?? MapTerrainGrid(aspect: aspect)
+        grid.paint(ground, from: a, to: b, radius: radius, aspect: aspect)
+        terrain = grid.isEmpty ? nil : grid
     }
 
     /// Moves a placed asset to a new spot. Lines don't move.
@@ -448,6 +461,12 @@ extension WorldMap {
 
     /// Bytes the map's picture and drawing take in their iCloud record.
     public var artworkBytes: Int { (picture?.count ?? 0) + (drawing.map { $0.isEmpty ? 0 : $0.estimatedBytes } ?? 0) }
+
+    /// The terrain routes are found over: what the DM painted, plus what the drawing implies (rivers, roads,
+    /// bridges, mountains...). `pictureAspect` is the picture's shape, which only the app can read.
+    public func terrainMap(pictureAspect: Double?) -> MapTerrainMap {
+        MapTerrainMap(drawing: drawing, aspect: aspect(pictureAspect: pictureAspect))
+    }
 
     /// Which assets and pens the map offers, from its scale (a map with no scale is treated as a kingdom).
     public var assetSet: MapAssetSet { MapScale.assetSet(forMiles: scaleMiles ?? MapScale.defaultMiles) }
