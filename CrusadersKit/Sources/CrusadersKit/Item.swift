@@ -91,9 +91,30 @@ public enum Rarity: String, Codable, CaseIterable, Identifiable, Sendable {
 
 public enum DamageType: String, Codable, CaseIterable, Identifiable, Sendable {
     case none, acid, bludgeoning, cold, fire, force, lightning, necrotic, piercing, poison, psychic, radiant, slashing, thunder
+    /// Crusaders' own damage types (Spino's house rules), on top of the 13 of the 5e rules.
+    case aqua, botanic, demonic, divine, rock, wind
 
     public var id: String { rawValue }
     public var title: String { self == .none ? "None" : rawValue.capitalized }
+
+    /// The 13 damage types of the 5e rules.
+    public static let rules: [DamageType] = [.acid, .bludgeoning, .cold, .fire, .force, .lightning, .necrotic, .piercing,
+                                             .poison, .psychic, .radiant, .slashing, .thunder]
+    /// Crusaders' own damage types.
+    public static let houseRules: [DamageType] = [.aqua, .botanic, .demonic, .divine, .rock, .wind]
+
+    /// For a house damage type with no sound of its own yet, the 5e type whose sound plays instead.
+    public var soundStandIn: DamageType? {
+        switch self {
+        case .aqua: return .cold
+        case .botanic: return .poison
+        case .demonic: return .necrotic
+        case .divine: return .radiant
+        case .rock: return .bludgeoning
+        case .wind: return .thunder
+        default: return nil
+        }
+    }
 }
 
 public enum WeaponProperty: String, Codable, CaseIterable, Identifiable, Sendable {

@@ -59,6 +59,7 @@ public struct SoundBoard: Sendable {
         if cue.action == .attack { names.append("spell-\(slug)") }
         if cue.isHealing { names.append("generic-healing") }
         if let type { names.append("damage-\(type)") }
+        if let standIn = cue.damageType?.soundStandIn { names.append("damage-\(standIn.rawValue)") }
         if cue.action == .spell, let school = schoolOfSpell(slug) {
             names.append("school-\(Self.slug(school))")
         }
