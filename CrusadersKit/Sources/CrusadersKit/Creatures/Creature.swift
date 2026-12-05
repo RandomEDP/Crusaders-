@@ -55,11 +55,15 @@ public struct CreatureFeature: Codable, Hashable, Sendable, Identifiable {
     /// For an action set up as a button in the creature form: its kind and numbers. Nil for traits and for
     /// built-in actions, which are read from their text.
     public var roll: CreatureActionRoll?
+    /// How many times it can be used before a long rest, e.g. 3 for "Charge (3/Long Rest)". Nil for no limit.
+    /// A mount counts its uses down in play (see Mounts/MountUses.swift).
+    public var usesPerLongRest: Int?
 
-    public init(name: String, description: String, roll: CreatureActionRoll? = nil) {
+    public init(name: String, description: String, roll: CreatureActionRoll? = nil, usesPerLongRest: Int? = nil) {
         self.name = name
         self.description = description
         self.roll = roll
+        self.usesPerLongRest = usesPerLongRest
     }
 }
 

@@ -139,6 +139,7 @@ struct MountDetailView: View {
                     if isDM || state.mount.isUsable(by: me) {
                         attacks(state, campaign: campaign, isDM: isDM)
                     }
+                    limitedUses(state, isDM: isDM, canUse: isDM || state.mount.isUsable(by: me))
                     saddlebags(state, campaign: campaign, isDM: isDM, me: me)
                     if let creature = model.creatureLibrary.catalog.creature(id: state.mount.creatureID) {
                         ThemedSection {
@@ -347,23 +348,31 @@ struct MountDetailView: View {
             let options = creature.attackOptions
             ThemedSection {
                 ForEach(multiattacks) { multiattack in
-                    attackButton(multiattack.name, detail: multiattack.summary, identifier: "mount.multiattack.\(multiattack.name)") {
+                    let limited = limitedFeature(multiattack.name, in: creature)
+                    attackButton(multiattack.name,
+                                 detail: [multiattack.summary, limited.flatMap { state.usesLeftText(of: $0) }]
+                                    .compactMap { $0 }.joined(separator: " · "),
+                                 identifier: "mount.multiattack.\(multiattack.name)",
+                                 usedUp: limited.map { !state.canUse($0) } ?? false) {
                         chooseMode(for: multiattack.name, state: state) { mode in
-                            rollMultiattack(multiattack, mode: mode, state: state, isDM: isDM)
+                            rollMultiattack(multiattack, mode: mode, state: state, isDM: isDM, spending: limited)
                         }
                     }
                 }
                 ForEach(options) { attack in
+                    let limited = limitedFeature(attack.name, in: creature)
                     attackButton(attack.name,
                                  detail: [attack.attackBonus.map(AbilityScores.signed).map { "\($0) to hit" } ?? attack.saveText,
-                                          attack.damage.map { [$0.text, attack.damageType].compactMap { $0 }.joined(separator: " ") }]
+                                          attack.damage.map { [$0.text, attack.damageType].compactMap { $0 }.joined(separator: " ") },
+                                          limited.flatMap { state.usesLeftText(of: $0) }]
                                     .compactMap { $0 }.joined(separator: " · "),
-                                 identifier: "mount.attack.\(attack.name)") {
+                                 identifier: "mount.attack.\(attack.name)",
+                                 usedUp: limited.map { !state.canUse($0) } ?? false) {
                         if attack.attackBonus == nil {
-                            rollAttack(attack, mode: .normal, state: state, isDM: isDM)
+                            rollAttack(attack, mode: .normal, state: state, isDM: isDM, spending: limited)
                         } else {
                             chooseMode(for: attack.name, state: state) { mode in
-                                rollAttack(attack, mode: mode, state: state, isDM: isDM)
+                                rollAttack(attack, mode: mode, state: state, isDM: isDM, spending: limited)
                             }
                         }
                     }
@@ -406,7 +415,8 @@ struct MountDetailView: View {
         }
     }
 
-    private func attackButton(_ name: String, detail: String, identifier: String, action: @escaping () -> Void) -> some View {
+    private func attackButton(_ name: String, detail: String, identifier: String, usedUp: Bool = false,
+                              action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
@@ -414,13 +424,74 @@ struct MountDetailView: View {
                     if !detail.isEmpty {
                         Text(detail).font(.serif(.caption)).foregroundStyle(Theme.inkSoft)
                     }
+                    if usedUp {
+                        Text("Used up until a long rest").font(.serif(.caption)).foregroundStyle(Theme.crimson)
+                    }
                 }
                 Spacer()
                 Image(systemName: "dice").foregroundStyle(Theme.crimson).accessibilityHidden(true)
             }
             .contentShape(Rectangle())
         }
+        .disabled(usedUp || isWorking)
         .accessibilityIdentifier(identifier)
+    }
+
+    /// The trait or action called `name` when it has uses per long rest.
+    private func limitedFeature(_ name: String, in creature: Creature) -> CreatureFeature? {
+        creature.feature(named: name).flatMap { $0.limitedUses == nil ? nil : $0 }
+    }
+
+    /// Spends a use after a roll that counted.
+    private func spend(_ feature: CreatureFeature?, state: MountState) async {
+        guard let feature else { return }
+        await run { try await model.campaigns.useMountFeature(feature, of: state.id, inCampaign: code) }
+    }
+
+    // MARK: Uses per long rest
+
+    /// Every trait and action with uses per long rest: how many are left, a Use button for those that aren't
+    /// roll buttons, and for the DM a way to give one back.
+    @ViewBuilder
+    private func limitedUses(_ state: MountState, isDM: Bool, canUse: Bool) -> some View {
+        if let creature = model.creatureLibrary.catalog.creature(id: state.mount.creatureID), !creature.limitedFeatures.isEmpty {
+            let rolled = Set((creature.attackOptions.map(\.name) + creature.multiattacks.map(\.name)).map(MountState.useKey))
+            ThemedSection {
+                ForEach(creature.limitedFeatures, id: \.name) { feature in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(feature.name).font(.serifBold(.body)).foregroundStyle(Theme.ink)
+                            Text(state.usesLeftText(of: feature) ?? "")
+                                .font(.serif(.caption))
+                                .foregroundStyle(state.canUse(feature) ? Theme.inkSoft : Theme.crimson)
+                                .accessibilityIdentifier("mount.usesLeft.\(feature.name)")
+                        }
+                        Spacer()
+                        if isDM, let left = state.usesLeft(of: feature), let limit = feature.limitedUses, left < limit {
+                            Button {
+                                Task { await run { try await model.campaigns.giveBackMountUse(feature, of: state.id, inCampaign: code) } }
+                            } label: {
+                                Image(systemName: "arrow.uturn.backward.circle")
+                            }
+                            .accessibilityLabel("Give back a use of \(feature.name)")
+                            .accessibilityIdentifier("mount.giveBackUse.\(feature.name)")
+                        }
+                        if canUse && !rolled.contains(MountState.useKey(feature.name)) {
+                            Button("Use") {
+                                Task { await spend(feature, state: state) }
+                            }
+                            .disabled(!state.canUse(feature) || isWorking)
+                            .accessibilityIdentifier("mount.use.\(feature.name)")
+                        }
+                    }
+                    .buttonStyle(.borderless)
+                }
+            } header: {
+                Text("Uses per long rest")
+            } footer: {
+                Text("A long rest gives them all back. Attack buttons count their own uses when you roll them.")
+            }
+        }
     }
 
     /// Normal, advantage or disadvantage.
@@ -437,12 +508,14 @@ struct MountDetailView: View {
         ))
     }
 
-    private func rollAttack(_ attack: AttackOption, mode: RollMode, state: MountState, isDM: Bool) {
+    private func rollAttack(_ attack: AttackOption, mode: RollMode, state: MountState, isDM: Bool,
+                            spending feature: CreatureFeature? = nil) {
         let name = state.mount.name
         Task {
             guard let choice = await dialogs.rollDice("\(name): \(attack.name)",
                                                       dice: model.creatureAttackDice(attack, mode: mode)) else { return }
             let text = model.rollCreatureAttack(attack, by: name, mode: mode, roller: choice.roller)
+            await spend(feature, state: state)
             await show(text, isDM: isDM)
         }
     }
@@ -457,13 +530,15 @@ struct MountDetailView: View {
         }
     }
 
-    private func rollMultiattack(_ multiattack: CreatureMultiattack, mode: RollMode, state: MountState, isDM: Bool) {
+    private func rollMultiattack(_ multiattack: CreatureMultiattack, mode: RollMode, state: MountState, isDM: Bool,
+                                 spending feature: CreatureFeature? = nil) {
         let name = state.mount.name
         let modes = Array(repeating: mode, count: multiattack.attacks.count)
         Task {
             guard let choice = await dialogs.rollDice("\(name): \(multiattack.name)",
                                                       dice: model.creatureMultiattackDice(multiattack, modes: modes)) else { return }
             let text = model.rollCreatureMultiattack(multiattack, by: name, modes: modes, roller: choice.roller)
+            await spend(feature, state: state)
             await show(text, isDM: isDM)
         }
     }

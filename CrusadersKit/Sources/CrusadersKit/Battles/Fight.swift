@@ -77,6 +77,8 @@ public struct Combatant: Identifiable, Hashable, Sendable {
     public var hitPoints: Int?
     /// A creature's conditions that haven't run out.
     public var conditions: [AppliedCondition]
+    /// Damage it takes at the start of each of its turns, e.g. bleeding (players, creatures and mounts).
+    public var ongoingDamage: [OngoingDamage]
     /// Set for a party mount in the fight. Its `creature` is set too (see `Mount.battleCreature`), so the DM
     /// gets the same drop-down as for the encounter's creatures.
     public var mount: Mount?
@@ -89,7 +91,7 @@ public struct Combatant: Identifiable, Hashable, Sendable {
     public init(id: String, name: String, creature: BattleCreature? = nil, player: CampaignMember? = nil,
                 initiative: Int?, initiativeBonus: Int = 0, initiativeNatural: Int? = nil, hitPoints: Int? = nil,
                 conditions: [AppliedCondition] = [], mount: Mount? = nil, riderID: String? = nil,
-                mountName: String? = nil, followsRider: Bool = false) {
+                mountName: String? = nil, followsRider: Bool = false, ongoingDamage: [OngoingDamage] = []) {
         self.id = id
         self.name = name
         self.creature = creature
@@ -99,6 +101,7 @@ public struct Combatant: Identifiable, Hashable, Sendable {
         self.initiativeNatural = initiativeNatural
         self.hitPoints = hitPoints
         self.conditions = conditions
+        self.ongoingDamage = ongoingDamage
         self.mount = mount
         self.riderID = riderID
         self.mountName = mountName
@@ -256,7 +259,7 @@ extension Campaign {
         case .battleFolderSaved, .battleFolderDeleted, .fightStarted, .initiativeRolled,
              .turnPassed, .creatureHitPoints, .fightEnded,
              .creatureConditionAdded, .creatureConditionRemoved, .customConditionSaved, .customConditionDeleted,
-             .mountInitiativeRolled:
+             .mountInitiativeRolled, .ongoingDamageSaved, .ongoingDamageEnded:
             return true
         default:
             return false
@@ -290,6 +293,9 @@ extension Campaign {
         var pointer: String?
         var round = 1
         var mountRolls: [UUID: (total: Int, natural: Int?)] = [:]
+        var ongoing: [String: [OngoingDamage]] = [:]
+        /// Healing stops bleeding that ends on healing.
+        func healed(_ id: String) { ongoing[id]?.removeAll(where: \.endsOnHealing) }
         let mountStates = mounts
         for event in combatEvents where allows(event) {
             switch event.kind {
@@ -299,6 +305,7 @@ extension Campaign {
                 playerNaturals = [:]
                 conditions = [:]
                 mountRolls = [:]
+                ongoing = [:]
                 pointer = nil
                 round = 1
                 hitPoints = Dictionary(started.creatures.map { ($0.id, $0.maxHitPoints) }, uniquingKeysWith: { a, _ in a })
@@ -314,6 +321,19 @@ extension Campaign {
                 guard let max = start?.creatures.first(where: { $0.id == creatureID })?.maxHitPoints,
                       let now = hitPoints[creatureID] else { break }
                 hitPoints[creatureID] = Swift.min(max, Swift.max(0, now + change))
+                if change > 0 { healed(creatureID.uuidString) }
+            case .mountHitPoints(let mountID, let change) where change > 0 && start != nil:
+                healed(mountID.uuidString)
+            case .healing(let amount) where amount > 0 && start != nil:
+                healed(event.playerID)
+            case .longRest where start != nil:
+                ongoing[event.playerID] = nil
+            case .ongoingDamageSaved(let id, let targetID, let damage) where id == start?.fightID:
+                // A new version replaces the old one; bleeding again from the same attack starts it over.
+                ongoing[targetID, default: []].removeAll { $0.id == damage.id || $0.name == damage.name }
+                ongoing[targetID, default: []].append(damage)
+            case .ongoingDamageEnded(let id, let targetID, let damageID) where id == start?.fightID:
+                ongoing[targetID]?.removeAll { $0.id == damageID }
             case .mountInitiativeRolled(let id, let mountID, let total, let natural) where id == start?.fightID:
                 mountRolls[mountID] = (total, natural)
             case .creatureConditionAdded(let id, let creatureID, let applied) where id == start?.fightID:
@@ -336,7 +356,8 @@ extension Campaign {
                              initiative: roll?.total, initiativeBonus: creature.initiativeBonus,
                              initiativeNatural: roll?.natural,
                              hitPoints: hitPoints[creature.id] ?? creature.maxHitPoints,
-                             conditions: (conditions[creature.id] ?? []).filter { $0.isActive(atRound: round) })
+                             conditions: (conditions[creature.id] ?? []).filter { $0.isActive(atRound: round) },
+                             ongoingDamage: ongoing[creature.id.uuidString] ?? [])
         }
         // Everyone in the party when it started, then anyone who joined since (so they're asked to roll too).
         var playerIDs = start.playerIDs
@@ -349,7 +370,8 @@ extension Campaign {
             combatants.append(Combatant(id: id, name: member.character?.name ?? member.name, player: member,
                                         initiative: playerRolls[id], initiativeBonus: bonus,
                                         initiativeNatural: playerNaturals[id],
-                                        riderID: nil, mountName: mountStates.first { $0.riderID == id }?.mount.name))
+                                        riderID: nil, mountName: mountStates.first { $0.riderID == id }?.mount.name,
+                                        ongoingDamage: ongoing[id] ?? []))
         }
         // The party's mounts: any ridden by someone in the fight, and any that rolled initiative in it.
         for state in mountStates {
@@ -366,7 +388,8 @@ extension Campaign {
                                         initiativeNatural: follows ? rider.flatMap { playerNaturals[$0] } : roll?.natural,
                                         hitPoints: state.hitPoints,
                                         conditions: (conditions[state.id] ?? []).filter { $0.isActive(atRound: round) },
-                                        mount: state.mount, riderID: rider, followsRider: follows))
+                                        mount: state.mount, riderID: rider, followsRider: follows,
+                                        ongoingDamage: ongoing[state.id.uuidString] ?? []))
         }
         return Fight(start: start, combatants: combatants, round: round, pointer: pointer)
     }
