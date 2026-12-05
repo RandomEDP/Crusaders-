@@ -135,7 +135,7 @@ final class WorldMapBuilderUITests: XCTestCase {
         let send = app.buttons["map.send"]
         scrollUntilHittable(send)
         send.tap()
-        let everyone = app.buttons["Everyone (party chat)"]
+        let everyone = app.buttons["map.send.party"]
         XCTAssertTrue(everyone.waitForExistence(timeout: 5))
         everyone.tap()
         let status = app.staticTexts["map.sendStatus"]

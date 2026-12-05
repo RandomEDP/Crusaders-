@@ -95,7 +95,9 @@ final class SharedMapTests: XCTestCase {
         var map = dmMap()
         map.sharedTo = [.whisper(playerID: "p2")]
         map.sharedFrom = SharedMapSource(mapID: UUID(), version: Date(timeIntervalSince1970: 5))
-        let decoded = try JSONDecoder().decode(WorldMap.self, from: JSONEncoder().encode(map))
+        var decoded = try JSONDecoder().decode(WorldMap.self, from: JSONEncoder().encode(map))
+        XCTAssertEqual(decoded.drawing?.assets, map.drawing?.assets)
+        decoded.drawing = map.drawing // Line points are rounded when saved.
         XCTAssertEqual(decoded, map)
 
         let plain = try JSONEncoder().encode(WorldMap(title: "Plain"))

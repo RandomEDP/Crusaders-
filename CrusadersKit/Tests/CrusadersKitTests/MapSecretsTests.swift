@@ -85,8 +85,12 @@ final class MapSecretsTests: XCTestCase {
         drawing.setHidden(keep.id, true)
         drawing.setHidden(drawing.strokes[0].id, true)
         drawing.hideArea(named: "North", from: MapPoint(x: 0, y: 0), to: MapPoint(x: 0.5, y: 0.5))
+        // Saved points are rounded to the nearest 1/65535, so compare what one save gives with what two saves give.
         let decoded = try JSONDecoder().decode(MapDrawing.self, from: JSONEncoder().encode(drawing))
-        XCTAssertEqual(decoded, drawing)
+        XCTAssertEqual(try JSONDecoder().decode(MapDrawing.self, from: JSONEncoder().encode(decoded)), decoded)
+        XCTAssertEqual(decoded.assets, drawing.assets)
+        XCTAssertEqual(decoded.hiddenAreas, drawing.hiddenAreas)
+        XCTAssertEqual(decoded.strokes.map(\.isHidden), [true])
         XCTAssertGreaterThanOrEqual(drawing.estimatedBytes, try JSONEncoder().encode(drawing).count)
 
         // Saved before hiding existed: nothing is hidden.
