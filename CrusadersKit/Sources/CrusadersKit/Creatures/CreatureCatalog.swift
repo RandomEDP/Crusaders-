@@ -120,10 +120,17 @@ public struct CreatureCatalog: Sendable, Equatable {
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
-    /// The creator's creatures in a category (nil for Uncategorised). Mounts are listed on their own.
+    /// The creator's NPCs, alphabetical, filtered by a search like `sections`. They have their own NPCs section
+    /// in Library > Custom creatures, so the categories leave them out.
+    public func customNPCs(matching query: String = "") -> [Creature] {
+        customCreatures.filter { $0.isNPC && Self.matches($0, query: query) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// The creator's creatures in a category (nil for Uncategorised). Mounts and NPCs are listed on their own.
     public func customCreatures(in category: String?) -> [Creature] {
         customCreatures.filter { creature in
-            guard creature.mount == nil else { return false }
+            guard creature.mount == nil, !creature.isNPC else { return false }
             switch (creature.category, category) {
             case (nil, nil): return true
             case let (own?, wanted?): return CreatureCategories.same(own, wanted)

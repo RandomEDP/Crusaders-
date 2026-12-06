@@ -165,6 +165,11 @@ public struct CombatEvent: Identifiable, Codable, Hashable, Sendable {
         case ongoingDamageSaved(fightID: UUID, targetID: String, damage: OngoingDamage)
         /// It stopped: it ran out, or the DM took it off.
         case ongoingDamageEnded(fightID: UUID, targetID: String, damageID: UUID)
+
+        // NPC allies (see Battles/Fight.swift). Older app versions skip it.
+
+        /// The DM handed control of an ally in the fight to playerID, or took it back (playerID is empty).
+        case allyControlGiven(fightID: UUID, creatureID: UUID)
     }
 
     public let id: UUID

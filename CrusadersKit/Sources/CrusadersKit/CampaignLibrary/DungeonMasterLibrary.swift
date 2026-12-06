@@ -64,26 +64,88 @@ public struct PlotThread: Identifiable, Codable, Hashable, Sendable {
     }
 }
 
+/// Which side an NPC in the story is on, as far as the party knows.
+public enum NPCAttitude: String, Codable, CaseIterable, Hashable, Sendable, Identifiable {
+    case friendly
+    case neutral
+    case hostile
+
+    public var id: String { rawValue }
+
+    public var label: String {
+        switch self {
+        case .friendly: return "Friendly"
+        case .neutral: return "Neutral"
+        case .hostile: return "Hostile"
+        }
+    }
+}
+
+/// A person in the campaign's story, on the Narrative page: who they are, what they want, where the party
+/// meets them. It can point at an NPC stat block in Library > Custom creatures, for when they fight.
+public struct NarrativeNPC: Identifiable, Codable, Hashable, Sendable {
+    public let id: UUID
+    public var name: String
+    /// e.g. "Innkeeper at the Prancing Stag", "The duke's spymaster".
+    public var role: String
+    public var notes: String
+    public var attitude: NPCAttitude
+    /// Their stat block in the Library, if they have one ("custom-…").
+    public var creatureID: String?
+    /// The session the party first meets them, if planned.
+    public var session: Int?
+
+    public init(id: UUID = UUID(), name: String, role: String = "", notes: String = "", attitude: NPCAttitude = .neutral,
+                creatureID: String? = nil, session: Int? = nil) {
+        self.id = id
+        self.name = name
+        self.role = role
+        self.notes = notes
+        self.attitude = attitude
+        self.creatureID = creatureID
+        self.session = session.map { max(1, $0) }
+    }
+
+    /// Starts a story NPC from a Library NPC: same name, linked to its stat block.
+    public init(_ creature: Creature) {
+        self.init(name: creature.name, attitude: .friendly, creatureID: creature.id)
+    }
+}
+
 /// The Narrative page: the big picture of the campaign's story, for planning.
 public struct CampaignNarrative: Codable, Hashable, Sendable {
     /// The premise, the villain, where the story is heading.
     public var outline: String
     public var threads: [PlotThread]
+    /// The people in the story.
+    public var npcs: [NarrativeNPC]
 
-    public init(outline: String = "", threads: [PlotThread] = []) {
+    public init(outline: String = "", threads: [PlotThread] = [], npcs: [NarrativeNPC] = []) {
         self.outline = outline
         self.threads = threads
+        self.npcs = npcs
     }
 
-    enum CodingKeys: String, CodingKey { case outline, threads }
+    enum CodingKeys: String, CodingKey { case outline, threads, npcs }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init(outline: (try? container.decodeIfPresent(String.self, forKey: .outline)) ?? "",
-                  threads: (try? container.decodeIfPresent([PlotThread].self, forKey: .threads)) ?? [])
+                  threads: (try? container.decodeIfPresent([PlotThread].self, forKey: .threads)) ?? [],
+                  npcs: (try? container.decodeIfPresent([NarrativeNPC].self, forKey: .npcs)) ?? [])
     }
 
-    public var isEmpty: Bool { outline.isEmpty && threads.isEmpty }
+    public var isEmpty: Bool { outline.isEmpty && threads.isEmpty && npcs.isEmpty }
+
+    /// The story's NPCs, alphabetical.
+    public var sortedNPCs: [NarrativeNPC] {
+        npcs.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// NPCs the party first meets in a session.
+    public func npcs(meetingIn session: Int) -> [NarrativeNPC] {
+        sortedNPCs.filter { $0.session == session }
+    }
 
     public func threads(_ status: PlotThreadStatus) -> [PlotThread] {
         threads.filter { $0.status == status }
@@ -251,6 +313,26 @@ public struct DungeonMasterLibrary: Codable, Hashable, Sendable {
 
     public mutating func deleteThread(_ id: UUID) {
         narrative.threads.removeAll { $0.id == id }
+    }
+
+    /// Adds an NPC to the story (new id) or changes one.
+    public mutating func saveNPC(_ npc: NarrativeNPC) throws {
+        var cleaned = npc
+        cleaned.name = npc.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        cleaned.role = npc.role.trimmingCharacters(in: .whitespacesAndNewlines)
+        cleaned.notes = npc.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        cleaned.session = npc.session.map { max(1, $0) }
+        if cleaned.creatureID?.isEmpty == true { cleaned.creatureID = nil }
+        guard !cleaned.name.isEmpty else { throw DungeonMasterLibraryError.emptyTitle }
+        if let index = narrative.npcs.firstIndex(where: { $0.id == cleaned.id }) {
+            narrative.npcs[index] = cleaned
+        } else {
+            narrative.npcs.append(cleaned)
+        }
+    }
+
+    public mutating func deleteNPC(_ id: UUID) {
+        narrative.npcs.removeAll { $0.id == id }
     }
 
     // MARK: Players

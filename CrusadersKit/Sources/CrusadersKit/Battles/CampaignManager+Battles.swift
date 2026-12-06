@@ -56,14 +56,14 @@ extension CampaignManager {
 
     /// Adds `count` of a Library creature to a fight in a folder.
     @discardableResult
-    public func addCreature(_ creature: Creature, count: Int = 1, toEncounter encounterID: UUID,
+    public func addCreature(_ creature: Creature, count: Int = 1, asAlly: Bool = false, toEncounter encounterID: UUID,
                             inFolder folderID: UUID, inCampaign code: String) async throws -> BattleFolder {
         guard count > 0 else { throw BattleError.invalidAmount }
         return try await updateBattleFolder(folderID, inCampaign: code) { folder in
             guard let index = folder.encounters.firstIndex(where: { $0.id == encounterID }) else {
                 throw BattleError.encounterNotFound
             }
-            folder.encounters[index].add(creature, count: count)
+            folder.encounters[index].add(creature, count: count, asAlly: asAlly)
         }
     }
 
@@ -77,7 +77,7 @@ extension CampaignManager {
         let campaign = try requireDungeonMaster(code)
         guard let folder = campaign.battleFolder(id: folderID) else { throw BattleError.folderNotFound }
         guard let encounter = folder.encounter(id: encounterID) else { throw BattleError.encounterNotFound }
-        guard !encounter.creatures.isEmpty else { throw BattleError.noCreatures }
+        guard !encounter.enemies.isEmpty else { throw BattleError.noCreatures }
         let start = FightStart.rolling(encounter, folderID: folderID, playerIDs: campaign.players.map(\.id),
                                        library: library, roller: roller)
         let date = nextDate(campaign)
@@ -144,17 +144,38 @@ extension CampaignManager {
     }
 
     /// Damages (negative `change`) or heals (positive) one of the fight's creatures. Hit points stay between 0 and max.
+    /// The DM can change any creature's; a player only an ally the DM handed to them.
     @discardableResult
     public func changeCreatureHitPoints(_ creatureID: UUID, by change: Int, inCampaign code: String) async throws -> Campaign {
-        let campaign = try requireDungeonMaster(code)
+        let campaign = try requireCampaign(code)
         guard change != 0 else { throw BattleError.invalidAmount }
         guard let fight = campaign.activeFight else { throw BattleError.noFight }
         guard let creature = fight.combatant(id: creatureID.uuidString), creature.isCreature else { throw BattleError.notInFight }
+        guard campaign.role(of: me.id) == .dungeonMaster || creature.isControlled(by: me.id) else {
+            throw BattleError.onlyDungeonMaster
+        }
         // A mount's hit points last beyond the fight.
         if creature.isMount { return try await changeMountHitPoints(creatureID, by: change, inCampaign: code) }
         let note = change < 0 ? "\(creature.name) took \(-change) damage" : "\(creature.name) regained \(change) HP"
         return try await record([CombatEvent(playerID: "", kind: .creatureHitPoints(fightID: fight.id, creatureID: creatureID,
                                                                                     change: change),
+                                             authorID: me.id, date: nextDate(campaign), note: note)], code: code)
+    }
+
+    /// Hands an ally in the fight to a player to run (its actions and hit points), or back to the DM (`playerID` nil),
+    /// for when the DM has a lot going on.
+    @discardableResult
+    public func giveAllyControl(_ creatureID: UUID, to playerID: String?, inCampaign code: String) async throws -> Campaign {
+        let campaign = try requireDungeonMaster(code)
+        guard let fight = campaign.activeFight else { throw BattleError.noFight }
+        guard let ally = fight.combatant(id: creatureID.uuidString), ally.isAlly else { throw BattleError.notInFight }
+        var note = "The DM took back control of \(ally.name)"
+        if let playerID {
+            guard let player = campaign.player(id: playerID) else { throw CampaignError.playerNotFound }
+            note = "\(player.character?.name ?? player.name) now controls \(ally.name)"
+        }
+        guard ally.controllerID != playerID else { return campaign }
+        return try await record([CombatEvent(playerID: playerID ?? "", kind: .allyControlGiven(fightID: fight.id, creatureID: creatureID),
                                              authorID: me.id, date: nextDate(campaign), note: note)], code: code)
     }
 

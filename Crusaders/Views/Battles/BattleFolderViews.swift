@@ -120,10 +120,17 @@ struct BattleFolderView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dialogs) private var dialogs
     @State private var naming: Naming?
-    @State private var addingTo: Encounter?
+    @State private var addingTo: AddingCreatures?
     @State private var showsFight = false
     @State private var isWorking = false
     @State private var errorMessage: String?
+
+    /// The fight the DM is adding creatures to, and on which side.
+    struct AddingCreatures: Identifiable {
+        let encounter: Encounter
+        let asAlly: Bool
+        var id: String { "\(encounter.id.uuidString)-\(asAlly)" }
+    }
 
     enum Naming: Identifiable {
         case newEncounter
@@ -183,10 +190,10 @@ struct BattleFolderView: View {
                 nameSheet(naming, folder: folder)
                     .dialogHost()
             }
-            .sheet(item: $addingTo) { encounter in
-                CreaturePickerSheet(encounterName: encounter.name) { creature, count in
-                    _ = try await model.campaigns.addCreature(creature, count: count, toEncounter: encounter.id,
-                                                          inFolder: folderID, inCampaign: code)
+            .sheet(item: $addingTo) { adding in
+                CreaturePickerSheet(encounterName: adding.encounter.name, asAlly: adding.asAlly) { creature, count in
+                    _ = try await model.campaigns.addCreature(creature, count: count, asAlly: adding.asAlly,
+                                                          toEncounter: adding.encounter.id, inFolder: folderID, inCampaign: code)
                 }
                 .dialogHost()
             }
@@ -202,42 +209,32 @@ struct BattleFolderView: View {
     @ViewBuilder
     private func encounterSection(_ encounter: Encounter, folder: BattleFolder, activeFight: Fight?) -> some View {
         ThemedSection {
-            if encounter.creatures.isEmpty {
+            if encounter.enemies.isEmpty {
                 Text("No creatures yet.").foregroundStyle(Theme.inkSoft)
             }
-            ForEach(encounter.creatures) { creature in
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(creature.name)
-                        Text("AC \(creature.armorClass) · \(creature.maxHitPoints) HP · Initiative \(AbilityScores.signed(creature.initiativeBonus))")
-                            .font(.serif(.caption))
-                            .foregroundStyle(Theme.inkSoft)
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("battleFolder.creature")
-                    Spacer()
-                    Button {
-                        Task {
-                            await change(folder) { folder in
-                                if let index = folder.encounters.firstIndex(where: { $0.id == encounter.id }) {
-                                    folder.encounters[index].remove(creature.id)
-                                }
-                            }
-                        }
-                    } label: {
-                        Image(systemName: "minus.circle")
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel("Remove \(creature.name)")
-                    .accessibilityIdentifier("battleFolder.removeCreature")
-                }
+            ForEach(encounter.enemies) { creature in
+                creatureRow(creature, encounter: encounter, folder: folder)
             }
             Button {
-                addingTo = encounter
+                addingTo = AddingCreatures(encounter: encounter, asAlly: false)
             } label: {
                 Label("Add creatures", systemImage: "plus")
             }
             .accessibilityIdentifier("battleFolder.addCreatures.\(encounter.name)")
+
+            Label("Players' side", systemImage: "person.3")
+                .font(.serifBold(.subheadline))
+                .padding(.top, 4)
+                .accessibilityIdentifier("battleFolder.alliesHeader.\(encounter.name)")
+            ForEach(encounter.allies) { creature in
+                creatureRow(creature, encounter: encounter, folder: folder)
+            }
+            Button {
+                addingTo = AddingCreatures(encounter: encounter, asAlly: true)
+            } label: {
+                Label("Add NPC allies", systemImage: "person.crop.circle.badge.plus")
+            }
+            .accessibilityIdentifier("battleFolder.addAllies.\(encounter.name)")
 
             let isRunning = activeFight?.start.encounterID == encounter.id
             Button {
@@ -247,7 +244,7 @@ struct BattleFolderView: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(ParchmentButtonStyle(kind: .primary))
-            .disabled(encounter.creatures.isEmpty || isWorking)
+            .disabled(encounter.enemies.isEmpty || isWorking)
             .listRowBackground(Color.clear)
             .accessibilityIdentifier("battleFolder.start.\(encounter.name)")
         } header: {
@@ -265,6 +262,35 @@ struct BattleFolderView: View {
             }
         } footer: {
             Text(encounter.summary)
+        }
+    }
+
+    /// One creature in a fight, with a button to take it out.
+    private func creatureRow(_ creature: BattleCreature, encounter: Encounter, folder: BattleFolder) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(creature.name)
+                Text("AC \(creature.armorClass) · \(creature.maxHitPoints) HP · Initiative \(AbilityScores.signed(creature.initiativeBonus))")
+                    .font(.serif(.caption))
+                    .foregroundStyle(Theme.inkSoft)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier(creature.isAlly ? "battleFolder.ally" : "battleFolder.creature")
+            Spacer()
+            Button {
+                Task {
+                    await change(folder) { folder in
+                        if let index = folder.encounters.firstIndex(where: { $0.id == encounter.id }) {
+                            folder.encounters[index].remove(creature.id)
+                        }
+                    }
+                }
+            } label: {
+                Image(systemName: "minus.circle")
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Remove \(creature.name)")
+            .accessibilityIdentifier(creature.isAlly ? "battleFolder.removeAlly" : "battleFolder.removeCreature")
         }
     }
 
@@ -352,9 +378,11 @@ struct BattleFolderView: View {
     }
 }
 
-/// Picks creatures from Library > Creatures to add to a fight.
+/// Picks creatures from Library > Creatures to add to a fight: as enemies, or (`asAlly`) on the players' side,
+/// where NPCs are listed first.
 struct CreaturePickerSheet: View {
     let encounterName: String
+    var asAlly = false
     let add: (Creature, Int) async throws -> Void
 
     @Environment(AppModel.self) private var model
@@ -365,7 +393,10 @@ struct CreaturePickerSheet: View {
     @State private var errorMessage: String?
 
     var body: some View {
-        let creatures = model.creatureLibrary.catalog.sections(matching: query).flatMap(\.creatures)
+        let catalog = model.creatureLibrary.catalog
+        let npcs = asAlly ? catalog.customNPCs(matching: query) : []
+        let creatures = catalog.sections(matching: query).flatMap(\.creatures)
+            .filter { creature in !npcs.contains { $0.id == creature.id } }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         NavigationStack {
             List {
@@ -392,33 +423,32 @@ struct CreaturePickerSheet: View {
                         Text(errorMessage).foregroundStyle(Theme.crimson)
                     }
                 } footer: {
-                    Text("Tap a creature to add it to \(encounterName). Add as many kinds as you like, then tap Done.")
+                    Text(asAlly
+                         ? "Tap an NPC to add them to \(encounterName) on the players' side. They roll initiative with the creatures and you run them, or hand one to a player during the fight."
+                         : "Tap a creature to add it to \(encounterName). Add as many kinds as you like, then tap Done.")
+                }
+                if asAlly {
+                    ThemedSection {
+                        if npcs.isEmpty {
+                            Text(query.isEmpty ? "No NPCs yet. Make them in Library > Custom creatures > NPCs." : "No NPCs match.")
+                                .foregroundStyle(Theme.inkSoft)
+                        }
+                        ForEach(npcs) { creature in pickButton(creature) }
+                    } header: {
+                        Text("NPCs")
+                    }
                 }
                 ThemedSection {
                     if creatures.isEmpty {
                         Text("No creatures match.").foregroundStyle(Theme.inkSoft)
                     }
-                    ForEach(creatures) { creature in
-                        Button {
-                            Task { await choose(creature) }
-                        } label: {
-                            HStack {
-                                CreatureRow(creature: creature, isEdited: false,
-                                            isCustom: model.creatureLibrary.catalog.isCustom(creature.id))
-                                    .foregroundStyle(Theme.ink)
-                                Spacer()
-                                Text("AC \(creature.armorClass) · \(creature.hitPoints) HP")
-                                    .font(.serif(.caption))
-                                    .foregroundStyle(Theme.inkSoft)
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .accessibilityIdentifier("creaturePicker.creature.\(creature.id)")
-                    }
+                    ForEach(creatures) { creature in pickButton(creature) }
+                } header: {
+                    if asAlly { Text("Other creatures") }
                 }
             }
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search creatures")
-            .navigationTitle("Add creatures")
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: asAlly ? "Search NPCs and creatures" : "Search creatures")
+            .navigationTitle(asAlly ? "Add NPC allies" : "Add creatures")
             .parchmentScreen()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -429,6 +459,24 @@ struct CreaturePickerSheet: View {
             }
         }
         .centredSheet()
+    }
+
+    private func pickButton(_ creature: Creature) -> some View {
+        Button {
+            Task { await choose(creature) }
+        } label: {
+            HStack {
+                CreatureRow(creature: creature, isEdited: false,
+                            isCustom: model.creatureLibrary.catalog.isCustom(creature.id))
+                    .foregroundStyle(Theme.ink)
+                Spacer()
+                Text("AC \(creature.armorClass) · \(creature.hitPoints) HP")
+                    .font(.serif(.caption))
+                    .foregroundStyle(Theme.inkSoft)
+            }
+            .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("creaturePicker.creature.\(creature.id)")
     }
 
     private func choose(_ creature: Creature) async {

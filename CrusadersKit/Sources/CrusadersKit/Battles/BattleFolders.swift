@@ -20,9 +20,12 @@ public struct BattleCreature: Identifiable, Codable, Hashable, Sendable {
     /// Added to its initiative roll: its initiative modifier (Dexterity unless the creature form sets one).
     /// Refreshed from the Library when the fight starts.
     public var initiativeBonus: Int
+    /// True when it fights on the players' side (an NPC ally the DM brought along). Nil for the enemies, so
+    /// folders saved before allies existed read as they were.
+    public var ally: Bool?
 
     public init(id: UUID = UUID(), creatureID: String, creatureName: String, name: String,
-                armorClass: Int, maxHitPoints: Int, initiativeBonus: Int) {
+                armorClass: Int, maxHitPoints: Int, initiativeBonus: Int, isAlly: Bool = false) {
         self.id = id
         self.creatureID = creatureID
         self.creatureName = creatureName
@@ -30,13 +33,17 @@ public struct BattleCreature: Identifiable, Codable, Hashable, Sendable {
         self.armorClass = armorClass
         self.maxHitPoints = max(1, maxHitPoints)
         self.initiativeBonus = initiativeBonus
+        self.ally = isAlly ? true : nil
     }
 
-    public init(_ creature: Creature, name: String? = nil, id: UUID = UUID()) {
+    public init(_ creature: Creature, name: String? = nil, id: UUID = UUID(), isAlly: Bool = false) {
         self.init(id: id, creatureID: creature.id, creatureName: creature.name, name: name ?? creature.name,
                   armorClass: creature.armorClass, maxHitPoints: creature.hitPoints,
-                  initiativeBonus: creature.initiativeBonus)
+                  initiativeBonus: creature.initiativeBonus, isAlly: isAlly)
     }
+
+    /// Whether it fights on the players' side.
+    public var isAlly: Bool { ally == true }
 }
 
 /// One fight the DM has planned, e.g. "Goblin ambush" with 4 goblins and a wolf.
@@ -54,13 +61,14 @@ public struct Encounter: Identifiable, Codable, Hashable, Sendable {
         self.notes = notes
     }
 
-    /// Adds `count` of a creature. Creatures of the same kind are numbered so the DM can tell them apart:
-    /// one goblin is "Goblin"; add another and they become "Goblin 1" and "Goblin 2".
-    public mutating func add(_ creature: Creature, count: Int = 1) {
+    /// Adds `count` of a creature, as enemies or (`asAlly`) on the players' side. Creatures of the same kind
+    /// are numbered so the DM can tell them apart: one goblin is "Goblin"; add another and they become
+    /// "Goblin 1" and "Goblin 2".
+    public mutating func add(_ creature: Creature, count: Int = 1, asAlly: Bool = false) {
         guard count > 0 else { return }
         let existing = creatures.indices.filter { creatures[$0].creatureID == creature.id }
         if existing.isEmpty && count == 1 {
-            creatures.append(BattleCreature(creature))
+            creatures.append(BattleCreature(creature, isAlly: asAlly))
             return
         }
         if existing.count == 1, creatures[existing[0]].name == creature.name {
@@ -69,10 +77,16 @@ public struct Encounter: Identifiable, Codable, Hashable, Sendable {
         let highest = existing.compactMap { Self.number(in: creatures[$0].name, base: creature.name) }.max()
         var next = (highest ?? existing.count) + 1
         for _ in 0..<count {
-            creatures.append(BattleCreature(creature, name: "\(creature.name) \(next)"))
+            creatures.append(BattleCreature(creature, name: "\(creature.name) \(next)", isAlly: asAlly))
             next += 1
         }
     }
+
+    /// The creatures the party fights.
+    public var enemies: [BattleCreature] { creatures.filter { !$0.isAlly } }
+
+    /// NPCs and other creatures fighting on the players' side.
+    public var allies: [BattleCreature] { creatures.filter(\.isAlly) }
 
     public mutating func remove(_ creatureID: UUID) {
         creatures.removeAll { $0.id == creatureID }
@@ -84,8 +98,21 @@ public struct Encounter: Identifiable, Codable, Hashable, Sendable {
         return Int(name.dropFirst(base.count + 1))
     }
 
-    /// e.g. "4 × Goblin, Wolf", or "No creatures yet".
+    /// e.g. "4 × Goblin, Wolf", "4 × Goblin · Allies: Sir Bram", or "No creatures yet".
     public var summary: String {
+        guard !creatures.isEmpty else { return "No creatures yet" }
+        let foes = Self.summary(of: enemies)
+        let friends = Self.summary(of: allies)
+        switch (foes, friends) {
+        case let (foes?, friends?): return "\(foes) · Allies: \(friends)"
+        case let (foes?, nil): return foes
+        case let (nil, friends?): return "No enemies yet · Allies: \(friends)"
+        default: return "No creatures yet"
+        }
+    }
+
+    /// e.g. "4 × Goblin, Wolf", or nil for none.
+    static func summary(of creatures: [BattleCreature]) -> String? {
         var order: [String] = []
         var counts: [String: (name: String, count: Int)] = [:]
         for creature in creatures {
@@ -95,7 +122,7 @@ public struct Encounter: Identifiable, Codable, Hashable, Sendable {
             }
             counts[creature.creatureID]?.count += 1
         }
-        guard !order.isEmpty else { return "No creatures yet" }
+        guard !order.isEmpty else { return nil }
         return order.compactMap { id in
             counts[id].map { $0.count == 1 ? $0.name : "\($0.count) × \($0.name)" }
         }.joined(separator: ", ")
