@@ -60,23 +60,21 @@ final class NPCUITests: XCTestCase {
         scrollTo(start)
         start.tap()
 
-        // In the fight the DM runs Sir Bram, then hands him to Thorin.
+        // In the fight the DM runs Sir Bram, then hands him to Thorin. Whoever's turn it is starts open, so
+        // Sir Bram's drop-down may need opening (rows below the screen aren't there until scrolled to).
+        XCTAssertTrue(app.buttons["initiative.corner"].waitForExistence(timeout: 8))
         let row = app.buttons["battle.order.Sir Bram"]
-        XCTAssertTrue(row.waitForExistence(timeout: 8))
         let controller = app.staticTexts["battle.allyController"]
         if !controller.waitForExistence(timeout: 2) {
-            scrollTo(row)
-            row.tap()
+            tapInMiddle(row)
         }
         XCTAssertTrue(controller.waitForExistence(timeout: 5))
         XCTAssertTrue(controller.label.contains("You run"), controller.label)
-        let give = app.buttons["battle.giveAlly.Thorin"]
-        scrollTo(give)
-        give.tap()
-        let handed = expectation(for: NSPredicate(format: "label CONTAINS %@", "Thorin runs"), evaluatedWith: controller)
-        wait(for: [handed], timeout: 8)
+        // In the middle of the screen, clear of the Next turn bar, which a tap near the bottom can hit instead.
+        tapInMiddle(app.buttons["battle.giveAlly.Thorin"])
         let takeBack = app.buttons["battle.takeBackAlly"]
-        XCTAssertTrue(takeBack.waitForExistence(timeout: 5))
+        XCTAssertTrue(takeBack.waitForExistence(timeout: 8))
+        XCTAssertTrue(controller.label.contains("Thorin runs"), controller.label)
     }
 
     func testTheDMWritesAnNPCOnTheNarrativePage() {
@@ -152,6 +150,26 @@ final class NPCUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5), identifier)
         field.tap()
         field.typeText(text)
+    }
+
+    /// Scrolls `element` to the middle of the screen, clear of the battle page's floating header and Next turn
+    /// bar, which can sit over a row the list still calls hittable, then taps it.
+    private func tapInMiddle(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        scrollTo(element, file: file, line: line)
+        let screen = app.windows.firstMatch.frame
+        for _ in 0..<6 {
+            let middle = element.frame.midY
+            if middle < screen.minY + screen.height * 0.35 {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.45))
+                    .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.6)))
+            } else if middle > screen.minY + screen.height * 0.65 {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.6))
+                    .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.45)))
+            } else {
+                break
+            }
+        }
+        element.tap()
     }
 
     /// Scrolls the list with short drags (a swipe flings past rows) until `element` is on screen.
