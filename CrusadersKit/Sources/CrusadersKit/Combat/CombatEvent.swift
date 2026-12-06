@@ -153,6 +153,18 @@ public struct CombatEvent: Identifiable, Codable, Hashable, Sendable {
         case mountInitiativeRolled(fightID: UUID, mountID: UUID, total: Int, natural: Int?)
         /// The DM gave a mount experience (playerID is empty).
         case mountExperience(mountID: UUID, amount: Int)
+        /// `count` uses of a mount's limited trait or action, e.g. its Charge (3/Long Rest), were spent: by the DM
+        /// (playerID empty) or by the player the DM handed it to. A negative count is the DM giving uses back.
+        case mountFeatureUsed(mountID: UUID, featureName: String, count: Int)
+
+        // Effects that take hold on a hit (see Battles/HitEffects.swift). All the DM's (playerID is empty).
+        // Older app versions skip them.
+
+        /// A new version of damage someone in the fight takes at the start of each of their turns, e.g. bleeding.
+        /// `targetID` is a player's id or a creature's or mount's id as text.
+        case ongoingDamageSaved(fightID: UUID, targetID: String, damage: OngoingDamage)
+        /// It stopped: it ran out, or the DM took it off.
+        case ongoingDamageEnded(fightID: UUID, targetID: String, damageID: UUID)
 
         // NPC allies (see Battles/Fight.swift). Older app versions skip it.
 

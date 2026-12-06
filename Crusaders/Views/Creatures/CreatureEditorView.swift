@@ -151,10 +151,11 @@ struct CreatureEditorView: View {
                 }
 
                 FeatureListEditor(title: "Traits", noun: "trait", features: $draft.traits, idPrefix: "traits",
-                                  onList: { pickingFrom = .trait })
-                ActionListEditor(actions: $draft.actions, creature: draft, onList: { pickingFrom = .action })
+                                  onList: { pickingFrom = .trait }, showsUses: draft.mount != nil)
+                ActionListEditor(actions: $draft.actions, creature: draft, onList: { pickingFrom = .action },
+                                 showsUses: draft.mount != nil)
                 FeatureListEditor(title: "Reactions", noun: "reaction", features: $draft.reactions, idPrefix: "reactions",
-                                  onList: { pickingFrom = .reaction })
+                                  onList: { pickingFrom = .reaction }, showsUses: draft.mount != nil)
                 FeatureListEditor(title: "Legendary actions", noun: "legendary action", features: $draft.legendaryActions, idPrefix: "legendary")
 
                 ThemedSection("Picture") {
@@ -391,6 +392,8 @@ private struct FeatureListEditor: View {
     let idPrefix: String
     /// Opens the picker of ones already written. Nil keeps a single Add button (legendary actions).
     var onList: (() -> Void)? = nil
+    /// Mounts count their uses per long rest in play.
+    var showsUses = false
 
     var body: some View {
         ThemedSection {
@@ -412,6 +415,9 @@ private struct FeatureListEditor: View {
                     TextField("What it does", text: field(index, \.description), axis: .vertical)
                         .lineLimit(2...8)
                         .accessibilityIdentifier("creatureEditor.\(idPrefix).\(index).description")
+                    if showsUses {
+                        UsesStepper(uses: usesBinding(index), identifier: "creatureEditor.\(idPrefix).\(index).usesPerRest")
+                    }
                 }
             }
             if let onList {
@@ -433,6 +439,13 @@ private struct FeatureListEditor: View {
         }
     }
 
+    private func usesBinding(_ index: Int) -> Binding<Int?> {
+        Binding(
+            get: { features.indices.contains(index) ? features[index].usesPerLongRest : nil },
+            set: { if features.indices.contains(index) { features[index].usesPerLongRest = $0 } }
+        )
+    }
+
     /// A binding that stays safe while a row is being removed.
     private func field(_ index: Int, _ keyPath: WritableKeyPath<CreatureFeature, String>) -> Binding<String> {
         Binding(
@@ -450,11 +463,13 @@ private struct ActionListEditor: View {
     let creature: Creature
     /// Opens the picker of actions already written on the creator's creatures.
     let onList: () -> Void
+    /// Mounts count their uses per long rest in play.
+    var showsUses = false
 
     var body: some View {
         ThemedSection {
             ForEach(actions.indices, id: \.self) { index in
-                ActionRowEditor(actions: $actions, index: index, creature: creature)
+                ActionRowEditor(actions: $actions, index: index, creature: creature, showsUses: showsUses)
             }
             AddFeatureRow(noun: "action", idPrefix: "actions", onNew: {
                 var starter = CreatureActionRoll.starter(.attack)
@@ -474,6 +489,7 @@ private struct ActionRowEditor: View {
     @Binding var actions: [CreatureFeature]
     let index: Int
     let creature: Creature
+    var showsUses = false
 
     private var id: String { "creatureEditor.actions.\(index)" }
 
@@ -502,6 +518,10 @@ private struct ActionRowEditor: View {
                 ForEach(CreatureActionKind.allCases) { Text($0.title).tag($0) }
             }
             .accessibilityIdentifier("\(id).kind")
+            if showsUses {
+                UsesStepper(uses: Binding(get: { action.usesPerLongRest }, set: { value in update { $0.usesPerLongRest = value } }),
+                            identifier: "\(id).usesPerRest")
+            }
 
             switch roll.kind {
             case .attack: attackFields
@@ -560,6 +580,109 @@ private struct ActionRowEditor: View {
                 .font(.serif(.caption))
                 .foregroundStyle(Theme.inkSoft)
         }
+        hitEffectFields
+    }
+
+    // MARK: Venom and bleed
+
+    /// None, Venom or Bleed, and the numbers the app needs to apply it on a hit.
+    @ViewBuilder
+    private var hitEffectFields: some View {
+        Picker("Automatic effect", selection: hitEffectKindBinding) {
+            Text("None").tag(HitEffectKind?.none)
+            ForEach(HitEffectKind.allCases) { Text($0.title).tag(HitEffectKind?.some($0)) }
+        }
+        .accessibilityIdentifier("\(id).hitEffect")
+        if let effect = roll.hitEffect {
+            Toggle("Saving throw to resist", isOn: Binding(get: { effect.saveDC != nil }, set: { on in
+                updateEffect { $0.saveDC = on ? ($0.saveDC ?? 12) : nil }
+            }))
+            .accessibilityIdentifier("\(id).hitEffect.hasSave")
+            if let dc = effect.saveDC {
+                Stepper("Save DC: \(dc)", value: effectField(\.saveDC, default: 12), in: HitEffect.saveDCRange)
+                    .accessibilityIdentifier("\(id).hitEffect.dc")
+                Picker("Save", selection: effectField(\.saveAbility)) {
+                    ForEach(Ability.allCases) { Text($0.name).tag($0) }
+                }
+                .accessibilityIdentifier("\(id).hitEffect.ability")
+            }
+            textRow(effect.kind == .bleed ? "Damage each turn" : "Damage", effectField(\.damage),
+                    prompt: effect.kind == .bleed ? "1d4" : "2d8", identifier: "hitEffect.damage")
+            if !effect.damageIsReadable {
+                Text("Write damage as dice, such as 1d4 or 2d8.")
+                    .font(.serif(.caption))
+                    .foregroundStyle(Theme.crimson)
+            }
+            damageTypePicker("Its damage type", effectField(\.damageType), identifier: "hitEffect.damageType")
+            switch effect.kind {
+            case .venom:
+                if effect.saveDC != nil {
+                    Toggle("Half damage on a successful save", isOn: effectField(\.halfOnSave))
+                        .accessibilityIdentifier("\(id).hitEffect.half")
+                }
+                Stepper(effect.poisonedRounds == 0 ? "Poisoned: no" : "Poisoned for \(effect.poisonedRounds) rounds",
+                        value: effectField(\.poisonedRounds), in: 0...HitEffect.roundsRange.upperBound)
+                    .accessibilityIdentifier("\(id).hitEffect.poisoned")
+            case .bleed:
+                Toggle("Stops after some turns", isOn: Binding(get: { effect.turns != nil }, set: { on in
+                    updateEffect { $0.turns = on ? ($0.turns ?? 3) : nil }
+                }))
+                .accessibilityIdentifier("\(id).hitEffect.hasTurns")
+                if let turns = effect.turns {
+                    Stepper("Bleeds for \(turns) turn\(turns == 1 ? "" : "s")", value: effectField(\.turns, default: 3),
+                            in: HitEffect.roundsRange)
+                        .accessibilityIdentifier("\(id).hitEffect.turns")
+                }
+                Toggle("Healing stops it", isOn: effectField(\.endsOnHealing))
+                    .accessibilityIdentifier("\(id).hitEffect.endsOnHealing")
+            }
+            Text(effect.summary)
+                .font(.serifItalic(.caption))
+                .foregroundStyle(Theme.inkSoft)
+                .accessibilityIdentifier("\(id).hitEffect.summary")
+            Text("In a fight, press Hit under this attack to apply it to whoever it hit.")
+                .font(.serif(.caption))
+                .foregroundStyle(Theme.inkSoft)
+        }
+    }
+
+    private var hitEffectKindBinding: Binding<HitEffectKind?> {
+        Binding(get: { roll.hitEffect?.kind }, set: { kind in
+            update { feature in
+                var changed = feature.roll ?? .starter(.attack)
+                if let kind {
+                    if changed.hitEffect?.kind != kind {
+                        var effect = HitEffect.starter(kind)
+                        // A creature's own DC: 8 + proficiency bonus + Constitution modifier.
+                        effect.saveDC = 8 + creature.proficiencyBonus + creature.abilities.modifier(.con)
+                        changed.hitEffect = effect
+                    }
+                } else {
+                    changed.hitEffect = nil
+                }
+                feature = feature.withRoll(changed)
+            }
+        })
+    }
+
+    private func updateEffect(_ change: (inout HitEffect) -> Void) {
+        update { feature in
+            guard var changed = feature.roll, var effect = changed.hitEffect else { return }
+            change(&effect)
+            changed.hitEffect = effect
+            feature = feature.withRoll(changed)
+        }
+    }
+
+    private func effectField<Value>(_ keyPath: WritableKeyPath<HitEffect, Value>) -> Binding<Value> {
+        Binding(get: { (roll.hitEffect ?? .starter(.venom))[keyPath: keyPath] },
+                set: { value in updateEffect { $0[keyPath: keyPath] = value } })
+    }
+
+    /// For an optional number shown only while it's set (the stepper never makes it nil).
+    private func effectField(_ keyPath: WritableKeyPath<HitEffect, Int?>, default value: Int) -> Binding<Int> {
+        Binding(get: { (roll.hitEffect ?? .starter(.venom))[keyPath: keyPath] ?? value },
+                set: { newValue in updateEffect { $0[keyPath: keyPath] = newValue } })
     }
 
     @ViewBuilder
@@ -752,6 +875,21 @@ private struct ActionRowEditor: View {
                 feature = feature.withRoll(changed)
             }
         })
+    }
+}
+
+/// Uses per long rest for a mount's trait or action: "No limit", or 1 to 20.
+private struct UsesStepper: View {
+    @Binding var uses: Int?
+    let identifier: String
+
+    var body: some View {
+        Stepper(value: Binding(get: { uses ?? 0 }, set: { uses = $0 > 0 ? $0 : nil }),
+                in: 0...CreatureFeature.usesRange.upperBound) {
+            Text(uses.map { "Uses per long rest: \($0)" } ?? "Uses per long rest: no limit")
+                .font(.serif(.subheadline))
+        }
+        .accessibilityIdentifier(identifier)
     }
 }
 

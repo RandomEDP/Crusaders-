@@ -176,7 +176,7 @@ private struct FeatureSection: View {
             ThemedSection(title) {
                 ForEach(Array(features.enumerated()), id: \.offset) { _, feature in
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(feature.name).font(.serifBold(.headline))
+                        Text(feature.nameWithUses).font(.serifBold(.headline))
                         // An attack always shows its line (to hit, reach, damage), with its effect underneath.
                         if !feature.statBlockLine.isEmpty {
                             Text(feature.statBlockLine).font(.serif(.body))
@@ -185,6 +185,12 @@ private struct FeatureSection: View {
                             Text(feature.effectText)
                                 .font(.serifItalic(.body))
                                 .accessibilityIdentifier("creature.detail.effect.\(feature.name)")
+                        }
+                        if let effect = feature.hitEffect {
+                            Text(effect.summary)
+                                .font(.serifItalic(.body))
+                                .foregroundStyle(Theme.crimson)
+                                .accessibilityIdentifier("creature.detail.hitEffect.\(feature.name)")
                         }
                     }
                     .padding(.vertical, 2)

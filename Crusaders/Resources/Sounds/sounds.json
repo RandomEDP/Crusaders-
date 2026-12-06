@@ -253,6 +253,42 @@
       "seconds": 1.48
     },
     {
+      "name": "damage-aqua",
+      "title": "Aqua",
+      "group": "Damage types",
+      "seconds": 2.05
+    },
+    {
+      "name": "damage-botanic",
+      "title": "Botanic",
+      "group": "Damage types",
+      "seconds": 1.6
+    },
+    {
+      "name": "damage-demonic",
+      "title": "Demonic",
+      "group": "Damage types",
+      "seconds": 2.12
+    },
+    {
+      "name": "damage-divine",
+      "title": "Divine",
+      "group": "Damage types",
+      "seconds": 2.43
+    },
+    {
+      "name": "damage-rock",
+      "title": "Rock",
+      "group": "Damage types",
+      "seconds": 1.29
+    },
+    {
+      "name": "damage-wind",
+      "title": "Wind",
+      "group": "Damage types",
+      "seconds": 1.94
+    },
+    {
       "name": "generic-healing",
       "title": "Healing",
       "group": "General",

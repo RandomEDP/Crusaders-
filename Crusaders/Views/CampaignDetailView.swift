@@ -421,7 +421,8 @@ struct CampaignDetailView: View {
                 if let creature = ally.creature {
                     ThemedSection {
                         CreatureDropDown(code: code, combatant: ally, battleCreature: creature, round: fight.round,
-                                         entry: $allyEntry, conditionTarget: .constant(nil), errorMessage: $errorMessage,
+                                         entry: $allyEntry, conditionTarget: .constant(nil), hitEffect: .constant(nil),
+                                         errorMessage: $errorMessage,
                                          managesConditions: false)
                     } header: {
                         Text("You run \(ally.name)")

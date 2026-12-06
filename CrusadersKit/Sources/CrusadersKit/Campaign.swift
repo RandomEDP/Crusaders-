@@ -248,6 +248,7 @@ public struct Campaign: Identifiable, Hashable, Codable, Sendable {
             return false
         case .creatureConditionAdded, .creatureConditionRemoved, .customConditionSaved, .customConditionDeleted:
             return false
+        case .ongoingDamageSaved, .ongoingDamageEnded: return false
         case .sessionStarted: return false
         case .mountSaved, .mountReleased, .mountHitPoints, .mountInitiativeRolled, .mountExperience: return false
         // A player controlling an ally may change its hit points: `activeFight` checks that itself.

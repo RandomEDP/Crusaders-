@@ -21,6 +21,7 @@ struct BattleScreen: View {
     @State private var errorMessage: String?
     /// The creature the DM is picking a status effect for.
     @State private var conditionTarget: Combatant?
+    @State private var hitEffect: PendingHitEffect?
 
     /// A number the DM is about to type in.
     enum Entry: Identifiable {
@@ -69,6 +70,10 @@ struct BattleScreen: View {
         }
         .sheet(item: $conditionTarget) { combatant in
             ConditionPickerSheet(code: code, combatant: combatant)
+                .dialogHost()
+        }
+        .sheet(item: $hitEffect) { pending in
+            HitEffectSheet(code: code, pending: pending)
                 .dialogHost()
         }
         .sheet(item: $playerAction) { action in
@@ -252,7 +257,7 @@ struct BattleScreen: View {
 
             Button {
                 Task {
-                    await run { try await model.campaigns.nextTurn(inCampaign: code) }
+                    await run { try await model.campaigns.nextTurn(inCampaign: code, roller: model.diceRoller) }
                     model.battleFocus[code] = nil
                 }
             } label: {
@@ -396,12 +401,14 @@ struct BattleScreen: View {
         }
         if let creature = combatant.creature {
             CreatureDropDown(code: code, combatant: combatant, battleCreature: creature, round: fight.round,
-                             entry: $entry, conditionTarget: $conditionTarget, errorMessage: $errorMessage)
+                             entry: $entry, conditionTarget: $conditionTarget, hitEffect: $hitEffect,
+                             errorMessage: $errorMessage)
         } else if let player = combatant.player {
             VStack(alignment: .leading, spacing: 10) {
                 Text(playerHealth(player, campaign: campaign))
                     .font(.serifBold(.headline))
                     .accessibilityIdentifier("battle.playerHP")
+                OngoingDamageList(code: code, combatant: combatant, errorMessage: $errorMessage)
                 if let initiative = combatant.initiativeText {
                     Text("Initiative \(initiative)")
                         .font(.serif(.subheadline))
@@ -550,6 +557,12 @@ struct InitiativeRow: View {
                 } else if combatant.isMount {
                     Text("Mount · own turn").font(.serif(.caption)).foregroundStyle(Theme.inkSoft)
                 }
+                if !combatant.ongoingDamage.isEmpty {
+                    Text("Bleeding")
+                        .font(.serifItalic(.caption))
+                        .foregroundStyle(Theme.crimson)
+                        .accessibilityIdentifier("battle.bleeding.\(combatant.name)")
+                }
                 if showsHitPoints, !combatant.conditions.isEmpty {
                     Text(combatant.conditions.map(\.condition.name).joined(separator: ", "))
                         .font(.serifItalic(.caption))
@@ -659,9 +672,12 @@ struct StatBlockText: View {
                 if !group.features.isEmpty {
                     Text(group.title).font(.serifBold(.subheadline)).padding(.top, 4)
                     ForEach(group.features) { feature in
-                        Text("\(Text(feature.name + ".").bold()) \(feature.statBlockLine)").font(.serif(.caption))
+                        Text("\(Text(feature.nameWithUses + ".").bold()) \(feature.statBlockLine)").font(.serif(.caption))
                         if !feature.effectText.isEmpty {
                             Text(feature.effectText).font(.serifItalic(.caption))
+                        }
+                        if let effect = feature.hitEffect {
+                            Text(effect.summary).font(.serifItalic(.caption))
                         }
                     }
                 }
