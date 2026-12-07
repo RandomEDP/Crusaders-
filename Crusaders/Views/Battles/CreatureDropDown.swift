@@ -86,7 +86,7 @@ struct CreatureDropDown: View {
                     .foregroundStyle(Theme.inkSoft)
                     .dropDownRow()
             }
-            limitedUses(creature).dropDownRow()
+            limitedUses(creature)
             Text("Saving throws").font(.serifBold(.subheadline)).dropDownRow()
             SavingThrowButtons(saves: creature.savingThrowOptions, identifierPrefix: "battle.save",
                                isDisabled: combatant.isDefeated) { save in
@@ -451,6 +451,8 @@ struct CreatureDropDown: View {
                     Text("Tap an empty circle to give a use back.").font(.serif(.caption)).foregroundStyle(Theme.inkSoft)
                 }
             }
+            // Only a creature with limited uses gets this row.
+            .dropDownRow()
         }
     }
 
