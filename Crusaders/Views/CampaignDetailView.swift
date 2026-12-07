@@ -474,7 +474,7 @@ struct CampaignDetailView: View {
             }
         } footer: {
             Text(isDM
-                 ? "1 round is 6 seconds. Potion effects count down as you move rounds on. Short rest and Long rest give the creatures, NPCs and mounts their limited uses back (a long rest heals the mounts too); players rest from their own sheets."
+                 ? "1 round is 6 seconds. Potion effects count down as you move rounds on. The rests give creatures, NPCs and mounts their uses back."
                  : "1 round is 6 seconds. Potion effects count down as the Dungeon Master moves rounds on.")
         }
 
