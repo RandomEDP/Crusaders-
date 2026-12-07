@@ -3,12 +3,12 @@ import XCTest
 
 // Uses per long rest for mount actions, and venom and bleed that the app applies on a hit (Spino, 2026-12-05).
 
-private let charge = CreatureFeature(name: "Charge", description: "It charges.", usesPerLongRest: 3)
+private let charge = CreatureFeature(name: "Charge", description: "It charges.", usesPerRest: 3)
 private let warHorse = Creature(id: "custom-war-horse", name: "War Horse", size: .large, type: .beast, armorClass: 11,
                                 hitPoints: 19, speed: "60 ft.",
                                 abilities: AbilityScores(str: 18, dex: 12, con: 13, int: 2, wis: 12, cha: 7),
                                 challengeRating: 0.5,
-                                traits: [CreatureFeature(name: "Trampling Charge", description: "Knocks prone.", usesPerLongRest: 2)],
+                                traits: [CreatureFeature(name: "Trampling Charge", description: "Knocks prone.", usesPerRest: 2)],
                                 actions: [CreatureFeature(name: "Hooves", description: "")
                                             .withRoll(.starter(.attack)),
                                           charge])
@@ -28,25 +28,25 @@ final class MountUseRulesTests: XCTestCase {
         XCTAssertEqual(charge.usesText, "(3/Long Rest)")
         XCTAssertEqual(charge.nameWithUses, "Charge (3/Long Rest)")
         XCTAssertEqual(CreatureFeature(name: "Bite", description: "").nameWithUses, "Bite")
-        XCTAssertNil(CreatureFeature(name: "Bite", description: "", usesPerLongRest: 0).limitedUses, "0 is no limit")
+        XCTAssertNil(CreatureFeature(name: "Bite", description: "", usesPerRest: 0).limitedUses, "0 is no limit")
         // A name that already says how often it works is left alone.
-        XCTAssertEqual(CreatureFeature(name: "Roar (1/Day)", description: "", usesPerLongRest: 1).nameWithUses, "Roar (1/Day)")
+        XCTAssertEqual(CreatureFeature(name: "Roar (1/Day)", description: "", usesPerRest: 1).nameWithUses, "Roar (1/Day)")
     }
 
     func testTheCreatureFormKeepsUses() throws {
         var creature = warHorse
-        creature.actions[1].usesPerLongRest = 0
+        creature.actions[1].usesPerRest = 0
         var saved = try CreatureValidator.validated(creature)
-        XCTAssertEqual(saved.traits[0].usesPerLongRest, 2)
-        XCTAssertNil(saved.actions[1].usesPerLongRest, "0 means no limit")
+        XCTAssertEqual(saved.traits[0].usesPerRest, 2)
+        XCTAssertNil(saved.actions[1].usesPerRest, "0 means no limit")
         XCTAssertEqual(saved.limitedFeatures.map(\.name), ["Trampling Charge"])
 
-        creature.actions[1].usesPerLongRest = 21
+        creature.actions[1].usesPerRest = 21
         XCTAssertThrowsError(try CreatureValidator.validated(creature)) { error in
             XCTAssertEqual(error as? CreatureValidationError, .usesOutOfRange(feature: "Charge"))
         }
         saved = try CreatureValidator.validated(warHorse)
-        XCTAssertEqual(saved.feature(named: " charge ")?.usesPerLongRest, 3)
+        XCTAssertEqual(saved.feature(named: " charge ")?.usesPerRest, 3)
         XCTAssertNil(saved.feature(named: "Gallop"))
     }
 
@@ -54,17 +54,17 @@ final class MountUseRulesTests: XCTestCase {
         let data = try JSONEncoder().encode(warHorse)
         XCTAssertEqual(try JSONDecoder().decode(Creature.self, from: data), warHorse)
         let old = try JSONDecoder().decode(CreatureFeature.self, from: Data(#"{"name":"Bite","description":"Ow."}"#.utf8))
-        XCTAssertNil(old.usesPerLongRest)
+        XCTAssertNil(old.usesPerRest)
     }
 
     func testUsesLeftCountDown() {
         var state = MountState(mount: Mount(warHorse))
         XCTAssertEqual(state.usesLeft(of: charge), 3)
         XCTAssertEqual(state.usesLeftText(of: charge), "3 of 3 left")
-        state.usesSpent["charge"] = 3
+        state.uses.spend("Charge", count: 3)
         XCTAssertEqual(state.usesLeft(of: charge), 0)
         XCTAssertFalse(state.canUse(charge))
-        state.usesSpent["charge"] = 9
+        state.uses.spend("charge", count: 6)
         XCTAssertEqual(state.usesLeft(of: charge), 0, "never below 0")
         XCTAssertNil(state.usesLeft(of: CreatureFeature(name: "Hooves", description: "")))
         XCTAssertTrue(state.canUse(CreatureFeature(name: "Hooves", description: "")))

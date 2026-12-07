@@ -38,7 +38,8 @@ struct CharacterDetailsSections: View {
 
         ThemedSection {
             ForEach(character.resources) { resource in
-                ResourceRow(resource: resource) {
+                // In a campaign only the DM gives uses back (outside rests), so nobody undoes what they spent.
+                ResourceRow(resource: resource, canRestore: model.campaigns(playing: character.id).isEmpty) {
                     use(resource)
                 } restore: {
                     model.updateCharacter(character.id) { $0.restoreResource(resource.id) }
@@ -81,7 +82,8 @@ struct CharacterDetailsSections: View {
 
     /// A short rest: uses that recharge on one come back, and the player can spend hit dice to heal.
     private func shortRest() {
-        model.updateCharacter(character.id) { $0.rest(long: false) }
+        // Posted in the party chat of every campaign the character plays in, and rests what the player controls.
+        Task { await model.rest(long: false, characterID: character.id) }
         let remaining = character.hitDiceRemaining
         guard remaining > 0 else {
             dialogs.present(.notice("Short rest", message: "No hit dice left to spend. A long rest brings half of them back.",
@@ -146,6 +148,7 @@ struct CharacterDetailsSections: View {
 
 private struct ResourceRow: View {
     let resource: CharacterResource
+    var canRestore = true
     let use: () -> Void
     let restore: () -> Void
 
@@ -159,9 +162,11 @@ private struct ResourceRow: View {
                     .foregroundStyle(Theme.inkSoft)
             }
             Spacer()
-            Button(action: restore) { Image(systemName: "arrow.uturn.backward.circle") }
-                .disabled(resource.used == 0)
-                .accessibilityLabel("Give back one \(resource.name)")
+            if canRestore {
+                Button(action: restore) { Image(systemName: "arrow.uturn.backward.circle") }
+                    .disabled(resource.used == 0)
+                    .accessibilityLabel("Give back one \(resource.name)")
+            }
             Button(action: use) { Image(systemName: "minus.circle.fill") }
                 .disabled(resource.remaining == 0)
                 .accessibilityLabel("Use one \(resource.name)")

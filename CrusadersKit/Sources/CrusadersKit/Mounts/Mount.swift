@@ -193,8 +193,8 @@ public struct MountState: Identifiable, Hashable, Sendable {
     public var saddlebags: [InventoryEntry]
     /// XP the DM gave it.
     public var experience: Int
-    /// Uses of its limited traits and actions spent since its last long rest, by `MountState.useKey(name)`.
-    public var usesSpent: [String: Int]
+    /// Uses of its limited traits and actions spent since its rests.
+    public var uses: FeatureUses
 
     public var id: UUID { mount.id }
     public var isDown: Bool { hitPoints <= 0 }
@@ -202,7 +202,7 @@ public struct MountState: Identifiable, Hashable, Sendable {
 
     public init(mount: Mount, hitPoints: Int? = nil, riderID: String? = nil, control: MountControl = .controlled,
                 thrownRiderID: String? = nil, saddlebags: [InventoryEntry] = [], experience: Int = 0,
-                usesSpent: [String: Int] = [:]) {
+                uses: FeatureUses = .none) {
         self.mount = mount
         self.hitPoints = hitPoints ?? mount.maxHitPoints
         self.riderID = riderID
@@ -210,7 +210,7 @@ public struct MountState: Identifiable, Hashable, Sendable {
         self.thrownRiderID = thrownRiderID
         self.saddlebags = saddlebags
         self.experience = experience
-        self.usesSpent = usesSpent
+        self.uses = uses
     }
 
     /// Its level and XP gauge.
@@ -263,9 +263,9 @@ public enum MountError: Error, Equatable, Sendable {
     case itemNotInInventory
     /// A mount levels up to at most 20, with an XP milestone above the last for each level.
     case invalidProgression
-    /// That trait or action has no uses per long rest to count.
+    /// That trait or action has no limited uses to count.
     case noUseLimit
-    /// Every use of it is spent until the mount's next long rest.
+    /// Every use of it is spent until a rest gives some back.
     case noUsesLeft(name: String)
 }
 
@@ -283,8 +283,8 @@ extension MountError: LocalizedError {
         case .itemNotInSaddlebags: return "That item isn't in the saddlebags."
         case .itemNotInInventory: return "That item isn't in the character's inventory."
         case .invalidProgression: return "Each level needs more XP than the one before it, and the max level is 1 to 20."
-        case .noUseLimit: return "That has no uses per long rest to count."
-        case .noUsesLeft(let name): return "\(name.isEmpty ? "That" : name) is used up until the mount's next long rest."
+        case .noUseLimit: return "That has no limited uses to count."
+        case .noUsesLeft(let name): return "\(name.isEmpty ? "That" : name) has no uses left. A rest may bring some back."
         }
     }
 }
@@ -372,14 +372,20 @@ extension Campaign {
                     guard let state = states[id],
                           state.mount.controllerID == nil || state.mount.controllerID == event.playerID else { continue }
                     states[id]?.hitPoints = state.mount.maxHitPoints
-                    states[id]?.usesSpent = [:]
+                    states[id]?.uses.rest(.longRest)
+                }
+            case .creaturesRested(let rest, let holderID):
+                // The DM rests every mount (or one); a player only the ones the DM handed them. A long rest heals too.
+                for id in order where holderID == nil || holderID == id.uuidString {
+                    guard let state = states[id], byDM || state.mount.isUsable(by: event.playerID) else { continue }
+                    if rest == .longRest { states[id]?.hitPoints = state.mount.maxHitPoints }
+                    states[id]?.uses.rest(rest)
                 }
             case .mountFeatureUsed(let id, let name, let count):
                 // The DM spends or gives back uses; a player only spends them, on a mount the DM handed them.
                 guard var state = states[id], count != 0 else { break }
                 guard byDM || (count > 0 && state.mount.isUsable(by: event.playerID)) else { break }
-                let key = MountState.useKey(name)
-                state.usesSpent[key] = max(0, (state.usesSpent[key] ?? 0) + count)
+                state.uses.spend(name, count: count)
                 states[id] = state
             case .mountExperience(let id, let amount):
                 guard var state = states[id] else { break }

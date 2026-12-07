@@ -123,8 +123,8 @@ final class MountUITests: XCTestCase {
         XCTAssertTrue(row.label.contains("Level 2 Bramble"), row.label)
     }
 
-    /// A mount's trait with uses per long rest: the creator sets the number in the form, and the mount's page
-    /// counts the uses down. The DM can give one back.
+    /// A mount's trait with limited uses: the creator switches them on and sets the number in the form, and the
+    /// mount's page counts the uses down. The DM can give one back.
     func testAMountTraitCountsItsUsesPerLongRest() {
         app.buttons["home.library"].tap()
         let custom = app.buttons["library.customCreatures"]
@@ -149,11 +149,15 @@ final class MountUITests: XCTestCase {
         traitName.tap()
         traitName.typeText("Stampede")
         app.buttons["keyboard.done"].tap()
-        let increment = app.buttons["creatureEditor.traits.0.usesPerRest-Increment"]
+        // Limited uses: switch it on (1 use), then up to 2. A long rest gives back all of them unless set lower.
+        let limited = app.switches["creatureEditor.traits.0.uses.limited"]
+        scrollTo(limited)
+        app.setToggle(limited, on: true)
+        let increment = app.buttons["creatureEditor.traits.0.uses.count-Increment"]
         scrollTo(increment)
         increment.tap()
-        increment.tap()
-        XCTAssertTrue(app.staticTexts["Uses per long rest: 2"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Uses: 2"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Shows as (2/Long Rest)"].exists)
         app.buttons["creatureEditor.save"].tap()
         let closed = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: name)
         wait(for: [closed], timeout: 5)

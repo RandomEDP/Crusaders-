@@ -86,6 +86,7 @@ struct CreatureDropDown: View {
                     .foregroundStyle(Theme.inkSoft)
                     .dropDownRow()
             }
+            limitedUses(creature).dropDownRow()
             Text("Saving throws").font(.serifBold(.subheadline)).dropDownRow()
             SavingThrowButtons(saves: creature.savingThrowOptions, identifierPrefix: "battle.save",
                                isDisabled: combatant.isDefeated) { save in
@@ -309,37 +310,147 @@ struct CreatureDropDown: View {
 
     // MARK: Actions
 
-    // MARK: A mount's uses per long rest
+    // MARK: Limited uses (a party mount's, an NPC's, or this creature's)
+
+    private var campaign: Campaign? { model.campaigns.campaign(code: code) }
+
+    private var isDM: Bool { campaign?.role(of: model.campaigns.me.id) == .dungeonMaster }
 
     /// The mount as it is now, for a party mount in the fight.
     private var mountState: MountState? {
         guard let mount = combatant.mount else { return nil }
-        return model.campaigns.campaign(code: code)?.mount(id: mount.id)
+        return campaign?.mount(id: mount.id)
     }
 
-    /// For a party mount: its trait or action called `name` when it has uses per long rest.
+    private var isNPC: Bool { model.creature(for: battleCreature)?.isNPC == true }
+
+    /// Uses it has spent: a mount's own, an NPC's across the campaign, or this creature's in the fight.
+    private var spentUses: FeatureUses {
+        if combatant.mount != nil { return mountState?.uses ?? .none }
+        return campaign?.uses(of: battleCreature, isNPC: isNPC) ?? .none
+    }
+
+    /// Whose uses these are, for resting just this one.
+    private var usesHolderID: String { battleCreature.usesHolderID(isNPC: combatant.mount == nil && isNPC) }
+
+    /// The DM, or the player the DM handed this ally or mount to.
+    private var canSpendUses: Bool {
+        if isDM { return true }
+        let me = model.campaigns.me.id
+        if let state = mountState { return state.mount.isUsable(by: me) }
+        return combatant.isControlled(by: me)
+    }
+
+    /// Its trait or action called `name` when it has limited uses.
     private func limitedFeature(_ name: String, in creature: Creature) -> CreatureFeature? {
-        guard combatant.mount != nil else { return nil }
-        return creature.feature(named: name).flatMap { $0.limitedUses == nil ? nil : $0 }
+        creature.feature(named: name).flatMap { $0.limitedUses == nil ? nil : $0 }
     }
 
     private func usesText(_ feature: CreatureFeature?) -> String? {
-        guard let feature, let state = mountState else { return nil }
-        return state.usesLeftText(of: feature)
+        guard let feature else { return nil }
+        return spentUses.usesLeftText(of: feature)
     }
 
     private func isUsedUp(_ feature: CreatureFeature?) -> Bool {
-        guard let feature, let state = mountState else { return false }
-        return !state.canUse(feature)
+        guard let feature else { return false }
+        return !spentUses.canUse(feature)
     }
 
-    /// Spends a use of a mount's limited action after a roll that counted.
+    /// Spends a use of a limited action after a roll that counted, or from its Use button.
     private func spend(_ feature: CreatureFeature?) async {
-        guard let feature, let mount = combatant.mount else { return }
+        guard let feature, canSpendUses else { return }
         do {
-            _ = try await model.campaigns.useMountFeature(feature, of: mount.id, inCampaign: code)
+            if let mount = combatant.mount {
+                _ = try await model.campaigns.useMountFeature(feature, of: mount.id, inCampaign: code)
+            } else {
+                _ = try await model.campaigns.useCreatureFeature(feature, of: battleCreature, isNPC: isNPC, inCampaign: code)
+            }
+            errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+
+    /// The DM gives back one use, e.g. after a mis-tap.
+    private func giveBack(_ feature: CreatureFeature) {
+        isWorking = true
+        Task {
+            defer { isWorking = false }
+            do {
+                if let mount = combatant.mount {
+                    _ = try await model.campaigns.giveBackMountUse(feature, of: mount.id, inCampaign: code)
+                } else {
+                    _ = try await model.campaigns.giveBackCreatureUse(feature, of: battleCreature, isNPC: isNPC, inCampaign: code)
+                }
+                errorMessage = nil
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func rest(_ rest: UsesReset) {
+        isWorking = true
+        Task {
+            defer { isWorking = false }
+            do {
+                try await model.restCreatures(rest, holderID: usesHolderID, name: combatant.name, inCampaign: code)
+                errorMessage = nil
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    /// Every limited trait, action, bonus action and reaction: pips for the uses left (the DM taps an empty one to
+    /// give a use back), a Use button for those that aren't roll buttons, and rest buttons for just this one.
+    @ViewBuilder
+    private func limitedUses(_ creature: Creature) -> some View {
+        let features = creature.limitedFeatures
+        if !features.isEmpty {
+            let rolled = Set((creature.attackOptions.map(\.name) + creature.multiattacks.map(\.name)).map(FeatureUses.key))
+            let uses = spentUses
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Limited uses").font(.serifBold(.subheadline))
+                ForEach(features, id: \.name) { feature in
+                    let limit = feature.limitedUses ?? 0
+                    let left = uses.usesLeft(of: feature) ?? 0
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(feature.name).font(.serifBold(.subheadline))
+                            Spacer()
+                            if canSpendUses && !rolled.contains(FeatureUses.key(feature.name)) {
+                                Button("Use") { Task { await spend(feature) } }
+                                    .buttonStyle(.bordered)
+                                    .disabled(left == 0 || isWorking || combatant.isDefeated)
+                                    .accessibilityIdentifier("battle.use.\(feature.name)")
+                            }
+                        }
+                        UsePips(name: feature.name, left: left, limit: limit, canGiveBack: isDM && !isWorking) {
+                            giveBack(feature)
+                        }
+                        Text([feature.usesText, uses.usesLeftText(of: feature)].compactMap { $0 }.joined(separator: " · "))
+                            .font(.serif(.caption))
+                            .foregroundStyle(left == 0 ? Theme.crimson : Theme.inkSoft)
+                            .accessibilityIdentifier("battle.usesLeft.\(feature.name)")
+                    }
+                }
+                if canSpendUses {
+                    HStack {
+                        Button { rest(.shortRest) } label: { Label("Short rest", systemImage: "tent") }
+                            .accessibilityIdentifier("battle.creatureShortRest")
+                        Spacer()
+                        Button { rest(.longRest) } label: { Label("Long rest", systemImage: "moon.zzz") }
+                            .accessibilityIdentifier("battle.creatureLongRest")
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.serif(.subheadline))
+                    .disabled(isWorking)
+                }
+                if isDM {
+                    Text("Tap an empty circle to give a use back.").font(.serif(.caption)).foregroundStyle(Theme.inkSoft)
+                }
+            }
         }
     }
 
@@ -353,7 +464,7 @@ struct CreatureDropDown: View {
                         Text(detail).font(.serif(.subheadline)).foregroundStyle(Theme.inkSoft)
                     }
                     if usedUp {
-                        Text("Used up until a long rest").font(.serif(.caption)).foregroundStyle(Theme.crimson)
+                        Text("No uses left").font(.serif(.caption)).foregroundStyle(Theme.crimson)
                     }
                 }
                 Spacer()
@@ -917,5 +1028,37 @@ struct CustomConditionEditor: View {
             }],
             identifier: "conditionEditor.deleteDialog"
         ))
+    }
+}
+
+/// A row of circles, one per use: filled for each use left, empty for each spent. With `canGiveBack`, tapping an
+/// empty one gives a use back.
+struct UsePips: View {
+    let name: String
+    let left: Int
+    let limit: Int
+    var canGiveBack = false
+    let giveBack: () -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(0..<max(0, limit), id: \.self) { index in
+                let full = index < left
+                Button(action: giveBack) {
+                    Image(systemName: full ? "circle.fill" : "circle")
+                        .font(.body)
+                        .foregroundStyle(full ? Theme.crimson : Theme.inkSoft)
+                        .frame(minWidth: 28, minHeight: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .disabled(full || !canGiveBack)
+                .accessibilityHidden(true)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(name): \(left) of \(limit) uses left")
+        .accessibilityIdentifier("uses.pips.\(name)")
+        .accessibilityAction(named: Text("Give back a use")) { if canGiveBack && left < limit { giveBack() } }
     }
 }

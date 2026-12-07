@@ -400,4 +400,56 @@ final class PlaySessionTests: XCTestCase {
         XCTAssertTrue(sam.campaigns.campaigns.isEmpty)
         XCTAssertEqual(sam.campaigns.endedCampaigns, ["Night Below"])
     }
+
+    /// Spino (2026-12-07): every rest a player takes shows in the party chat, and rests the mount the DM handed them.
+    /// Only the DM gives a player's uses back, and the player's phone applies it once.
+    func testRestsArePostedInThePartyChatAndRestControlledMounts() async throws {
+        let dm = phone()
+        let sam = phone()
+        var draft = CharacterDraft.starter(catalog: sam.rules)
+        draft.name = "Thalia"
+        let thalia = try sam.createCharacter(from: draft)
+        let code = try await dm.createCampaign(name: "Night Below", yourName: "Dana").joinCode
+        try await sam.joinCampaign(code: code, yourName: "Sam", characterID: thalia.id)
+        await dm.campaigns.refresh()
+        let samID = sam.campaigns.me.id
+        let gallop = CreatureFeature(name: "Gallop", description: "", usesPerRest: 2, shortRestRegain: 1)
+        let horse = Creature(id: "custom-horse", name: "Horse", size: .large, type: .beast, hitPoints: 13, bonusActions: [gallop])
+        let mount = try await dm.campaigns.giveMount(horse, named: "Thunder", controlledBy: samID, inCampaign: code)
+        await sam.campaigns.refresh()
+        try await sam.campaigns.useMountFeature(gallop, of: mount.id, inCampaign: code)
+        try await sam.campaigns.useMountFeature(gallop, of: mount.id, inCampaign: code)
+
+        await sam.rest(long: false, characterID: thalia.id)
+        await dm.campaigns.refresh()
+        XCTAssertEqual(dm.campaigns.campaign(code: code)?.mount(id: mount.id)?.usesLeft(of: gallop), 1)
+        var texts = try await partyChat(on: dm, code: code).map(\.text)
+        XCTAssertTrue(texts.contains("🏕️ Thalia took a short rest with Thunder."), "\(texts)")
+
+        await sam.rest(long: true, characterID: thalia.id)
+        await dm.campaigns.refresh()
+        XCTAssertEqual(dm.campaigns.campaign(code: code)?.mount(id: mount.id)?.usesLeft(of: gallop), 2)
+        texts = try await partyChat(on: dm, code: code).map(\.text)
+        XCTAssertTrue(texts.contains("🏕️ Thalia took a long rest with Thunder."), "\(texts)")
+
+        // Resting just the mount from its page is posted too.
+        try await sam.restCreatures(.shortRest, holderID: mount.id.uuidString, name: "Thunder", inCampaign: code)
+        texts = try await partyChat(on: dm, code: code).map(\.text)
+        XCTAssertTrue(texts.contains("🏕️ Thalia gave Thunder a short rest."), "\(texts)")
+
+        // The DM gives back a use of an ability the player's phone reported, and the phone applies it once.
+        sam.updateCharacter(thalia.id) { hero in
+            hero.resources = [CharacterResource(name: "Second Wind", uses: 1, used: 1)]
+        }
+        await sam.reportUses(inCampaign: code)
+        await dm.campaigns.refresh()
+        let report = try XCTUnwrap(dm.campaigns.campaign(code: code)?.usesReport(of: samID))
+        let secondWind = try XCTUnwrap(report.resources.first)
+        XCTAssertEqual(secondWind.left, 0)
+        try await dm.campaigns.giveBackUse(.resource(secondWind), to: samID, inCampaign: code)
+        await sam.campaigns.refresh()
+        XCTAssertEqual(sam.applyCampaignEvents(inCampaign: code), ["You got back one Second Wind."])
+        XCTAssertEqual(sam.character(id: thalia.id)?.resources.first?.remaining, 1)
+        XCTAssertTrue(sam.applyCampaignEvents(inCampaign: code).isEmpty)
+    }
 }

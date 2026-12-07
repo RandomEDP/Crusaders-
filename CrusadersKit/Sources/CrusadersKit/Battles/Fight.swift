@@ -279,7 +279,8 @@ extension Campaign {
         case .battleFolderSaved, .battleFolderDeleted, .fightStarted, .initiativeRolled,
              .turnPassed, .creatureHitPoints, .fightEnded,
              .creatureConditionAdded, .creatureConditionRemoved, .customConditionSaved, .customConditionDeleted,
-             .mountInitiativeRolled, .ongoingDamageSaved, .ongoingDamageEnded, .allyControlGiven:
+             .mountInitiativeRolled, .ongoingDamageSaved, .ongoingDamageEnded, .allyControlGiven,
+             .creatureFeatureUsed, .creaturesRested:
             return true
         default:
             return false

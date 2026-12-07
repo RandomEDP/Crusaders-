@@ -2,17 +2,18 @@ import Foundation
 
 /// Which part of a stat block a feature goes in, for the "List" picker in the creature and mount form.
 public enum CreatureFeatureKind: String, CaseIterable, Identifiable, Sendable {
-    case trait, action, reaction
+    case trait, action, bonusAction, reaction
 
     public var id: String { rawValue }
 
-    /// "trait", "action", "reaction".
-    public var noun: String { rawValue }
+    /// "trait", "action", "bonus action", "reaction".
+    public var noun: String { self == .bonusAction ? "bonus action" : rawValue }
 
     public var pluralTitle: String {
         switch self {
         case .trait: return "Traits"
         case .action: return "Actions"
+        case .bonusAction: return "Bonus actions"
         case .reaction: return "Reactions"
         }
     }
@@ -22,6 +23,7 @@ public enum CreatureFeatureKind: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .trait: return creature.traits
         case .action: return creature.actions
+        case .bonusAction: return creature.bonusActionList
         case .reaction: return creature.reactions
         }
     }
@@ -101,12 +103,20 @@ public enum SavedFeatures {
     public static func adding(_ feature: CreatureFeature, as kind: CreatureFeatureKind, to creature: Creature) -> Creature {
         var updated = creature
         switch kind {
-        case .trait: updated.traits.append(CreatureFeature(name: feature.name, description: feature.description))
-        case .reaction: updated.reactions.append(CreatureFeature(name: feature.name, description: feature.description))
+        // Its limited uses come with it: they're part of what the feature is.
+        case .trait: updated.traits.append(plain(feature))
+        case .bonusAction: updated.bonusActionList.append(plain(feature))
+        case .reaction: updated.reactions.append(plain(feature))
         case .action:
             updated.actions.append(feature)
             updated = updated.withComputedAttackBonuses()
         }
         return updated
+    }
+
+    /// A picked trait, bonus action or reaction: its name, text and limited uses, without action-button numbers.
+    private static func plain(_ feature: CreatureFeature) -> CreatureFeature {
+        CreatureFeature(name: feature.name, description: feature.description)
+            .withUses(feature.usesPerRest, shortRestRegain: feature.shortRestRegain, longRestRegain: feature.longRestRegain)
     }
 }

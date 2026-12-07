@@ -253,6 +253,7 @@ public struct Campaign: Identifiable, Hashable, Codable, Sendable {
         case .mountSaved, .mountReleased, .mountHitPoints, .mountInitiativeRolled, .mountExperience: return false
         // A player controlling an ally may change its hit points: `activeFight` checks that itself.
         case .allyControlGiven: return false
+        case .useGivenBack: return false
         default: return event.authorID == event.playerID && !event.playerID.isEmpty
         }
     }
@@ -268,7 +269,9 @@ public struct Campaign: Identifiable, Hashable, Codable, Sendable {
     /// A player's character's damage, healing and effects in this campaign.
     public func combatState(of playerID: String) -> CombatState {
         CombatState(round: round, events: combatEvents.filter {
-            $0.playerID == playerID && allows($0) && !Self.isBattle($0.kind) && !Self.isMount($0.kind)
+            guard $0.playerID == playerID, allows($0), !Self.isBattle($0.kind), !Self.isMount($0.kind) else { return false }
+            if case .usesReported = $0.kind { return false }
+            return true
         })
     }
 
@@ -278,7 +281,7 @@ public struct Campaign: Identifiable, Hashable, Codable, Sendable {
         combatEvents.filter { event in
             guard event.playerID == playerID, allows(event) else { return false }
             switch event.kind {
-            case .longRest, .experienceAwarded: return true
+            case .longRest, .experienceAwarded, .useGivenBack: return true
             default: return false
             }
         }

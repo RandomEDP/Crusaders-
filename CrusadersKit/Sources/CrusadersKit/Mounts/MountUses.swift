@@ -1,67 +1,29 @@
 import Foundation
 
-// Limited uses for a mount's traits and actions, e.g. "Charge (3/Long Rest)". The creator sets the number in
-// the creature form (`CreatureFeature.usesPerLongRest`). In play every use is a combat event, so the count is
-// the same on every phone; a long rest that heals the mount (see `Campaign.mountReplay`) gives them all back.
-
-extension CreatureFeature {
-    /// The numbers the creature form accepts for uses per long rest.
-    public static let usesRange = 1...20
-
-    /// Its uses per long rest, or nil when it has no limit (0 or less counts as none).
-    public var limitedUses: Int? {
-        guard let uses = usesPerLongRest, uses > 0 else { return nil }
-        return uses
-    }
-
-    /// "(3/Long Rest)", or nil when it has no limit.
-    public var usesText: String? {
-        limitedUses.map { "(\($0)/Long Rest)" }
-    }
-
-    /// The name as a stat block prints it: "Charge (3/Long Rest)". A name that already says how often it can be
-    /// used, e.g. "Breath Weapon (Recharge 5–6)" or "Charge (3/Day)", is left as it is.
-    public var nameWithUses: String {
-        guard let usesText, !name.contains("/") else { return name }
-        return name.trimmed.isEmpty ? usesText : "\(name.trimmed) \(usesText)"
-    }
-}
-
-extension Creature {
-    /// Everything in its stat block with a number of uses per long rest: traits, actions, reactions, then
-    /// legendary actions.
-    public var limitedFeatures: [CreatureFeature] {
-        (traits + actions + reactions + legendaryActions).filter { $0.limitedUses != nil && !$0.name.trimmed.isEmpty }
-    }
-
-    /// The trait or action called `name`, ignoring case. Actions are looked at first, since buttons roll those.
-    public func feature(named name: String) -> CreatureFeature? {
-        let key = MountState.useKey(name)
-        return (actions + traits + reactions + legendaryActions).first { MountState.useKey($0.name) == key }
-    }
-}
+// Limited uses for a mount's traits and actions, e.g. "Charge (3/Long Rest)". The creator sets the number and
+// the rest in the creature form (see Creatures/LimitedUses.swift). In play every use is a combat event, so the
+// count is the same on every phone; a long rest that heals the mount (see `Campaign.mountReplay`) gives them all
+// back, and the DM's short rest for the creatures gives back its short-rest uses.
 
 extension MountState {
-    /// How uses are filed: the name in lower case without spaces around it, so "Charge" and "charge " match.
+    /// How uses are filed (see `FeatureUses.key`).
     public static func useKey(_ name: String) -> String {
-        name.trimmed.lowercased()
+        FeatureUses.key(name)
     }
 
-    /// Uses of `feature` left before a long rest. Nil when it has no limit.
+    /// Uses of `feature` left before its rest. Nil when it has no limit.
     public func usesLeft(of feature: CreatureFeature) -> Int? {
-        guard let limit = feature.limitedUses else { return nil }
-        return max(0, limit - (usesSpent[Self.useKey(feature.name)] ?? 0))
+        uses.usesLeft(of: feature)
     }
 
     /// Whether `feature` can still be used: it has no limit, or has uses left.
     public func canUse(_ feature: CreatureFeature) -> Bool {
-        (usesLeft(of: feature) ?? 1) > 0
+        uses.canUse(feature)
     }
 
     /// "2 of 3 left", or nil when it has no limit.
     public func usesLeftText(of feature: CreatureFeature) -> String? {
-        guard let limit = feature.limitedUses, let left = usesLeft(of: feature) else { return nil }
-        return "\(left) of \(limit) left"
+        uses.usesLeftText(of: feature)
     }
 }
 
