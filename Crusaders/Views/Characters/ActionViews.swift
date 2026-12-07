@@ -208,7 +208,7 @@ struct CastSpellButton: View {
     }
 }
 
-/// Spell slots left at each level, with a way to give one back after a mis-tap.
+/// Spell slots left at each level, with a way to give one back after a mis-tap (outside campaigns, where the DM does it).
 struct SpellSlotTracker: View {
     @Environment(AppModel.self) private var model
     let sheet: CharacterSheet
@@ -229,14 +229,17 @@ struct SpellSlotTracker: View {
                         }
                         Spacer()
                         Text("\(left) of \(maximum)").font(.serif(.caption)).foregroundStyle(Theme.inkSoft)
-                        Button {
-                            model.restoreSpellSlot(level: level, for: sheet.character.id)
-                        } label: {
-                            Image(systemName: "arrow.uturn.backward.circle")
+                        // In a campaign only the DM gives slots back (outside rests).
+                        if model.campaigns(playing: sheet.character.id).isEmpty {
+                            Button {
+                                model.restoreSpellSlot(level: level, for: sheet.character.id)
+                            } label: {
+                                Image(systemName: "arrow.uturn.backward.circle")
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(left == maximum)
+                            .accessibilityLabel("Give back a \(Spell.ordinal(level))-level slot")
                         }
-                        .buttonStyle(.borderless)
-                        .disabled(left == maximum)
-                        .accessibilityLabel("Give back a \(Spell.ordinal(level))-level slot")
                     }
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("slots.\(level)")

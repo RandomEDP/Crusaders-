@@ -150,6 +150,9 @@ extension AppModel {
                 case .longRest:
                     hero.rest(long: true)
                     notes.append("\(hero.name) finished a long rest: spell slots, limited uses and half the hit dice are back.")
+                case .useGivenBack(let giveBack):
+                    hero.apply(giveBack)
+                    notes.append("You got back one \(giveBack.name).")
                 case .experienceAwarded(let amount, _):
                     let before = hero.level
                     if (try? hero.addExperience(amount)) != nil {
@@ -167,16 +170,48 @@ extension AppModel {
         return notes
     }
 
-    /// A rest from the character sheet. A long rest also restores hit points in every campaign the character plays in.
+    /// A rest from the character sheet. In every campaign the character plays in, it's posted in the party chat (so
+    /// everyone sees who rests), and it rests the mounts and allies the DM handed the player. A long rest also
+    /// restores the character's hit points there.
     func rest(long: Bool, characterID: PlayerCharacter.ID) async {
         updateCharacter(characterID) { $0.rest(long: long) }
-        guard long else { return }
+        let name = character(id: characterID)?.name ?? "Someone"
         for campaign in campaigns(playing: characterID) {
-            let eventID = UUID()
-            // Already applied here, so the campaign's copy of the rest doesn't rest the character twice.
-            updateCharacter(characterID) { $0.appliedCampaignEventIDs.insert(eventID) }
-            _ = try? await campaigns.restOwnCharacter(inCampaign: campaign.joinCode, eventID: eventID)
+            let code = campaign.joinCode
+            if long {
+                let eventID = UUID()
+                // Already applied here, so the campaign's copy of the rest doesn't rest the character twice.
+                updateCharacter(characterID) { $0.appliedCampaignEventIDs.insert(eventID) }
+                _ = try? await campaigns.restOwnCharacter(inCampaign: code, eventID: eventID)
+            } else if !campaign.restableHolders(for: campaigns.me.id).isEmpty {
+                // A long rest already rests what they control (see `Campaign.mountReplay` and `creatureUses`).
+                _ = try? await campaigns.restCreatures(.shortRest, inCampaign: code)
+            }
+            let controlled = controlledNames(in: campaign)
+            let with = controlled.isEmpty ? "" : " with \(controlled.joined(separator: " and "))"
+            _ = await shareInPartyChat("🏕️ \(name) took a \(long ? "long" : "short") rest\(with).", inCampaign: code)
         }
+    }
+
+    /// The names of the mounts and allies the DM handed this player in a campaign.
+    private func controlledNames(in campaign: Campaign) -> [String] {
+        let me = campaigns.me.id
+        var names = campaign.mounts.filter { $0.mount.isUsable(by: me) }.map(\.mount.name)
+        names += campaign.activeFight?.allies(controlledBy: me).map(\.name) ?? []
+        return names
+    }
+
+    /// A short or long rest for creatures, NPCs and mounts: the DM's for all of them (`holderID` nil) or one, or a
+    /// player's for one they were handed. A player's rest is posted in the party chat.
+    @discardableResult
+    func restCreatures(_ rest: UsesReset, holderID: String? = nil, name: String? = nil,
+                       inCampaign code: String) async throws -> Campaign {
+        let campaign = try await campaigns.restCreatures(rest, holderID: holderID, name: name, inCampaign: code)
+        guard campaign.role(of: campaigns.me.id) == .player else { return campaign }
+        let who = campaign.characterName(of: campaigns.me.id)
+        _ = await shareInPartyChat("🏕️ \(who) gave \(name ?? "their mounts and allies") a \(rest == .shortRest ? "short" : "long") rest.",
+                                   inCampaign: code)
+        return campaign
     }
 
     /// The dice spending `count` hit dice rolls (each die plus the Constitution modifier), for the dice prompt.

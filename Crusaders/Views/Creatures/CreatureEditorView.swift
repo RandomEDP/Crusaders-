@@ -151,11 +151,13 @@ struct CreatureEditorView: View {
                 }
 
                 FeatureListEditor(title: "Traits", noun: "trait", features: $draft.traits, idPrefix: "traits",
-                                  onList: { pickingFrom = .trait }, showsUses: draft.mount != nil)
+                                  onList: { pickingFrom = .trait }, showsUses: true)
                 ActionListEditor(actions: $draft.actions, creature: draft, onList: { pickingFrom = .action },
-                                 showsUses: draft.mount != nil)
+                                 showsUses: true)
+                FeatureListEditor(title: "Bonus actions", noun: "bonus action", features: $draft.bonusActionList,
+                                  idPrefix: "bonusActions", onList: { pickingFrom = .bonusAction }, showsUses: true)
                 FeatureListEditor(title: "Reactions", noun: "reaction", features: $draft.reactions, idPrefix: "reactions",
-                                  onList: { pickingFrom = .reaction }, showsUses: draft.mount != nil)
+                                  onList: { pickingFrom = .reaction }, showsUses: true)
                 FeatureListEditor(title: "Legendary actions", noun: "legendary action", features: $draft.legendaryActions, idPrefix: "legendary")
 
                 ThemedSection("Picture") {
@@ -392,7 +394,7 @@ private struct FeatureListEditor: View {
     let idPrefix: String
     /// Opens the picker of ones already written. Nil keeps a single Add button (legendary actions).
     var onList: (() -> Void)? = nil
-    /// Mounts count their uses per long rest in play.
+    /// Shows the Limited uses switch under each one.
     var showsUses = false
 
     var body: some View {
@@ -416,7 +418,7 @@ private struct FeatureListEditor: View {
                         .lineLimit(2...8)
                         .accessibilityIdentifier("creatureEditor.\(idPrefix).\(index).description")
                     if showsUses {
-                        UsesStepper(uses: usesBinding(index), identifier: "creatureEditor.\(idPrefix).\(index).usesPerRest")
+                        UsesEditor(feature: featureBinding(index), identifier: "creatureEditor.\(idPrefix).\(index).uses")
                     }
                 }
             }
@@ -439,10 +441,10 @@ private struct FeatureListEditor: View {
         }
     }
 
-    private func usesBinding(_ index: Int) -> Binding<Int?> {
+    private func featureBinding(_ index: Int) -> Binding<CreatureFeature> {
         Binding(
-            get: { features.indices.contains(index) ? features[index].usesPerLongRest : nil },
-            set: { if features.indices.contains(index) { features[index].usesPerLongRest = $0 } }
+            get: { features.indices.contains(index) ? features[index] : CreatureFeature(name: "", description: "") },
+            set: { if features.indices.contains(index) { features[index] = $0 } }
         )
     }
 
@@ -463,7 +465,7 @@ private struct ActionListEditor: View {
     let creature: Creature
     /// Opens the picker of actions already written on the creator's creatures.
     let onList: () -> Void
-    /// Mounts count their uses per long rest in play.
+    /// Shows the Limited uses switch under each one.
     var showsUses = false
 
     var body: some View {
@@ -519,8 +521,8 @@ private struct ActionRowEditor: View {
             }
             .accessibilityIdentifier("\(id).kind")
             if showsUses {
-                UsesStepper(uses: Binding(get: { action.usesPerLongRest }, set: { value in update { $0.usesPerLongRest = value } }),
-                            identifier: "\(id).usesPerRest")
+                UsesEditor(feature: Binding(get: { action }, set: { value in update { $0 = value } }),
+                           identifier: "\(id).uses")
             }
 
             switch roll.kind {
@@ -879,17 +881,56 @@ private struct ActionRowEditor: View {
 }
 
 /// Uses per long rest for a mount's trait or action: "No limit", or 1 to 20.
-private struct UsesStepper: View {
-    @Binding var uses: Int?
+/// The Limited uses switch for a trait or action, and once it's on: the most uses, and how many a short rest and a
+/// long rest each give back, e.g. 3 uses, 1 back on a short rest, all 3 on a long rest.
+private struct UsesEditor: View {
+    @Binding var feature: CreatureFeature
     let identifier: String
 
     var body: some View {
-        Stepper(value: Binding(get: { uses ?? 0 }, set: { uses = $0 > 0 ? $0 : nil }),
-                in: 0...CreatureFeature.usesRange.upperBound) {
-            Text(uses.map { "Uses per long rest: \($0)" } ?? "Uses per long rest: no limit")
+        let limit = feature.limitedUses
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle("Limited uses", isOn: Binding(
+                get: { limit != nil },
+                set: { feature = feature.withUses($0 ? 1 : nil) }
+            ))
+            .font(.serif(.subheadline))
+            .accessibilityIdentifier("\(identifier).limited")
+            if let limit {
+                Stepper(value: Binding(get: { limit }, set: { setUses($0) }), in: CreatureFeature.usesRange) {
+                    Text("Uses: \(limit)").font(.serif(.subheadline))
+                }
+                .accessibilityIdentifier("\(identifier).count")
+                regainStepper(.shortRest, limit: limit)
+                regainStepper(.longRest, limit: limit)
+                if let text = feature.usesText {
+                    Text("Shows as \(text)").font(.serif(.caption)).foregroundStyle(Theme.inkSoft)
+                        .accessibilityIdentifier("\(identifier).text")
+                }
+            }
+        }
+    }
+
+    private func regainStepper(_ rest: UsesReset, limit: Int) -> some View {
+        let value = feature.regain(on: rest)
+        return Stepper(value: Binding(get: { value }, set: { setRegain($0, on: rest) }), in: 0...limit) {
+            Text("\(rest.title) gives back: \(value == limit ? "all (\(limit))" : "\(value)")")
                 .font(.serif(.subheadline))
         }
-        .accessibilityIdentifier(identifier)
+        .accessibilityIdentifier("\(identifier).\(rest == .shortRest ? "short" : "long")")
+    }
+
+    /// A new limit keeps a long rest giving back all of them if it did before.
+    private func setUses(_ uses: Int) {
+        let short = feature.regain(on: .shortRest)
+        let long = feature.longRestRegain == nil ? uses : feature.regain(on: .longRest)
+        feature = feature.withUses(uses, shortRestRegain: short, longRestRegain: long)
+    }
+
+    private func setRegain(_ value: Int, on rest: UsesReset) {
+        let short = rest == .shortRest ? value : feature.regain(on: .shortRest)
+        let long = rest == .longRest ? value : feature.regain(on: .longRest)
+        feature = feature.withUses(feature.limitedUses, shortRestRegain: short, longRestRegain: long)
     }
 }
 

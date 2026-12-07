@@ -39,7 +39,7 @@ extension CreatureValidationError: LocalizedError {
         case .categoryTooLong: return CreatureCategoryError.tooLong.errorDescription ?? ""
         case .initiativeOutOfRange: return "The initiative modifier must be between −10 and +20."
         case .invalidMountProgression: return "Each mount level needs more XP than the one before it."
-        case .usesOutOfRange(let feature): return "\(feature): uses per long rest must be between 1 and 20."
+        case .usesOutOfRange(let feature): return "\(feature): limited uses must be between 1 and 20."
         case .emptyHitEffect(let action): return "\(action): give its venom or bleed some damage, or turn the effect off."
         case .unreadableDamage(let action): return "\(action): write the damage as dice, such as 1d6 + 2."
         case .actionNumbersOutOfRange(let action):
@@ -111,6 +111,7 @@ public enum CreatureValidator {
         // Saves worked out from the proficiency boxes are written out as text for older app versions.
         if c.saveProficiencies != nil { c.savingThrows = c.savingThrowsText }
         try checkActions(c)
+        c.bonusActionList = try features(c.bonusActionList)
         c.reactions = try features(c.reactions)
         c.legendaryActions = try features(c.legendaryActions)
         return c
@@ -142,10 +143,10 @@ public enum CreatureValidator {
                 }
                 roll = tidy
             }
-            // 0 or less means no limit.
-            let uses = feature.usesPerLongRest.flatMap { $0 > 0 ? $0 : nil }
+            // 0 or less means no limit; rests giving back more than the limit give back the limit.
+            let uses = feature.usesPerRest.flatMap { $0 > 0 ? $0 : nil }
             if let uses, !CreatureFeature.usesRange.contains(uses) { throw CreatureValidationError.usesOutOfRange(feature: name) }
-            return CreatureFeature(name: name, description: description, roll: roll, usesPerLongRest: uses)
+            return CreatureFeature(name: name, description: description, roll: roll).withUses(uses, shortRestRegain: feature.shortRestRegain, longRestRegain: feature.longRestRegain)
         }
     }
 

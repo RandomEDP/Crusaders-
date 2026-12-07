@@ -60,6 +60,7 @@ struct CreatureDetailView: View {
 
                     FeatureSection(title: "Traits", features: creature.traits)
                     FeatureSection(title: "Actions", features: creature.actions)
+                    FeatureSection(title: "Bonus Actions", features: creature.bonusActionList)
                     FeatureSection(title: "Reactions", features: creature.reactions)
                     FeatureSection(title: "Legendary Actions", features: creature.legendaryActions)
 

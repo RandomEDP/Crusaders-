@@ -425,7 +425,7 @@ struct MountDetailView: View {
                         Text(detail).font(.serif(.caption)).foregroundStyle(Theme.inkSoft)
                     }
                     if usedUp {
-                        Text("Used up until a long rest").font(.serif(.caption)).foregroundStyle(Theme.crimson)
+                        Text("No uses left").font(.serif(.caption)).foregroundStyle(Theme.crimson)
                     }
                 }
                 Spacer()
@@ -437,7 +437,7 @@ struct MountDetailView: View {
         .accessibilityIdentifier(identifier)
     }
 
-    /// The trait or action called `name` when it has uses per long rest.
+    /// The trait or action called `name` when it has limited uses.
     private func limitedFeature(_ name: String, in creature: Creature) -> CreatureFeature? {
         creature.feature(named: name).flatMap { $0.limitedUses == nil ? nil : $0 }
     }
@@ -448,10 +448,10 @@ struct MountDetailView: View {
         await run { try await model.campaigns.useMountFeature(feature, of: state.id, inCampaign: code) }
     }
 
-    // MARK: Uses per long rest
+    // MARK: Limited uses
 
-    /// Every trait and action with uses per long rest: how many are left, a Use button for those that aren't
-    /// roll buttons, and for the DM a way to give one back.
+    /// Every limited trait, action, bonus action and reaction: pips and how many are left, a Use button for those
+    /// that aren't roll buttons, for the DM a way to give one back, and rest buttons for whoever controls it.
     @ViewBuilder
     private func limitedUses(_ state: MountState, isDM: Bool, canUse: Bool) -> some View {
         if let creature = model.creatureLibrary.catalog.creature(id: state.mount.creatureID), !creature.limitedFeatures.isEmpty {
@@ -461,6 +461,13 @@ struct MountDetailView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(feature.name).font(.serifBold(.body)).foregroundStyle(Theme.ink)
+                            UsePips(name: feature.name, left: state.usesLeft(of: feature) ?? 0,
+                                    limit: feature.limitedUses ?? 0, canGiveBack: isDM && !isWorking) {
+                                Task { await run { try await model.campaigns.giveBackMountUse(feature, of: state.id, inCampaign: code) } }
+                            }
+                            if let text = feature.usesText {
+                                Text(text).font(.serif(.caption)).foregroundStyle(Theme.inkSoft)
+                            }
                             Text(state.usesLeftText(of: feature) ?? "")
                                 .font(.serif(.caption))
                                 .foregroundStyle(state.canUse(feature) ? Theme.inkSoft : Theme.crimson)
@@ -486,10 +493,31 @@ struct MountDetailView: View {
                     }
                     .buttonStyle(.borderless)
                 }
+                if canUse {
+                    HStack {
+                        Button {
+                            Task { await run { try await model.restCreatures(.shortRest, holderID: state.id.uuidString,
+                                                                             name: state.mount.name, inCampaign: code) } }
+                        } label: {
+                            Label("Short rest", systemImage: "tent")
+                        }
+                        .accessibilityIdentifier("mount.shortRest")
+                        Spacer()
+                        Button {
+                            Task { await run { try await model.restCreatures(.longRest, holderID: state.id.uuidString,
+                                                                             name: state.mount.name, inCampaign: code) } }
+                        } label: {
+                            Label("Long rest", systemImage: "moon.zzz")
+                        }
+                        .accessibilityIdentifier("mount.longRest")
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(isWorking)
+                }
             } header: {
-                Text("Uses per long rest")
+                Text("Limited uses")
             } footer: {
-                Text("A long rest gives them all back. Attack buttons count their own uses when you roll them.")
+                Text("Rests give uses back as each one says (a long rest heals it too). Attack buttons count their own uses when you roll them. Only the DM gives uses back outside a rest; players' rests show in the party chat.")
             }
         }
     }

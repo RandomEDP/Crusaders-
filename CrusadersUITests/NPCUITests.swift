@@ -66,6 +66,10 @@ final class NPCUITests: XCTestCase {
         let row = app.buttons["battle.order.Sir Bram"]
         let controller = app.staticTexts["battle.allyController"]
         if !controller.waitForExistence(timeout: 2) {
+            // The goblin went first, so its long drop-down is open above Sir Bram. Close it first: opening Sir Bram
+            // while it's open collapses it, the list jumps past Sir Bram's rows, and rows off screen don't exist.
+            let goblinRow = app.buttons["battle.order.Goblin"]
+            if goblinRow.exists { tapInMiddle(goblinRow) }
             tapInMiddle(row)
         }
         XCTAssertTrue(controller.waitForExistence(timeout: 5))

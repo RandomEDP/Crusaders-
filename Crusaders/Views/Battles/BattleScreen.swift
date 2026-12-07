@@ -714,6 +714,7 @@ struct StatBlockText: View {
 
     private var groups: [FeatureGroup] {
         [FeatureGroup(title: "Traits", features: creature.traits), FeatureGroup(title: "Actions", features: creature.actions),
+         FeatureGroup(title: "Bonus actions", features: creature.bonusActionList),
          FeatureGroup(title: "Reactions", features: creature.reactions),
          FeatureGroup(title: "Legendary actions", features: creature.legendaryActions)]
     }

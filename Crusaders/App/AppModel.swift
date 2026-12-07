@@ -406,6 +406,21 @@ final class AppModel {
         _ = try? await campaigns.reportStatus(maxHitPoints: sheet.maxHitPoints, armorClass: sheet.armorClass, inCampaign: code)
     }
 
+    /// On a player's phone: what the character has left of its abilities and spell slots, for the DM to give back.
+    func usesToReport(inCampaign code: String) -> PlayerUsesReport? {
+        guard let campaign = campaigns.campaign(code: code),
+              let characterID = campaign.player(id: campaigns.me.id)?.character?.id,
+              let character = character(id: characterID),
+              let sheet = sheet(for: characterID, campaignCode: code) else { return nil }
+        return PlayerUsesReport(character: character, spellSlotMaximums: sheet.spellSlotMaximums)
+    }
+
+    /// On a player's phone: tells the DM what the character has left, if it changed.
+    func reportUses(inCampaign code: String) async {
+        guard let report = usesToReport(inCampaign: code) else { return }
+        _ = try? await campaigns.reportUses(report, inCampaign: code)
+    }
+
     /// The DM, or the player who owns the character, removes one of an item.
     @discardableResult
     func removeItem(_ itemID: String, from playerID: String, inCampaign code: String) async throws -> Campaign {
