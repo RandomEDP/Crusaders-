@@ -22,6 +22,8 @@ struct CampaignDetailView: View {
     @State private var errorMessage: String?
     @State private var choosingBase: BaseChoice?
     @State private var combatAction: CombatAction?
+    /// Damage or healing a player is typing in for an ally the DM handed them.
+    @State private var allyEntry: BattleScreen.Entry?
     @State private var coinAction: CoinAction?
     @State private var campaignItemRoute: CampaignItemRoute?
     @State private var showsBattle = false
@@ -115,6 +117,10 @@ struct CampaignDetailView: View {
                     await model.syncCharacterToCampaigns(characterID)
                 }
             }
+            // What the character has left, so the DM can give a use back (only the DM can, in a campaign).
+            .task(id: model.usesToReport(inCampaign: code)) {
+                await model.reportUses(inCampaign: code)
+            }
             // The DM's long rests and XP awards reach the character on this phone, once each.
             .task(id: campaign.combatEvents.count) {
                 let notes = model.applyCampaignEvents(inCampaign: code)
@@ -128,6 +134,10 @@ struct CampaignDetailView: View {
             }
             .task(id: campaign.portraitChanges.count) {
                 await model.sharePicture(inCampaign: code)
+            }
+            .sheet(item: $allyEntry) { entry in
+                allyEntrySheet(entry)
+                    .dialogHost()
             }
             .sheet(item: $combatAction) { action in
                 CombatAmountSheet(action: action) { amount, type in
@@ -410,7 +420,22 @@ struct CampaignDetailView: View {
                 Text("Plan each session's fights with creatures from the Library, then start one: the creatures roll initiative and the players are asked for theirs.")
             }
         } else if let fight = campaign.activeFight {
-            playerFight(fight, me: manager.me)
+            playerFight(fight, me: manager.me, campaign: campaign)
+            ForEach(fight.allies(controlledBy: manager.me.id)) { ally in
+                if let creature = ally.creature {
+                    ThemedSection {
+                        CreatureDropDown(code: code, combatant: ally, battleCreature: creature, round: fight.round,
+                                         entry: $allyEntry, conditionTarget: .constant(nil), hitEffect: .constant(nil),
+                                         errorMessage: $errorMessage,
+                                         managesConditions: false)
+                    } header: {
+                        Text("You run \(ally.name)")
+                    } footer: {
+                        Text("The DM handed you this NPC ally for the fight. Roll their actions and track their hit points here.")
+                    }
+                    .accessibilityIdentifier("combat.ally.\(ally.name)")
+                }
+            }
         }
 
         ThemedSection {
@@ -430,9 +455,27 @@ struct CampaignDetailView: View {
                     Label("1 minute passes (10 rounds)", systemImage: "clock")
                 }
                 .accessibilityIdentifier("combat.nextMinute")
+                HStack {
+                    Button {
+                        Task { await run { try await model.restCreatures(.shortRest, inCampaign: code) } }
+                    } label: {
+                        Label("Short rest", systemImage: "tent")
+                    }
+                    .accessibilityIdentifier("combat.creaturesShortRest")
+                    Spacer()
+                    Button {
+                        Task { await run { try await model.restCreatures(.longRest, inCampaign: code) } }
+                    } label: {
+                        Label("Long rest", systemImage: "moon.zzz")
+                    }
+                    .accessibilityIdentifier("combat.creaturesLongRest")
+                }
+                .buttonStyle(.borderless)
             }
         } footer: {
-            Text("1 round is 6 seconds. Potion effects count down as the Dungeon Master moves rounds on.")
+            Text(isDM
+                 ? "1 round is 6 seconds. Potion effects count down as you move rounds on. The rests give creatures, NPCs and mounts their uses back."
+                 : "1 round is 6 seconds. Potion effects count down as the Dungeon Master moves rounds on.")
         }
 
         if players.isEmpty {
@@ -492,6 +535,11 @@ struct CampaignDetailView: View {
                         Label("Long rest (full HP, end effects)", systemImage: "moon.zzz")
                     }
                     .accessibilityIdentifier("combat.longRest.\(player.id)")
+                    if let report = campaign.usesReport(of: player.id), !report.isEmpty {
+                        GiveBackUses(report: report) { giveBack in
+                            Task { await run { try await manager.giveBackUse(giveBack, to: player.id, inCampaign: code) } }
+                        }
+                    }
                 }
                 ForEach(Array(state.events.suffix(5).reversed())) { event in
                     if let note = event.note {
@@ -506,10 +554,11 @@ struct CampaignDetailView: View {
 
     /// A player's view of the fight: the initiative order (no creature hit points) and their roll.
     @ViewBuilder
-    private func playerFight(_ fight: Fight, me: CampaignMember) -> some View {
+    private func playerFight(_ fight: Fight, me: CampaignMember, campaign: Campaign) -> some View {
         ThemedSection {
             ForEach(fight.ranked) { combatant in
-                InitiativeRow(combatant: combatant, isCurrent: combatant.id == fight.current?.id, showsHitPoints: false)
+                InitiativeRow(combatant: combatant, isCurrent: combatant.id == fight.current?.id, showsHitPoints: false,
+                              controllerName: combatant.controllerID.map { campaign.characterName(of: $0) })
                     .accessibilityIdentifier("combat.initiative.\(combatant.name)")
             }
             if fight.waiting.contains(where: { $0.id == me.id }) {
@@ -529,6 +578,25 @@ struct CampaignDetailView: View {
             if !fight.waiting.isEmpty {
                 Text("Waiting for \(fight.waiting.map(\.name).joined(separator: ", ")) to roll initiative.")
             }
+        }
+    }
+
+    /// Damage or healing for an ally the player runs.
+    @ViewBuilder
+    private func allyEntrySheet(_ entry: BattleScreen.Entry) -> some View {
+        switch entry {
+        case .damage(let ally):
+            NumberEntrySheet(title: "Damage \(ally.name)", prompt: "Damage", confirmTitle: "Deal") { amount in
+                guard amount > 0, let creature = ally.creature else { throw BattleError.invalidAmount }
+                _ = try await model.campaigns.changeCreatureHitPoints(creature.id, by: -amount, inCampaign: code)
+            }
+        case .heal(let ally):
+            NumberEntrySheet(title: "Heal \(ally.name)", prompt: "Hit points", confirmTitle: "Heal") { amount in
+                guard amount > 0, let creature = ally.creature else { throw BattleError.invalidAmount }
+                _ = try await model.campaigns.changeCreatureHitPoints(creature.id, by: amount, inCampaign: code)
+            }
+        case .initiative:
+            EmptyView()
         }
     }
 
@@ -1139,6 +1207,47 @@ struct CoinAmountSheet: View {
             dismiss()
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+}
+
+/// On the DM's Combat tab, under a player: what their character has left of its abilities and spell slots (as
+/// their phone last reported it), with a button to give one back. In a campaign only the DM can.
+struct GiveBackUses: View {
+    let report: PlayerUsesReport
+    let giveBack: (UseGiveBack) -> Void
+
+    var body: some View {
+        DisclosureGroup("Limited uses and spell slots") {
+            ForEach(report.resources) { resource in
+                row(resource.name, left: resource.left, of: resource.uses, giveBack: .resource(resource))
+            }
+            ForEach(report.spellSlots) { slots in
+                row("\(Spell.ordinal(slots.level))-level slots", left: slots.left, of: slots.maximum,
+                    giveBack: .spellSlot(level: slots.level))
+            }
+        }
+        .font(.serif(.subheadline))
+        .tint(Theme.ink)
+        .accessibilityIdentifier("combat.playerUses")
+    }
+
+    private func row(_ name: String, left: Int, of total: Int, giveBack use: UseGiveBack) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).font(.serifBold(.subheadline))
+                Text("\(left) of \(total) left").font(.serif(.caption)).foregroundStyle(Theme.inkSoft)
+            }
+            Spacer()
+            Button {
+                giveBack(use)
+            } label: {
+                Image(systemName: "arrow.uturn.backward.circle")
+            }
+            .buttonStyle(.borderless)
+            .disabled(left >= total)
+            .accessibilityLabel("Give back one \(name)")
+            .accessibilityIdentifier("combat.giveBack.\(name)")
         }
     }
 }

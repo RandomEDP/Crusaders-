@@ -21,6 +21,7 @@ struct BattleScreen: View {
     @State private var errorMessage: String?
     /// The creature the DM is picking a status effect for.
     @State private var conditionTarget: Combatant?
+    @State private var hitEffect: PendingHitEffect?
 
     /// A number the DM is about to type in.
     enum Entry: Identifiable {
@@ -69,6 +70,10 @@ struct BattleScreen: View {
         }
         .sheet(item: $conditionTarget) { combatant in
             ConditionPickerSheet(code: code, combatant: combatant)
+                .dialogHost()
+        }
+        .sheet(item: $hitEffect) { pending in
+            HitEffectSheet(code: code, pending: pending)
                 .dialogHost()
         }
         .sheet(item: $playerAction) { action in
@@ -252,7 +257,7 @@ struct BattleScreen: View {
 
             Button {
                 Task {
-                    await run { try await model.campaigns.nextTurn(inCampaign: code) }
+                    await run { try await model.campaigns.nextTurn(inCampaign: code, roller: model.diceRoller) }
                     model.battleFocus[code] = nil
                 }
             } label: {
@@ -312,7 +317,8 @@ struct BattleScreen: View {
                     withAnimation(.snappy) { model.toggleCombatant(combatant.id, in: fight, campaign: code) }
                 } label: {
                     InitiativeRow(combatant: combatant, isCurrent: combatant.id == fight.current?.id,
-                                  isOpen: isOpen, showsChevron: true, round: fight.round)
+                                  isOpen: isOpen, showsChevron: true, round: fight.round,
+                                  controllerName: combatant.controllerID.map { campaign.characterName(of: $0) })
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("battle.order.\(combatant.name)")
@@ -326,6 +332,44 @@ struct BattleScreen: View {
         } footer: {
             Text("Tap a creature or player to open their controls. Creatures at 0 HP are skipped.")
         }
+    }
+
+    /// Who runs an ally: the DM by default, or a player the DM hands it to when there's a lot going on.
+    /// One button per player (Menus in Lists don't open reliably on iPhone Duo).
+    private func allyControl(_ ally: Combatant, campaign: Campaign) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(ally.controllerID.map { "\(campaign.characterName(of: $0)) runs \(ally.name)" } ?? "You run \(ally.name)")
+                .font(.serifBold(.subheadline))
+                .accessibilityIdentifier("battle.allyController")
+            FlowLayout(spacing: 6) {
+                ForEach(campaign.players.filter { $0.id != ally.controllerID }) { player in
+                    Button("Give to \(player.character?.name ?? player.name)") {
+                        Task { await giveAlly(ally, to: player.id) }
+                    }
+                    .buttonStyle(.bordered)
+                    .font(.serif(.caption))
+                    .disabled(isWorking)
+                    .accessibilityIdentifier("battle.giveAlly.\(player.character?.name ?? player.name)")
+                }
+                if ally.controllerID != nil {
+                    Button("Take back") {
+                        Task { await giveAlly(ally, to: nil) }
+                    }
+                    .buttonStyle(.bordered)
+                    .font(.serif(.caption))
+                    .disabled(isWorking)
+                    .accessibilityIdentifier("battle.takeBackAlly")
+                }
+            }
+            Text("A player you hand them to rolls their actions and changes their hit points from the Combat tab. You can still do both.")
+                .font(.serif(.caption))
+                .foregroundStyle(Theme.inkSoft)
+        }
+    }
+
+    private func giveAlly(_ ally: Combatant, to playerID: String?) async {
+        guard let creatureID = ally.creature?.id else { return }
+        await run { try await model.campaigns.giveAllyControl(creatureID, to: playerID, inCampaign: code) }
     }
 
     /// Rolls an independent mount's initiative in the app or with real dice.
@@ -352,14 +396,19 @@ struct BattleScreen: View {
             }
             .dropDownRow()
         }
+        if combatant.isAlly {
+            allyControl(combatant, campaign: campaign).dropDownRow()
+        }
         if let creature = combatant.creature {
             CreatureDropDown(code: code, combatant: combatant, battleCreature: creature, round: fight.round,
-                             entry: $entry, conditionTarget: $conditionTarget, errorMessage: $errorMessage)
+                             entry: $entry, conditionTarget: $conditionTarget, hitEffect: $hitEffect,
+                             errorMessage: $errorMessage)
         } else if let player = combatant.player {
             VStack(alignment: .leading, spacing: 10) {
                 Text(playerHealth(player, campaign: campaign))
                     .font(.serifBold(.headline))
                     .accessibilityIdentifier("battle.playerHP")
+                OngoingDamageList(code: code, combatant: combatant, errorMessage: $errorMessage)
                 if let initiative = combatant.initiativeText {
                     Text("Initiative \(initiative)")
                         .font(.serif(.subheadline))
@@ -476,8 +525,10 @@ struct InitiativeRow: View {
     var showsChevron = false
     /// The fight's round, for how long conditions have left.
     var round = 1
-    /// Players don't see creatures' hit points, only whether they're down.
+    /// Players don't see creatures' hit points, only whether they're down (allies' they do).
     var showsHitPoints = true
+    /// For an ally a player runs: their character's name.
+    var controllerName: String?
 
     var body: some View {
         HStack(spacing: 10) {
@@ -488,7 +539,7 @@ struct InitiativeRow: View {
                 Text(combatant.name)
                     .font(isCurrent ? Font.serifBold(.body) : Font.serif(.body))
                     .strikethrough(combatant.isDefeated)
-                if let hp = combatant.hitPointsText, showsHitPoints || combatant.isDefeated {
+                if let hp = combatant.hitPointsText, showsHitPoints || combatant.isDefeated || combatant.isAlly {
                     Text(combatant.isDefeated ? "Defeated" : hp)
                         .font(.serif(.caption))
                         .foregroundStyle(combatant.isDefeated ? Theme.crimson : Theme.inkSoft)
@@ -496,10 +547,21 @@ struct InitiativeRow: View {
                     Text(combatant.mountName.map { "Player · riding \($0)" } ?? "Player")
                         .font(.serif(.caption)).foregroundStyle(Theme.inkSoft)
                 }
+                if combatant.isAlly {
+                    Text(controllerName.map { "NPC ally · \($0) runs them" } ?? "NPC ally")
+                        .font(.serifItalic(.caption))
+                        .foregroundStyle(Theme.inkSoft)
+                }
                 if combatant.followsRider {
                     Text("Mount · acts on its rider's turn").font(.serif(.caption)).foregroundStyle(Theme.inkSoft)
                 } else if combatant.isMount {
                     Text("Mount · own turn").font(.serif(.caption)).foregroundStyle(Theme.inkSoft)
+                }
+                if !combatant.ongoingDamage.isEmpty {
+                    Text("Bleeding")
+                        .font(.serifItalic(.caption))
+                        .foregroundStyle(Theme.crimson)
+                        .accessibilityIdentifier("battle.bleeding.\(combatant.name)")
                 }
                 if showsHitPoints, !combatant.conditions.isEmpty {
                     Text(combatant.conditions.map(\.condition.name).joined(separator: ", "))
@@ -610,9 +672,12 @@ struct StatBlockText: View {
                 if !group.features.isEmpty {
                     Text(group.title).font(.serifBold(.subheadline)).padding(.top, 4)
                     ForEach(group.features) { feature in
-                        Text("\(Text(feature.name + ".").bold()) \(feature.statBlockLine)").font(.serif(.caption))
+                        Text("\(Text(feature.nameWithUses + ".").bold()) \(feature.statBlockLine)").font(.serif(.caption))
                         if !feature.effectText.isEmpty {
                             Text(feature.effectText).font(.serifItalic(.caption))
+                        }
+                        if let effect = feature.hitEffect {
+                            Text(effect.summary).font(.serifItalic(.caption))
                         }
                     }
                 }
@@ -649,6 +714,7 @@ struct StatBlockText: View {
 
     private var groups: [FeatureGroup] {
         [FeatureGroup(title: "Traits", features: creature.traits), FeatureGroup(title: "Actions", features: creature.actions),
+         FeatureGroup(title: "Bonus actions", features: creature.bonusActionList),
          FeatureGroup(title: "Reactions", features: creature.reactions),
          FeatureGroup(title: "Legendary actions", features: creature.legendaryActions)]
     }

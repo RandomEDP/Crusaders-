@@ -333,6 +333,8 @@ struct DMNarrativeView: View {
 
     @State private var editingOutline = false
     @State private var editingThread: PlotThread?
+    @State private var editingNPC: NarrativeNPC?
+    @State private var pickingLibraryNPC = false
 
     var body: some View {
         let narrative = model.dungeonMasterLibrary(code: code).narrative
@@ -358,6 +360,8 @@ struct DMNarrativeView: View {
             } footer: {
                 Text("The premise, the villain and their plan, and where you want the story to go.")
             }
+
+            npcSection(narrative)
 
             ThemedSection {
                 Button {
@@ -418,6 +422,59 @@ struct DMNarrativeView: View {
             }
             .dialogHost()
         }
+        .sheet(item: $editingNPC) { npc in
+            NarrativeNPCEditor(npc: npc, sessions: sessionChoices) { saved in
+                try model.updateDungeonMasterLibrary(code: code) { try $0.saveNPC(saved) }
+            } delete: {
+                try model.updateDungeonMasterLibrary(code: code) { $0.deleteNPC(npc.id) }
+            }
+            .dialogHost()
+        }
+        .sheet(isPresented: $pickingLibraryNPC) {
+            LibraryNPCPicker(alreadyAdded: Set(narrative.npcs.compactMap(\.creatureID))) { creature in
+                try model.updateDungeonMasterLibrary(code: code) { try $0.saveNPC(NarrativeNPC(creature)) }
+            }
+            .dialogHost()
+        }
+    }
+
+    /// The people in the story: written here, or brought in from the NPCs in Library > Custom creatures.
+    private func npcSection(_ narrative: CampaignNarrative) -> some View {
+        ThemedSection {
+            ForEach(narrative.sortedNPCs) { npc in
+                Button {
+                    editingNPC = npc
+                } label: {
+                    NarrativeNPCRow(npc: npc)
+                }
+                .buttonStyle(.plain)
+                .contentShape(Rectangle())
+                .swipeActions {
+                    Button("Delete", systemImage: "trash", role: .destructive) {
+                        try? model.updateDungeonMasterLibrary(code: code) { $0.deleteNPC(npc.id) }
+                    }
+                }
+                .accessibilityIdentifier("narrative.npc.\(npc.name)")
+            }
+            Button {
+                editingNPC = NarrativeNPC(name: "")
+            } label: {
+                Label("Write a new NPC", systemImage: "square.and.pencil")
+            }
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("narrative.addNPC")
+            Button {
+                pickingLibraryNPC = true
+            } label: {
+                Label("Add from Library NPCs", systemImage: "books.vertical")
+            }
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("narrative.addLibraryNPC")
+        } header: {
+            Text("NPCs")
+        } footer: {
+            Text("Who the party will meet, what they want and where. Link one to a Library NPC to keep their stat block a tap away.")
+        }
     }
 
     /// Sessions a thread can be planned for: from the first to a few past the next.
@@ -433,6 +490,228 @@ extension PlotThreadStatus {
         case .planned: return .inPlay
         case .inPlay: return .resolved
         case .resolved: return nil
+        }
+    }
+}
+
+struct NarrativeNPCRow: View {
+    let npc: NarrativeNPC
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(npc.name).font(.serifBold(.headline))
+                if npc.creatureID != nil {
+                    Image(systemName: "pawprint").font(.caption).foregroundStyle(Theme.inkSoft)
+                        .accessibilityLabel("Has a stat block")
+                }
+                Spacer()
+                Text(npc.attitude.label).font(.serif(.caption))
+                    .foregroundStyle(npc.attitude == .hostile ? Theme.crimson : Theme.inkSoft)
+            }
+            let details = [npc.role, npc.session.map { "Session \($0)" }].compactMap { $0 }.filter { !$0.isEmpty }
+            if !details.isEmpty {
+                Text(details.joined(separator: " · ")).font(.serif(.subheadline)).foregroundStyle(Theme.inkSoft)
+            }
+            if !npc.notes.isEmpty {
+                Text(npc.notes).font(.serif(.subheadline)).foregroundStyle(Theme.ink).lineLimit(3)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+/// Writes or changes an NPC on the Narrative page.
+struct NarrativeNPCEditor: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let original: NarrativeNPC
+    let sessions: [Int]
+    let save: (NarrativeNPC) throws -> Void
+    let delete: () throws -> Void
+
+    @State private var name: String
+    @State private var role: String
+    @State private var notes: String
+    @State private var attitude: NPCAttitude
+    @State private var session: Int
+    @State private var creatureID: String
+    @State private var errorMessage: String?
+
+    init(npc: NarrativeNPC, sessions: [Int], save: @escaping (NarrativeNPC) throws -> Void, delete: @escaping () throws -> Void) {
+        self.original = npc
+        self.sessions = sessions
+        self.save = save
+        self.delete = delete
+        _name = State(initialValue: npc.name)
+        _role = State(initialValue: npc.role)
+        _notes = State(initialValue: npc.notes)
+        _attitude = State(initialValue: npc.attitude)
+        _session = State(initialValue: npc.session ?? 0)
+        _creatureID = State(initialValue: npc.creatureID ?? "")
+    }
+
+    private var isNew: Bool { original.name.isEmpty }
+
+    var body: some View {
+        let catalog = model.creatureLibrary.catalog
+        let libraryNPCs = catalog.customNPCs()
+        NavigationStack {
+            Form {
+                ThemedSection {
+                    TextField("Name, e.g. Mira Thornwood", text: $name)
+                        .font(.serifBold(.body))
+                        .accessibilityIdentifier("npc.name")
+                    TextField("Who they are, e.g. Innkeeper at the Prancing Stag", text: $role)
+                        .accessibilityIdentifier("npc.role")
+                    TextField("What they want, what they know, secrets", text: $notes, axis: .vertical)
+                        .lineLimit(4...20)
+                        .accessibilityIdentifier("npc.notes")
+                }
+                ThemedSection {
+                    Picker("Attitude", selection: $attitude) {
+                        ForEach(NPCAttitude.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("npc.attitude")
+                    Picker("First met in", selection: $session) {
+                        Text("Not decided").tag(0)
+                        ForEach(allSessions, id: \.self) { Text("Session \($0)").tag($0) }
+                    }
+                    .accessibilityIdentifier("npc.session")
+                }
+                ThemedSection {
+                    Picker("Stat block", selection: $creatureID) {
+                        Text("None").tag("")
+                        ForEach(libraryNPCs) { Text($0.name).tag($0.id) }
+                        if !creatureID.isEmpty, !libraryNPCs.contains(where: { $0.id == creatureID }) {
+                            Text(catalog.creature(id: creatureID)?.name ?? "No longer in the Library").tag(creatureID)
+                        }
+                    }
+                    .accessibilityIdentifier("npc.statBlock")
+                    if let creature = catalog.creature(id: creatureID) {
+                        NavigationLink {
+                            CreatureDetailView(creatureID: creature.id)
+                        } label: {
+                            Label("Open \(creature.name)'s stat block", systemImage: "pawprint")
+                        }
+                        .accessibilityIdentifier("npc.openStatBlock")
+                    }
+                } footer: {
+                    Text("Pick from the NPCs in Library > Custom creatures. To bring them into a fight, add them to a battle folder on the players' side.")
+                }
+                if !isNew {
+                    ThemedSection {
+                        Button("Delete NPC", systemImage: "trash", role: .destructive) {
+                            do {
+                                try delete()
+                                dismiss()
+                            } catch {
+                                errorMessage = error.localizedDescription
+                            }
+                        }
+                        .accessibilityIdentifier("npc.delete")
+                    }
+                }
+                if let errorMessage {
+                    Text(errorMessage).foregroundStyle(Theme.crimson).parchmentRow()
+                }
+            }
+            .navigationTitle(isNew ? "New NPC" : original.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .parchmentScreen()
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { dismiss() } }
+                ToolbarItem(placement: .pinnedConfirmation) {
+                    Button("Save", systemImage: "checkmark") { submit() }
+                        .accessibilityIdentifier("npc.save")
+                }
+            }
+        }
+    }
+
+    private var allSessions: [Int] {
+        Array(Set(sessions + (original.session.map { [$0] } ?? []))).sorted()
+    }
+
+    private func submit() {
+        var npc = original
+        npc.name = name
+        npc.role = role
+        npc.notes = notes
+        npc.attitude = attitude
+        npc.session = session > 0 ? session : nil
+        npc.creatureID = creatureID.isEmpty ? nil : creatureID
+        do {
+            try save(npc)
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+/// Picks NPCs from Library > Custom creatures to add to the Narrative page, each linked to its stat block.
+struct LibraryNPCPicker: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let alreadyAdded: Set<String>
+    let add: (Creature) throws -> Void
+
+    @State private var query = ""
+    @State private var added: Set<String> = []
+    @State private var errorMessage: String?
+
+    var body: some View {
+        let npcs = model.creatureLibrary.catalog.customNPCs(matching: query)
+        NavigationStack {
+            List {
+                ThemedSection {
+                    if npcs.isEmpty {
+                        Text(query.isEmpty ? "No NPCs in the Library yet. Make them in Library > Custom creatures > NPCs." : "No NPCs match.")
+                            .foregroundStyle(Theme.inkSoft)
+                    }
+                    ForEach(npcs) { creature in
+                        let isIn = alreadyAdded.contains(creature.id) || added.contains(creature.id)
+                        Button {
+                            do {
+                                try add(creature)
+                                added.insert(creature.id)
+                                errorMessage = nil
+                            } catch {
+                                errorMessage = error.localizedDescription
+                            }
+                        } label: {
+                            HStack {
+                                CreatureRow(creature: creature, isEdited: false, isCustom: false)
+                                    .foregroundStyle(Theme.ink)
+                                Spacer()
+                                Image(systemName: isIn ? "checkmark.circle.fill" : "plus.circle")
+                                    .foregroundStyle(Theme.inkSoft)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .disabled(isIn)
+                        .accessibilityIdentifier("npcPicker.\(creature.id)")
+                    }
+                    if let errorMessage {
+                        Text(errorMessage).foregroundStyle(Theme.crimson)
+                    }
+                } footer: {
+                    Text("Tap an NPC to add them to your story. Add their role and notes after.")
+                }
+            }
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search NPCs")
+            .navigationTitle("Library NPCs")
+            .navigationBarTitleDisplayMode(.inline)
+            .parchmentScreen()
+            .toolbar {
+                ToolbarItem(placement: .pinnedConfirmation) {
+                    Button("Done", systemImage: "checkmark") { dismiss() }
+                        .accessibilityIdentifier("npcPicker.done")
+                }
+            }
+            .task { await model.creatureLibrary.refresh() }
         }
     }
 }

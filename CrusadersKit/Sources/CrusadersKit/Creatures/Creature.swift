@@ -47,7 +47,7 @@ public enum CreatureType: String, CaseIterable, Codable, Hashable, Identifiable,
     }
 }
 
-/// A named trait, action, reaction or legendary action in a stat block.
+/// A named trait, action, bonus action, reaction or legendary action in a stat block.
 public struct CreatureFeature: Codable, Hashable, Sendable, Identifiable {
     public var id: String { name + "\n" + description }
     public var name: String
@@ -55,11 +55,29 @@ public struct CreatureFeature: Codable, Hashable, Sendable, Identifiable {
     /// For an action set up as a button in the creature form: its kind and numbers. Nil for traits and for
     /// built-in actions, which are read from their text.
     public var roll: CreatureActionRoll?
+    /// The most times it can be used before rests bring uses back, e.g. 3 for "Charge (3/Long Rest)". Nil for no limit.
+    /// Stored under its old name, "usesPerLongRest", so creatures saved before short rests existed read as they were.
+    /// Mounts, creatures and NPCs count their uses down in play (see Creatures/LimitedUses.swift).
+    public var usesPerRest: Int?
+    /// How many uses a short rest gives back. Nil is none.
+    public var shortRestRegain: Int?
+    /// How many uses a long rest gives back. Nil is all of them.
+    public var longRestRegain: Int?
 
-    public init(name: String, description: String, roll: CreatureActionRoll? = nil) {
+    public init(name: String, description: String, roll: CreatureActionRoll? = nil, usesPerRest: Int? = nil,
+                shortRestRegain: Int? = nil, longRestRegain: Int? = nil) {
         self.name = name
         self.description = description
         self.roll = roll
+        self.usesPerRest = usesPerRest
+        self.shortRestRegain = shortRestRegain
+        self.longRestRegain = longRestRegain
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case name, description, roll
+        case usesPerRest = "usesPerLongRest"
+        case shortRestRegain, longRestRegain
     }
 }
 
@@ -144,6 +162,9 @@ public struct Creature: Identifiable, Codable, Hashable, Sendable {
     public var actions: [CreatureFeature]
     public var reactions: [CreatureFeature]
     public var legendaryActions: [CreatureFeature]
+    /// Its bonus actions. Nil (rather than empty) when it has none, so creatures saved before bonus actions
+    /// existed read as they were. Read and write `bonusActionList`.
+    public var bonusActions: [CreatureFeature]?
     /// Lore or notes shown under the stat block.
     public var description: String?
     /// A small JPEG the creator picked (see `PictureLimits`). Nil shows the creature type's icon.
@@ -153,6 +174,9 @@ public struct Creature: Identifiable, Codable, Hashable, Sendable {
     public var category: String?
     /// Set when the creature is a mount the DM can give to the party: its max level and XP milestones.
     public var mount: MountProgression?
+    /// Set (true) for an NPC: a named person the DM can bring into the story or a fight, listed in the NPCs
+    /// section of Library > Custom creatures. Nil for everything else, so older payloads stay as they were.
+    public var npc: Bool?
 
     public init(
         id: String, name: String, size: CreatureSize, type: CreatureType, subtype: String? = nil,
@@ -163,7 +187,7 @@ public struct Creature: Identifiable, Codable, Hashable, Sendable {
         conditionImmunities: String? = nil, senses: String = "passive Perception 10", languages: String = "—",
         challengeRating: Double = 0, traits: [CreatureFeature] = [], actions: [CreatureFeature] = [],
         reactions: [CreatureFeature] = [], legendaryActions: [CreatureFeature] = [], description: String? = nil,
-        picture: Data? = nil, category: String? = nil
+        picture: Data? = nil, category: String? = nil, bonusActions: [CreatureFeature] = []
     ) {
         self.id = id
         self.name = name
@@ -194,6 +218,7 @@ public struct Creature: Identifiable, Codable, Hashable, Sendable {
         self.description = description
         self.picture = picture
         self.category = category
+        self.bonusActions = bonusActions.isEmpty ? nil : bonusActions
     }
 
     /// A blank creature for the creator to fill in, with a new unique id. Its hit points are a flat number.
@@ -204,6 +229,31 @@ public struct Creature: Identifiable, Codable, Hashable, Sendable {
                 CreatureActionRoll(kind: .attack, attackBonus: 2, attackAbility: .str, damage: "1d4", damageType: "bludgeoning"))])
         creature.category = category
         return creature
+    }
+
+    /// A blank NPC for the creator to fill in: a Medium humanoid with a weapon, listed under NPCs.
+    public static func newNPC(id: String = Creature.customPrefix + UUID().uuidString.lowercased(),
+                              category: String? = nil) -> Creature {
+        var creature = Creature(id: id, name: "", size: .medium, type: .humanoid, alignment: "neutral", armorClass: 12,
+                                hitPoints: 11, hitDice: "", languages: "Common",
+                                actions: [CreatureFeature(name: "Shortsword", description: "").withRoll(
+                                    CreatureActionRoll(kind: .attack, attackBonus: 3, attackAbility: .dex, damage: "1d6 + 1",
+                                                       damageType: "piercing"))])
+        creature.category = category
+        creature.npc = true
+        return creature
+    }
+
+    /// Its bonus actions, empty when it has none.
+    public var bonusActionList: [CreatureFeature] {
+        get { bonusActions ?? [] }
+        set { bonusActions = newValue.isEmpty ? nil : newValue }
+    }
+
+    /// Whether it's an NPC (see `npc`). A mount is never also an NPC.
+    public var isNPC: Bool {
+        get { npc == true && mount == nil }
+        set { npc = newValue ? true : nil }
     }
 
     /// Whether the creator added this creature (rather than it coming from the SRD).
@@ -230,9 +280,10 @@ public struct Creature: Identifiable, Codable, Hashable, Sendable {
     public var experience: Int { ChallengeRating.experience(challengeRating) }
     public var proficiencyBonus: Int { ChallengeRating.proficiencyBonus(challengeRating) }
 
-    /// What its sheet shows as its category: "Mount" for a mount, else the creator's category or "Uncategorised".
+    /// What its sheet shows as its category: "Mount" for a mount, "NPC" for an NPC, else the creator's category or "Uncategorised".
     public var categoryTitle: String {
         if mount != nil { return "Mount" }
+        if isNPC { return "NPC" }
         let trimmed = category?.trimmingCharacters(in: .whitespaces) ?? ""
         return trimmed.isEmpty ? "Uncategorised" : trimmed
     }

@@ -153,6 +153,40 @@ public struct CombatEvent: Identifiable, Codable, Hashable, Sendable {
         case mountInitiativeRolled(fightID: UUID, mountID: UUID, total: Int, natural: Int?)
         /// The DM gave a mount experience (playerID is empty).
         case mountExperience(mountID: UUID, amount: Int)
+        /// `count` uses of a mount's limited trait or action, e.g. its Charge (3/Long Rest), were spent: by the DM
+        /// (playerID empty) or by the player the DM handed it to. A negative count is the DM giving uses back.
+        case mountFeatureUsed(mountID: UUID, featureName: String, count: Int)
+
+        // Effects that take hold on a hit (see Battles/HitEffects.swift). All the DM's (playerID is empty).
+        // Older app versions skip them.
+
+        /// A new version of damage someone in the fight takes at the start of each of their turns, e.g. bleeding.
+        /// `targetID` is a player's id or a creature's or mount's id as text.
+        case ongoingDamageSaved(fightID: UUID, targetID: String, damage: OngoingDamage)
+        /// It stopped: it ran out, or the DM took it off.
+        case ongoingDamageEnded(fightID: UUID, targetID: String, damageID: UUID)
+
+        // NPC allies (see Battles/Fight.swift). Older app versions skip it.
+
+        /// The DM handed control of an ally in the fight to playerID, or took it back (playerID is empty).
+        case allyControlGiven(fightID: UUID, creatureID: UUID)
+
+        // Limited uses of creatures and NPCs (see Creatures/LimitedUses.swift). Older app versions skip them.
+
+        /// `count` uses of a creature's or NPC's limited feature, e.g. its Shield Bash (1/Short Rest), were spent:
+        /// by the DM (playerID empty) or by the player the DM handed the ally to. A negative count is the DM giving
+        /// uses back. `holderID` is `BattleCreature.usesHolderID(isNPC:)`.
+        case creatureFeatureUsed(holderID: String, featureName: String, count: Int)
+        /// A short or long rest for the creatures, NPCs and party mounts: the DM's (playerID empty) for all of them
+        /// or one `holderID`, or a player's for the mounts and allies the DM handed them (all of them, or one).
+        case creaturesRested(rest: UsesReset, holderID: String?)
+
+        // Players' limited uses in a campaign (see Characters/UseGiveBack.swift). Older app versions skip them.
+
+        /// From the player's phone: what their character has left, so the DM can give one back.
+        case usesReported(PlayerUsesReport)
+        /// The DM gave playerID's character back one use of an ability or a spell slot. Their phone applies it once.
+        case useGivenBack(UseGiveBack)
     }
 
     public let id: UUID

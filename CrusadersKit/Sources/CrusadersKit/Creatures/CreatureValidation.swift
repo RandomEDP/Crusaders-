@@ -12,6 +12,10 @@ public enum CreatureValidationError: Error, Equatable {
     case categoryTooLong
     case initiativeOutOfRange
     case invalidMountProgression
+    /// Uses per long rest must be 1 to 20.
+    case usesOutOfRange(feature: String)
+    /// A venom or bleed effect with no damage (and, for venom, no Poisoned).
+    case emptyHitEffect(action: String)
     /// An action's damage isn't dice such as "1d6 + 2".
     case unreadableDamage(action: String)
     /// An attack's to-hit bonus or a save's DC is out of range.
@@ -35,6 +39,8 @@ extension CreatureValidationError: LocalizedError {
         case .categoryTooLong: return CreatureCategoryError.tooLong.errorDescription ?? ""
         case .initiativeOutOfRange: return "The initiative modifier must be between −10 and +20."
         case .invalidMountProgression: return "Each mount level needs more XP than the one before it."
+        case .usesOutOfRange(let feature): return "\(feature): limited uses must be between 1 and 20."
+        case .emptyHitEffect(let action): return "\(action): give its venom or bleed some damage, or turn the effect off."
         case .unreadableDamage(let action): return "\(action): write the damage as dice, such as 1d6 + 2."
         case .actionNumbersOutOfRange(let action):
             return "\(action): the to-hit bonus must be between −5 and +30, and a save DC between 1 and 30."
@@ -88,6 +94,9 @@ public enum CreatureValidator {
         if let mount = c.mount, !mount.isValid { throw CreatureValidationError.invalidMountProgression }
         // Mounts have their own section, not a category.
         if c.mount != nil { c.category = nil }
+        // NPCs have their own section too. Only the creator's creatures can be NPCs, and never mounts.
+        if !c.isCustom || c.mount != nil { c.npc = nil }
+        if c.isNPC { c.category = nil }
 
         c.traits = try features(c.traits)
         c.actions = try features(c.actions)
@@ -102,6 +111,7 @@ public enum CreatureValidator {
         // Saves worked out from the proficiency boxes are written out as text for older app versions.
         if c.saveProficiencies != nil { c.savingThrows = c.savingThrowsText }
         try checkActions(c)
+        c.bonusActionList = try features(c.bonusActionList)
         c.reactions = try features(c.reactions)
         c.legendaryActions = try features(c.legendaryActions)
         return c
@@ -125,9 +135,18 @@ public enum CreatureValidator {
                 tidy.extraDamage = trim(tidy.extraDamage)
                 tidy.extraDamageType = trim(tidy.extraDamageType).lowercased()
                 tidy.steps = tidy.steps.filter { $0.count > 0 }
+                if var effect = tidy.hitEffect {
+                    effect.damage = trim(effect.damage)
+                    effect.damageType = trim(effect.damageType).lowercased()
+                    // Only attacks take hold on a hit.
+                    tidy.hitEffect = tidy.kind == .attack ? effect : nil
+                }
                 roll = tidy
             }
-            return CreatureFeature(name: name, description: description, roll: roll)
+            // 0 or less means no limit; rests giving back more than the limit give back the limit.
+            let uses = feature.usesPerRest.flatMap { $0 > 0 ? $0 : nil }
+            if let uses, !CreatureFeature.usesRange.contains(uses) { throw CreatureValidationError.usesOutOfRange(feature: name) }
+            return CreatureFeature(name: name, description: description, roll: roll).withUses(uses, shortRestRegain: feature.shortRestRegain, longRestRegain: feature.longRestRegain)
         }
     }
 
@@ -141,6 +160,17 @@ public enum CreatureValidator {
                 guard roll.damageIsReadable else { throw CreatureValidationError.unreadableDamage(action: action.name) }
                 guard (-5...30).contains(roll.attackBonus), (1...30).contains(roll.saveDC) else {
                     throw CreatureValidationError.actionNumbersOutOfRange(action: action.name)
+                }
+                if let effect = roll.hitEffect {
+                    guard effect.damageIsReadable else { throw CreatureValidationError.unreadableDamage(action: action.name) }
+                    guard effect.isUsable else { throw CreatureValidationError.emptyHitEffect(action: action.name) }
+                    let dcIsValid = effect.saveDC.map { HitEffect.saveDCRange.contains($0) } ?? true
+                    let poisonedIsValid = effect.kind == .bleed || effect.poisonedRounds == 0
+                        || HitEffect.roundsRange.contains(effect.poisonedRounds)
+                    let turnsAreValid = effect.turns.map { HitEffect.roundsRange.contains($0) } ?? true
+                    guard dcIsValid, poisonedIsValid, turnsAreValid else {
+                        throw CreatureValidationError.actionNumbersOutOfRange(action: action.name)
+                    }
                 }
             case .multiattack:
                 guard !roll.steps.isEmpty else { throw CreatureValidationError.emptyMultiattack(action: action.name) }

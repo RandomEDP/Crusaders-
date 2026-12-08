@@ -1,8 +1,9 @@
 import SwiftUI
 import CrusadersKit
 
-/// Library > Custom creatures: every creature the creator made, under their own collapsible categories
-/// (e.g. Dinosaurs, NPC enemy, NPC ally), with Uncategorised last. Players see it read-only.
+/// Library > Custom creatures: every creature the creator made. NPCs and mounts have sections of their own;
+/// the rest sit under the creator's collapsible categories (e.g. Dinosaurs), with Uncategorised last.
+/// Players see it read-only.
 struct CustomCreaturesView: View {
     @Environment(AppModel.self) private var model
     @State private var query = ""
@@ -15,6 +16,7 @@ struct CustomCreaturesView: View {
         let library = model.creatureLibrary
         let sections = library.catalog.customSections(matching: query)
         let mounts = library.catalog.customMounts(matching: query)
+        let npcs = library.catalog.customNPCs(matching: query)
         let searching = !query.trimmingCharacters(in: .whitespaces).isEmpty
         List {
             if let error = library.syncError {
@@ -32,11 +34,15 @@ struct CustomCreaturesView: View {
                 }
             }
 
+            if !npcs.isEmpty || (library.isCreator && !searching) {
+                npcsSection(npcs, isCreator: library.isCreator)
+            }
+
             if !mounts.isEmpty || (library.isCreator && !searching) {
                 mountsSection(mounts, isCreator: library.isCreator)
             }
 
-            if sections.isEmpty && mounts.isEmpty {
+            if sections.isEmpty && mounts.isEmpty && npcs.isEmpty {
                 if searching {
                     ContentUnavailableView.search(text: query)
                         .listRowBackground(Color.clear)
@@ -45,7 +51,7 @@ struct CustomCreaturesView: View {
                         "No custom creatures yet",
                         systemImage: "star.circle",
                         description: Text(library.isCreator
-                            ? "Tap + to make a creature or a category, such as Dinosaurs or NPC ally."
+                            ? "Tap + to make a creature, an NPC or a category, such as Dinosaurs."
                             : "Creatures the creator makes for this game will show here.")
                     )
                     .listRowBackground(Color.clear)
@@ -133,6 +139,12 @@ struct CustomCreaturesView: View {
                         }
                         .accessibilityIdentifier("customCreatures.newCreature")
                         Button {
+                            sheet = .newNPC
+                        } label: {
+                            Label("New NPC", systemImage: "person.crop.circle.badge.plus")
+                        }
+                        .accessibilityIdentifier("customCreatures.newNPC")
+                        Button {
                             sheet = .newMount
                         } label: {
                             Label("New mount", systemImage: "figure.equestrian.sports")
@@ -159,8 +171,11 @@ struct CustomCreaturesView: View {
             case .newMount:
                 CreatureEditorView(creature: .newMount(), isNew: true)
                     .dialogHost()
+            case .newNPC:
+                CreatureEditorView(creature: .newNPC(), isNew: true)
+                    .dialogHost()
             case .newCategory:
-                NameEntrySheet(title: "New category", placeholder: "e.g. Dinosaurs or NPC ally", confirmTitle: "Create") { name in
+                NameEntrySheet(title: "New category", placeholder: "e.g. Dinosaurs or Yuan-ti", confirmTitle: "Create") { name in
                     let category = try await model.creatureLibrary.addCategory(named: name)
                     expanded.insert(category)
                 }
@@ -229,6 +244,40 @@ struct CustomCreaturesView: View {
 }
 
 extension CustomCreaturesView {
+    /// Every NPC the creator made, on its own above the categories. The DM brings these into fights on the
+    /// players' side and onto the Narrative page of their DM library.
+    fileprivate func npcsSection(_ npcs: [Creature], isCreator: Bool) -> some View {
+        ThemedSection {
+            ForEach(npcs) { creature in
+                NavigationLink {
+                    CreatureDetailView(creatureID: creature.id)
+                } label: {
+                    CreatureRow(creature: creature, isEdited: false, isCustom: false)
+                }
+                .accessibilityIdentifier("creature.\(creature.id)")
+            }
+            if npcs.isEmpty {
+                Text("No NPCs yet.")
+                    .font(.serif(.subheadline))
+                    .foregroundStyle(Theme.inkSoft)
+            }
+            if isCreator {
+                Button {
+                    sheet = .newNPC
+                } label: {
+                    Label("Add an NPC", systemImage: "plus.circle")
+                }
+                .buttonStyle(.borderless)
+                .contentShape(Rectangle())
+                .accessibilityIdentifier("customCreatures.addNPC")
+            }
+        } header: {
+            Text("NPCs")
+        } footer: {
+            Text("Named people for your stories. In a battle folder the DM can add them to a fight on the players' side.")
+        }
+    }
+
     /// Every mount the creator made, on its own above the categories. The DM gives these to a campaign's group.
     fileprivate func mountsSection(_ mounts: [Creature], isCreator: Bool) -> some View {
         ThemedSection {
@@ -262,6 +311,7 @@ extension CustomCreaturesView {
 private enum CustomCreatureSheet: Identifiable {
     case newCreature(category: String?)
     case newMount
+    case newNPC
     case newCategory
     case rename(String)
 
@@ -269,6 +319,7 @@ private enum CustomCreatureSheet: Identifiable {
         switch self {
         case .newCreature(let category): return "creature:\(category ?? "")"
         case .newMount: return "mount"
+        case .newNPC: return "npc"
         case .newCategory: return "category"
         case .rename(let name): return "rename:\(name)"
         }

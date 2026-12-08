@@ -122,4 +122,73 @@ final class MountUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         XCTAssertTrue(row.label.contains("Level 2 Bramble"), row.label)
     }
+
+    /// A mount's trait with limited uses: the creator switches them on and sets the number in the form, and the
+    /// mount's page counts the uses down. The DM can give one back.
+    func testAMountTraitCountsItsUsesPerLongRest() {
+        app.buttons["home.library"].tap()
+        let custom = app.buttons["library.customCreatures"]
+        XCTAssertTrue(custom.waitForExistence(timeout: 5))
+        custom.tap()
+        let add = app.buttons["customCreatures.add"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.tap()
+        let newMount = app.buttons["New mount"]
+        XCTAssertTrue(newMount.waitForExistence(timeout: 5))
+        newMount.tap()
+
+        let name = app.textFields["creatureEditor.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText("Thunder\n")
+        let newTrait = app.buttons["creatureEditor.traits.new"]
+        scrollTo(newTrait)
+        newTrait.tap()
+        let traitName = app.textFields["creatureEditor.traits.0.name"]
+        scrollTo(traitName)
+        traitName.tap()
+        traitName.typeText("Stampede")
+        app.buttons["keyboard.done"].tap()
+        // Limited uses: switch it on (1 use), then up to 2. A long rest gives back all of them unless set lower.
+        let limited = app.switches["creatureEditor.traits.0.uses.limited"]
+        scrollTo(limited)
+        app.setToggle(limited, on: true)
+        let increment = app.buttons["creatureEditor.traits.0.uses.count-Increment"]
+        scrollTo(increment)
+        increment.tap()
+        XCTAssertTrue(app.staticTexts["Uses: 2"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Shows as (2/Long Rest)"].exists)
+        app.buttons["creatureEditor.save"].tap()
+        let closed = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: name)
+        wait(for: [closed], timeout: 5)
+
+        openTestTableMounts()
+        app.buttons["mounts.give"].tap()
+        let choice = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "giveMount.creature.")).firstMatch
+        XCTAssertTrue(choice.waitForExistence(timeout: 5))
+        choice.tap()
+        let save = app.buttons["mountForm.save"]
+        scrollTo(save)
+        save.tap()
+        let row = app.buttons["mounts.row.Thunder"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+
+        // The uses section is below the fold, and the list only makes rows once they're scrolled to.
+        XCTAssertTrue(app.staticTexts["mount.hp"].waitForExistence(timeout: 5))
+        let use = app.buttons["mount.use.Stampede"]
+        scrollTo(use)
+        let left = app.staticTexts["mount.usesLeft.Stampede"]
+        XCTAssertEqual(left.label, "2 of 2 left")
+        use.tap()
+        waitForLabel(left, containing: "1 of 2 left")
+        use.tap()
+        waitForLabel(left, containing: "0 of 2 left")
+        let usedUp = expectation(for: NSPredicate(format: "isEnabled == false"), evaluatedWith: use)
+        XCTAssertEqual(XCTWaiter.wait(for: [usedUp], timeout: 8), .completed)
+
+        // The DM gives one back.
+        app.buttons["mount.giveBackUse.Stampede"].tap()
+        waitForLabel(left, containing: "1 of 2 left")
+    }
 }

@@ -204,6 +204,6 @@ final class SavedFeatureTests: XCTestCase {
         XCTAssertEqual(CreatureFeatureKind.trait.features(of: creature), [keenSmell])
         XCTAssertEqual(CreatureFeatureKind.reaction.features(of: creature), [packTactics])
         XCTAssertEqual(CreatureFeatureKind.action.features(of: creature).map(\.name), ["Club"])
-        XCTAssertEqual(CreatureFeatureKind.allCases.map(\.pluralTitle), ["Traits", "Actions", "Reactions"])
+        XCTAssertEqual(CreatureFeatureKind.allCases.map(\.pluralTitle), ["Traits", "Actions", "Bonus actions", "Reactions"])
     }
 }

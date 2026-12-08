@@ -178,7 +178,11 @@ final class PlayThroughUITests: XCTestCase {
                                               object: app.staticTexts["inventory.item.potion-of-healing"])
         XCTAssertEqual(XCTWaiter().wait(for: [drunk], timeout: 5), .completed, "the potion is used up")
         tap(app.buttons["Combat"])
-        XCTAssertTrue(app.staticTexts["No damage taken"].waitForExistence(timeout: 5), "healed back to full")
+        // The DM's rest buttons above can push Thorin's row below the fold on a short screen, and rows off screen
+        // don't exist until scrolled to.
+        let healed = app.staticTexts["No damage taken"]
+        if !healed.waitForExistence(timeout: 5) { scrollTo(healed) }
+        XCTAssertTrue(healed.exists, "healed back to full")
 
         // Plan the fight: a goblin and the homebrew imp.
         let folders = app.buttons["combat.battleFolders"]
