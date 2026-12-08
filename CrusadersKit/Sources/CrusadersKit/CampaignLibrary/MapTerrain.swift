@@ -62,7 +62,7 @@ public enum MapTerrain: UInt8, Codable, CaseIterable, Hashable, Sendable, Identi
 public struct MapTerrainGrid: Hashable, Sendable {
     public let columns: Int
     public let rows: Int
-    public private(set) var cells: [MapTerrain]
+    public internal(set) var cells: [MapTerrain]
 
     /// Cells across, whatever the map's shape: fine enough for a brush, small enough to route across quickly.
     public static let columnsAcross = 160
