@@ -243,6 +243,11 @@ final class WorldMapBuilderUITests: XCTestCase {
         if window.frame.width >= window.frame.height {
             throw XCTSkip("Booted on a display that is already wide (iPhone Duo opened): nothing to turn.")
         }
+        // The iPhone Duo simulator never turns its display when the device is turned (CI run 48273161270: the
+        // window stayed 466 × 678), so there's nothing to check there. The iPhone 18 Pro run covers this.
+        if ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"]?.contains("Duo") == true {
+            throw XCTSkip("The iPhone Duo simulator doesn't turn its display sideways.")
+        }
         let uprightWidth = window.frame.width
         XCUIDevice.shared.orientation = .landscapeLeft
         sleep(1)
