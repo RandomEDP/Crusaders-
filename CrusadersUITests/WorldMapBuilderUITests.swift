@@ -185,9 +185,12 @@ final class WorldMapBuilderUITests: XCTestCase {
         canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.4)).tap()
         app.buttons["mapBuilder.save"].tap()
 
+        // The map page comes back first; on a big display the button may be below the fold (lists only make
+        // rows that are on screen), so scroll to it before checking it's there.
+        XCTAssertTrue(app.buttons["map.build"].waitForExistence(timeout: 5))
         let save = app.buttons["map.save"]
-        XCTAssertTrue(save.waitForExistence(timeout: 5))
         scrollUntilHittable(save)
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
         save.tap()
         XCTAssertTrue(app.descendants(matching: .any)["mapSave.preview"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertTrue(app.descendants(matching: .any)["mapSave.picture"].firstMatch.exists)
