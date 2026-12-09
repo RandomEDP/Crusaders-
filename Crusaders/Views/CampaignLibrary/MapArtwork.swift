@@ -115,7 +115,8 @@ struct MapArtworkView: View {
             .overlay {
                 MapDrawingLayer(drawing: drawing ?? map.drawing ?? MapDrawing(), shelf: shelf, palette: palette,
                                 selectedID: selectedID, liveStroke: liveStroke,
-                                // On a player's copy of a DM's map the terrain is only for working out routes, never drawn.
+                                // On a player's copy of a DM's map the terrain paint is already in its picture; the copy's own terrain
+                                // is only for working out routes, so drawing it again would paint it twice.
                                 terrainOpacity: map.sharedFrom == nil ? terrainOpacity : 0,
                                 hiddenStyle: hiddenStyle)
             }

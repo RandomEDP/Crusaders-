@@ -110,6 +110,7 @@ enum AssetDrawings {
         case .ruins: ruins(pen)
         case .port: port(pen)
         case .cave: cave(pen)
+        case .dock: dock(pen)
         case .bridge: bridge(pen)
         case .mountains: mountains(pen)
         case .hills: hills(pen)
@@ -361,6 +362,22 @@ enum AssetDrawings {
         pen.stroke(hook, width: pen.weight * 1.4)
         pen.solid(pen.polygon([(0.14, 0.58), (0.26, 0.56), (0.2, 0.68)]))
         pen.solid(pen.polygon([(0.86, 0.58), (0.74, 0.56), (0.8, 0.68)]))
+    }
+
+    static func dock(_ pen: AssetPen) {
+        // A wooden jetty on posts running out over the water, with a small boat moored alongside.
+        waves(pen, y: 0.86, x0: 0.08, x1: 0.92, color: MapPalette.river)
+        pen.box(0.08, 0.42, 0.62, 0.1)
+        for x in [0.14, 0.3, 0.46, 0.62] as [CGFloat] { pen.line(x, 0.52, x, 0.74) }
+        for x in [0.24, 0.4, 0.56] as [CGFloat] { pen.line(x, 0.42, x, 0.52, width: pen.weight * 0.5) }
+        var hull = Path()
+        hull.move(to: pen.p(0.6, 0.62))
+        hull.addLine(to: pen.p(0.94, 0.62))
+        hull.addQuadCurve(to: pen.p(0.66, 0.74), control: pen.p(0.88, 0.76))
+        hull.closeSubpath()
+        pen.shape(hull)
+        pen.line(0.78, 0.62, 0.78, 0.22)
+        pen.shape(pen.polygon([(0.8, 0.26), (0.92, 0.56), (0.8, 0.56)]))
     }
 
     static func cave(_ pen: AssetPen) {

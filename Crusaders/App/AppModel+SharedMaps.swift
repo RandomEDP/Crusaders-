@@ -95,7 +95,9 @@ enum MapSnapshot {
         let size = aspect >= 1 ? CGSize(width: side, height: side / aspect) : CGSize(width: side * aspect, height: side)
         var playersMap = map
         playersMap.drawing = map.drawing?.forPlayers
-        let view = MapArtworkView(map: playersMap, shelf: shelf, terrainOpacity: 0, hiddenStyle: .fog)
+        // The terrain paint is part of the picture (at the same wash the DM sees), so players see forests, hills and
+        // water too. Under hidden areas it was turned back to open ground by `forPlayers`, and fog covers it anyway.
+        let view = MapArtworkView(map: playersMap, shelf: shelf, hiddenStyle: .fog)
             .frame(width: size.width, height: size.height)
         let renderer = ImageRenderer(content: view)
         renderer.scale = 1

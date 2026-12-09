@@ -52,6 +52,33 @@ final class SharedMapAppTests: XCTestCase {
         XCTAssertEqual(Double(image.size.width / image.size.height), snapshot.aspect, accuracy: 0.02)
     }
 
+    func testThePlayersPictureShowsTheTerrainPaint() throws {
+        var painted = WorldMap(title: "Lakes", background: .parchment, scaleMiles: 50)
+        var drawing = MapDrawing()
+        drawing.terrain = MapTerrainGrid(columns: 4, rows: 3, cells: Array(repeating: .water, count: 12))
+        painted.drawing = drawing
+        let plain = WorldMap(title: "Lakes", background: .parchment, scaleMiles: 50)
+        let withWater = try averageColour(of: XCTUnwrap(MapSnapshot.render(painted, shelf: MapAssetShelf())).picture)
+        let without = try averageColour(of: XCTUnwrap(MapSnapshot.render(plain, shelf: MapAssetShelf())).picture)
+        // Water paint makes the parchment bluer: more blue than red, where plain parchment is the other way round.
+        XCTAssertGreaterThan(withWater.blue - withWater.red, without.blue - without.red + 0.05)
+    }
+
+    private func averageColour(of data: Data) throws -> (red: Double, blue: Double) {
+        let image = try XCTUnwrap(UIImage(data: data)?.cgImage)
+        var pixel = [UInt8](repeating: 0, count: 4)
+        let drawn: Bool = pixel.withUnsafeMutableBytes { buffer in
+            guard let context = CGContext(data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                          space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.interpolationQuality = .medium
+            context.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return true
+        }
+        XCTAssertTrue(drawn)
+        return (Double(pixel[0]) / 255, Double(pixel[2]) / 255)
+    }
+
     func testTheDMSendsAMapAndThePlayerAddsIt() async throws {
         let t = try await table()
         let message = try await t.dm.sendMap(t.mapID, code: t.code, to: .party)
