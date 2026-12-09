@@ -36,14 +36,12 @@ public struct MapFile: Codable, Hashable, Sendable {
 
     public func encoded() throws -> Data {
         let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.sortedKeys]
         return try encoder.encode(self)
     }
 
     public static func decode(_ data: Data) throws -> MapFile {
         let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
         let file: MapFile
         do {
             file = try decoder.decode(MapFile.self, from: data)
