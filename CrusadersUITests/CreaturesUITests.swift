@@ -157,6 +157,8 @@ final class CreaturesUITests: XCTestCase {
         XCTAssertTrue(type.label.contains("Bludgeoning") || (type.value as? String)?.contains("Bludgeoning") == true, type.label)
         type.tap()
         let fire = app.buttons["Fire"]
+        // A tap that lands while the list is still gliding from the scroll only stops it: tap again.
+        if !fire.waitForExistence(timeout: 3) { type.tap() }
         XCTAssertTrue(fire.waitForExistence(timeout: 5))
         // The menu scrolls once it's longer than the screen, so check names near the top: a 5e type and one of
         // Crusaders' own.

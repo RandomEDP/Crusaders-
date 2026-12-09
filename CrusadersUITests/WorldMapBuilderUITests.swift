@@ -9,6 +9,12 @@ final class WorldMapBuilderUITests: XCTestCase {
         app = XCUIApplication.forTesting()
     }
 
+    override func tearDown() {
+        // The simulator keeps its orientation between tests.
+        XCUIDevice.shared.orientation = .portrait
+        super.tearDown()
+    }
+
     func testTheDMBuildsAWorldMapAndMeasuresAJourney() {
         app.launchArguments = ["-resetCharacters", "-dmTestCampaign"]
         app.launch()
@@ -215,7 +221,98 @@ final class WorldMapBuilderUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "map.asset").firstMatch.waitForExistence(timeout: 5))
     }
 
+    func testTheMapScreensTurnSidewaysAndTheRestStaysUpright() throws {
+        app.launchArguments = ["-resetCharacters", "-dmTestCampaign"]
+        app.launch()
+        app.buttons["home.campaigns"].tap()
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Test Table")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+        XCTAssertTrue(app.staticTexts["campaign.code"].waitForExistence(timeout: 5))
+        let maps = app.buttons["dmLibrary.maps"]
+        scrollUntilHittable(maps)
+        maps.tap()
+        type("Wide World", into: "maps.newTitle")
+        app.buttons["maps.add"].tap()
+        app.buttons.matching(identifier: "maps.row").firstMatch.tap()
+        let build = app.buttons["map.build"]
+        XCTAssertTrue(build.waitForExistence(timeout: 5))
+
+        // The rest of the app stays upright when the phone turns.
+        let window = app.windows.firstMatch
+        if window.frame.width >= window.frame.height {
+            throw XCTSkip("Booted on a display that is already wide (iPhone Duo opened): nothing to turn.")
+        }
+        // The iPhone Duo simulator never turns its display when the device is turned (CI run 48273161270: the
+        // window stayed 466 × 678), so there's nothing to check there. The iPhone 18 Pro run covers this.
+        if ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"]?.contains("Duo") == true {
+            throw XCTSkip("The iPhone Duo simulator doesn't turn its display sideways.")
+        }
+        let uprightWidth = window.frame.width
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(1)
+        XCTAssertGreaterThan(window.frame.height, window.frame.width, "the map page stays upright")
+        XCUIDevice.shared.orientation = .portrait
+
+        // The builder turns sideways: build options on the left, the map on the right, zoom still there.
+        build.tap()
+        let canvas = app.descendants(matching: .any)["mapBuilder.canvas"].firstMatch
+        XCTAssertTrue(canvas.waitForExistence(timeout: 5))
+        XCUIDevice.shared.orientation = .landscapeLeft
+        waitUntilSideways(window)
+        let assets = app.buttons["mapBuilder.tool.assets"]
+        XCTAssertTrue(assets.waitForExistence(timeout: 5))
+        XCTAssertLessThanOrEqual(assets.frame.maxX, canvas.frame.minX + 1, "the build options sit left of the map")
+        XCTAssertGreaterThan(canvas.frame.height, 200)
+        let level = app.buttons["mapBuilder.zoomLevel"]
+        XCTAssertEqual(level.label, "Whole map showing")
+        app.buttons["mapBuilder.zoomIn"].tap()
+        XCTAssertTrue(level.label.contains("1.5×"), level.label)
+        assets.tap()
+        app.buttons["mapBuilder.asset.castle"].tap()
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(app.textFields["mapBuilder.name"].waitForExistence(timeout: 5))
+        app.buttons["mapBuilder.save"].tap()
+
+        // Leaving the builder turns the app back upright.
+        XCTAssertTrue(build.waitForExistence(timeout: 5))
+        waitUntilUpright(window)
+        XCUIDevice.shared.orientation = .portrait
+
+        // Looking at the map: turning the phone makes the map bigger.
+        let full = app.buttons["map.full"]
+        scrollUntilHittable(full)
+        full.tap()
+        let done = app.buttons["fullMap.done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        let image = app.descendants(matching: .any)["map.image"].firstMatch
+        XCTAssertTrue(image.waitForExistence(timeout: 5))
+        let uprightMapWidth = image.frame.width
+        XCUIDevice.shared.orientation = .landscapeLeft
+        waitUntilSideways(window)
+        XCTAssertGreaterThan(image.frame.width, uprightMapWidth * 1.5)
+        XCTAssertGreaterThan(image.frame.width, uprightWidth)
+        done.tap()
+        waitUntilUpright(window)
+    }
+
     // MARK: Helpers
+
+    private func waitUntilSideways(_ window: XCUIElement) {
+        let sideways = expectation(for: NSPredicate { object, _ in
+            guard let element = object as? XCUIElement else { return false }
+            return element.frame.width > element.frame.height
+        }, evaluatedWith: window)
+        wait(for: [sideways], timeout: 10)
+    }
+
+    private func waitUntilUpright(_ window: XCUIElement) {
+        let upright = expectation(for: NSPredicate { object, _ in
+            guard let element = object as? XCUIElement else { return false }
+            return element.frame.height > element.frame.width
+        }, evaluatedWith: window)
+        wait(for: [upright], timeout: 10)
+    }
 
     private func type(_ text: String, into identifier: String) {
         let field = app.descendants(matching: .any).matching(identifier: identifier).firstMatch

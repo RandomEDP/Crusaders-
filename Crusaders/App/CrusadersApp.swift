@@ -4,6 +4,8 @@ import CrusadersKit
 
 @main
 struct CrusadersApp: App {
+    /// Answers which way the screen may turn: upright, or sideways on the map screens (MapOrientation).
+    @UIApplicationDelegateAdaptor(CrusadersAppDelegate.self) private var appDelegate
     @State private var model = AppModel.live()
     @Environment(\.scenePhase) private var scenePhase
 

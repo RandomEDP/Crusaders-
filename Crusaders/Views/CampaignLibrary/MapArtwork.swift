@@ -166,9 +166,17 @@ struct MapDrawingLayer: View {
                 .accessibilityLabel(drawing.strokes.count == 1 ? "1 line" : "\(drawing.strokes.count) lines")
                 .accessibilityIdentifier("map.lines")
 
-                ForEach(drawing.assets) { asset in
+                // Pictures first, then every label and name on top, so a forest or a mountain range placed
+                // after a label never covers its writing.
+                ForEach(drawing.assets.filter(\.hasPicture)) { asset in
                     PlacedAssetView(asset: asset, shelf: shelf, palette: palette, mapWidth: size.width,
-                                    isSelected: asset.id == selectedID)
+                                    isSelected: asset.id == selectedID, part: .picture)
+                        .opacity(asset.isHidden ? Self.hiddenOpacity : 1)
+                        .position(x: asset.position.x * size.width, y: asset.position.y * size.height)
+                }
+                ForEach(drawing.assets.filter(\.hasWriting)) { asset in
+                    PlacedAssetView(asset: asset, shelf: shelf, palette: palette, mapWidth: size.width,
+                                    isSelected: asset.isLabel && asset.id == selectedID, part: .writing)
                         .opacity(asset.isHidden ? Self.hiddenOpacity : 1)
                         .position(x: asset.position.x * size.width, y: asset.position.y * size.height)
                 }
@@ -274,6 +282,16 @@ struct PlacedAssetView: View {
     let palette: MapPalette
     let mapWidth: CGFloat
     var isSelected = false
+    /// Which part to draw. The map draws every picture first and every label and name after, on top. Each part
+    /// keeps the room of the other, so the name still sits right under its picture.
+    var part = Part.whole
+
+    enum Part {
+        case whole, picture, writing
+    }
+
+    private var showsPicture: Bool { part != .writing }
+    private var showsWriting: Bool { part != .picture }
 
     var body: some View {
         let side = max(12, asset.size.stampFraction * mapWidth)
@@ -285,18 +303,29 @@ struct PlacedAssetView: View {
                     .italic()
                     .foregroundStyle(palette.ink)
                     .shadow(color: palette.paper.opacity(0.9), radius: 1.5)
+                    .shadow(color: palette.paper.opacity(0.7), radius: 3)
                     .fixedSize()
+                    .opacity(showsWriting ? 1 : 0)
             case .builtIn(let kind, let style):
-                BuiltInAssetGlyph(kind: kind, style: style, palette: palette)
-                    .frame(width: side, height: side)
+                Group {
+                    if showsPicture {
+                        BuiltInAssetGlyph(kind: kind, style: style, palette: palette)
+                    } else {
+                        Color.clear
+                    }
+                }
+                .frame(width: side, height: side)
             case .custom(let id):
-                if let asset = shelf.asset(id: id), let image = UIImage(data: asset.picture) {
+                if !showsPicture {
+                    Color.clear.frame(width: side, height: side)
+                } else if let asset = shelf.asset(id: id), let image = UIImage(data: asset.picture) {
                     Image(uiImage: image).resizable().scaledToFit().frame(width: side, height: side)
                 } else {
                     Image(systemName: "questionmark.square.dashed")
                         .resizable().scaledToFit()
                         .foregroundStyle(palette.ink.opacity(0.5))
                         .frame(width: side * 0.7, height: side * 0.7)
+                        .frame(width: side, height: side)
                 }
             }
             if !asset.isLabel && !asset.name.isEmpty {
@@ -304,9 +333,10 @@ struct PlacedAssetView: View {
                     .font(.custom(ThemeFont.serifBold.rawValue, size: max(8, 0.02 * mapWidth)))
                     .foregroundStyle(palette.ink)
                     .padding(.horizontal, 3)
-                    .background(palette.paper.opacity(0.75), in: Capsule())
+                    .background(palette.paper.opacity(0.85), in: Capsule())
                     .lineLimit(1)
                     .fixedSize()
+                    .opacity(showsWriting ? 1 : 0)
             }
         }
         .padding(2)
@@ -315,9 +345,9 @@ struct PlacedAssetView: View {
                 RoundedRectangle(cornerRadius: 4).stroke(Theme.crimson, style: StrokeStyle(lineWidth: 2, dash: [4, 3]))
             }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityText)
-        .accessibilityIdentifier("map.asset")
+        .modifier(AssetAccessibility(text: accessibilityText,
+                                     // One element per asset: the picture part, or the writing for a label.
+                                     isElement: part == .whole || (part == .picture) != asset.isLabel))
     }
 
     private var accessibilityText: String {
@@ -328,6 +358,23 @@ struct PlacedAssetView: View {
         case .custom(let id): what = shelf.asset(id: id)?.name ?? "Missing picture"
         }
         return asset.name.isEmpty ? what : "\(what): \(asset.name)"
+    }
+}
+
+/// An asset reads out once on the map, though its picture and its writing are drawn apart.
+private struct AssetAccessibility: ViewModifier {
+    let text: String
+    let isElement: Bool
+
+    func body(content: Content) -> some View {
+        if isElement {
+            content
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(text)
+                .accessibilityIdentifier("map.asset")
+        } else {
+            content.accessibilityHidden(true)
+        }
     }
 }
 
