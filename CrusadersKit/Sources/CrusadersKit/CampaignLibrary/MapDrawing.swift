@@ -229,6 +229,10 @@ public struct MapPlacedAsset: Identifiable, Codable, Hashable, Sendable {
     }
 
     public var isLabel: Bool { source == .label }
+    /// Has a picture (anything but a label). Maps draw every picture before any writing.
+    public var hasPicture: Bool { !isLabel }
+    /// Has writing on the map: a label's text, or an asset's name. Drawn above every picture so it stays readable.
+    public var hasWriting: Bool { !name.isEmpty }
 
     /// How far from its centre a tap still picks it, as a share of the map's width.
     var reach: Double { (isLabel ? size.labelFraction * 2 : size.stampFraction) / 2 }

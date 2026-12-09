@@ -31,7 +31,8 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
-        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # Upright everywhere; the map screens turn sideways too (CrusadersAppDelegate / MapOrientation decide).
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         ITSAppUsesNonExemptEncryption: false
         CrusadersCloudKitEnabled: $(CLOUDKIT_ENABLED)
         # HomeKit lights in cut scenes (Views/Sound). On since 2026-11-30: the App ID has the HomeKit capability

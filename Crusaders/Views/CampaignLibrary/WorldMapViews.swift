@@ -515,7 +515,8 @@ struct MapPin: View {
     }
 }
 
-/// The map on its own, with pinch to zoom.
+/// The map on its own, with pinch to zoom. Turning the phone sideways makes it bigger: the map fills the width
+/// of the screen either way. Pinching in goes as far as showing the whole map at once.
 struct FullMapView: View {
     @Environment(\.dismiss) private var dismiss
     let map: WorldMap
@@ -524,18 +525,27 @@ struct FullMapView: View {
     @State private var zoom: CGFloat = 1
     @GestureState private var pinch: CGFloat = 1
 
+    private var aspect: Double { MapArtworkView(map: map, shelf: shelf).aspect }
+
     var body: some View {
         NavigationStack {
             GeometryReader { proxy in
+                let width = Double(proxy.size.width)
+                let whole = MapScreenLayout.fit(aspect: aspect, width: width, height: Double(proxy.size.height))
+                // Zoom 1 is as wide as the screen; below 1 (down to the whole map fitting) only when that's smaller.
+                let minimum = width > 0 ? min(1, CGFloat(whole.width / width)) : 1
+                let shown = min(6, max(minimum, zoom * pinch))
                 ScrollView([.horizontal, .vertical]) {
                     PinnedMapImage(map: map, shelf: shelf)
-                        .frame(width: proxy.size.width * min(6, max(1, zoom * pinch)))
+                        .frame(width: proxy.size.width * shown)
+                        .frame(minWidth: proxy.size.width, minHeight: proxy.size.height)
                 }
                 .gesture(
                     MagnifyGesture()
                         .updating($pinch) { value, state, _ in state = value.magnification }
-                        .onEnded { value in zoom = min(6, max(1, zoom * value.magnification)) }
+                        .onEnded { value in zoom = min(6, max(minimum, zoom * value.magnification)) }
                 )
+                .accessibilityIdentifier("fullMap.scroll")
             }
             .navigationTitle(map.title)
             .navigationBarTitleDisplayMode(.inline)
@@ -549,6 +559,7 @@ struct FullMapView: View {
                 }
             }
         }
+        .allowsLandscape()
     }
 }
 

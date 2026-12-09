@@ -103,11 +103,30 @@ struct MapBuilderView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                canvas
-                Divider()
-                panel
+            // Upright: the map on top, the build options under it. Sideways: the options on the left, the map on the
+            // right. Zoom state lives on this view, so turning the phone keeps the zoom and the part showing.
+            GeometryReader { proxy in
+                if MapScreenLayout.optionsBeside(width: Double(proxy.size.width), height: Double(proxy.size.height)) {
+                    HStack(spacing: 0) {
+                        ScrollView {
+                            panel(beside: true)
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .frame(width: MapScreenLayout.optionsWidth(forWidth: Double(proxy.size.width)))
+                        .frame(maxHeight: .infinity)
+                        .background(Theme.card)
+                        Divider()
+                        canvas
+                    }
+                } else {
+                    VStack(spacing: 0) {
+                        canvas
+                        Divider()
+                        panel(beside: false)
+                    }
+                }
             }
+            .allowsLandscape()
             .navigationTitle(map.title)
             .navigationBarTitleDisplayMode(.inline)
             .parchmentScreen()
@@ -428,41 +447,67 @@ struct MapBuilderView: View {
 
     // MARK: The panel
 
-    private var panel: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 4) {
-                ForEach(Tool.allCases) { item in
-                    Button {
-                        commitName()
-                        tool = item
-                    } label: {
-                        VStack(spacing: 2) {
-                            Image(systemName: item.systemImage).font(.system(size: 18))
-                            Text(item.label).font(.serif(.caption2)).lineLimit(1).minimumScaleFactor(0.7)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .foregroundStyle(tool == item ? Theme.parchment : Theme.ink)
-                        .background(tool == item ? Theme.crimson : Color.clear, in: RoundedRectangle(cornerRadius: 8))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("mapBuilder.tool.\(item.rawValue)")
-                    .accessibilityAddTraits(tool == item ? .isSelected : [])
-                }
-                Divider().frame(height: 36)
-                Button("Undo", systemImage: "arrow.uturn.backward") {
-                    session.undo()
-                    select(selectedID.flatMap { session.drawing.asset(id: $0) }?.id)
-                }
-                .labelStyle(.iconOnly)
-                .disabled(!session.canUndo)
-                .frame(minWidth: 40, minHeight: 44)
-                .accessibilityIdentifier("mapBuilder.undo")
-                Button("Redo", systemImage: "arrow.uturn.forward") { session.redo() }
-                    .labelStyle(.iconOnly)
-                    .disabled(!session.canRedo)
-                    .frame(minWidth: 40, minHeight: 44)
-                    .accessibilityIdentifier("mapBuilder.redo")
+    /// The tools, undo and redo: one row under the map, or a grid in the column beside it.
+    @ViewBuilder
+    private func toolBar(beside: Bool) -> some View {
+        if beside {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 5), spacing: 4) {
+                toolButtons
+                undoButton
+                redoButton
             }
+        } else {
+            HStack(spacing: 4) {
+                toolButtons
+                Divider().frame(height: 36)
+                undoButton
+                redoButton
+            }
+        }
+    }
+
+    private var toolButtons: some View {
+        ForEach(Tool.allCases) { item in
+            Button {
+                commitName()
+                tool = item
+            } label: {
+                VStack(spacing: 2) {
+                    Image(systemName: item.systemImage).font(.system(size: 18))
+                    Text(item.label).font(.serif(.caption2)).lineLimit(1).minimumScaleFactor(0.7)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .foregroundStyle(tool == item ? Theme.parchment : Theme.ink)
+                .background(tool == item ? Theme.crimson : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("mapBuilder.tool.\(item.rawValue)")
+            .accessibilityAddTraits(tool == item ? .isSelected : [])
+        }
+    }
+
+    private var undoButton: some View {
+        Button("Undo", systemImage: "arrow.uturn.backward") {
+            session.undo()
+            select(selectedID.flatMap { session.drawing.asset(id: $0) }?.id)
+        }
+        .labelStyle(.iconOnly)
+        .disabled(!session.canUndo)
+        .frame(minWidth: 40, minHeight: 44)
+        .accessibilityIdentifier("mapBuilder.undo")
+    }
+
+    private var redoButton: some View {
+        Button("Redo", systemImage: "arrow.uturn.forward") { session.redo() }
+            .labelStyle(.iconOnly)
+            .disabled(!session.canRedo)
+            .frame(minWidth: 40, minHeight: 44)
+            .accessibilityIdentifier("mapBuilder.redo")
+    }
+
+    private func panel(beside: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            toolBar(beside: beside)
 
             Group {
                 switch tool {
