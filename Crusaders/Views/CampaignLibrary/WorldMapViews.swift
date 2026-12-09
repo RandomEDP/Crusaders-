@@ -197,6 +197,7 @@ struct WorldMapDetailView: View {
     @State private var showingBuilder = false
     @State private var showingMeasure = false
     @State private var showingSave = false
+    @State private var deleteWhenSaveCloses = false
     @State private var newTitle = ""
     @State private var errorMessage: String?
     @State private var isWorking = false
@@ -334,10 +335,13 @@ struct WorldMapDetailView: View {
                 MapMeasureView(map: map, shelf: model.mapAssetShelf)
             }
             .sheet(isPresented: $showingSave, onDismiss: {
-                // Deleted from the save sheet: back to the list of maps.
-                if model.maps(of: owner).map(id: mapID) == nil { dismiss() }
+                // "Delete it from the app" on the save sheet: delete, then back to the list of maps.
+                guard deleteWhenSaveCloses else { return }
+                deleteWhenSaveCloses = false
+                try? model.updateMaps(of: owner) { $0.deleteMap(mapID) }
+                dismiss()
             }) {
-                MapSaveSheet(owner: owner, mapID: mapID)
+                MapSaveSheet(owner: owner, mapID: mapID) { deleteWhenSaveCloses = true }
                     .dialogHost()
             }
         } else {

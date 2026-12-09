@@ -52,6 +52,9 @@ struct MapSaveSheet: View {
     @Environment(AppModel.self) private var model
     let owner: MapOwner
     let mapID: UUID
+    /// "Delete it from the app": the map page deletes it once this sheet has closed (deleting it while the sheet
+    /// is up would take away the page the sheet hangs from).
+    var onDelete: () -> Void = {}
 
     @State private var picture: UIImage?
     @State private var file: MapFileExport?
@@ -148,7 +151,7 @@ struct MapSaveSheet: View {
     }
 
     private func delete() {
-        try? model.updateMaps(of: owner) { $0.deleteMap(mapID) }
+        onDelete()
         dismiss()
     }
 }
