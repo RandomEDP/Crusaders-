@@ -125,7 +125,7 @@ struct MapMeasureView: View {
                 Text("No way through")
                     .font(.serifBold(.title2))
                     .accessibilityIdentifier("measure.noRoute")
-                Text("Water is in the way and there's no bridge. It's \(MapDistance.format(miles)) as the crow flies.")
+                Text("Water or lava is in the way and there's no bridge. It's \(MapDistance.format(miles)) as the crow flies.")
                     .font(.serif(.footnote)).foregroundStyle(Theme.inkSoft)
             } else if let miles, let route {
                 Text(MapDistance.format(route.miles))

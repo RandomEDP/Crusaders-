@@ -23,6 +23,8 @@ final class MapTerrainTests: XCTestCase {
         XCTAssertEqual(MapTerrain.mountains.speedShare, 0.25)
         XCTAssertEqual(MapTerrain.volcanic.speedShare, 0.5, "volcanic rock is as slow as hills")
         XCTAssertTrue(MapTerrain.paintable.contains(.volcanic))
+        XCTAssertNil(MapTerrain.lava.speedShare, "lava is only crossed at a bridge, like water")
+        XCTAssertTrue(MapTerrain.paintable.contains(.lava))
         XCTAssertNil(MapTerrain.water.speedShare, "water is only crossed at a bridge")
         XCTAssertFalse(MapTerrain.paintable.contains(.road), "roads come from drawn roads and bridges")
         XCTAssertEqual(MapTerrain.of(.mountainRange), .mountains)
@@ -187,6 +189,17 @@ final class MapTerrainTests: XCTestCase {
                                                    mapMiles: 100, mph: 3))
         XCTAssertTrue(route.points.contains { abs($0.x - 0.5) < 0.02 && $0.y > 0.85 }, "by way of the bridge")
         XCTAssertGreaterThan(route.miles, 60)
+    }
+
+    func testALavaFlowIsOnlyCrossedAtABridge() throws {
+        var drawing = MapDrawing()
+        drawing.paintTerrain(.lava, from: MapPoint(x: 0.5, y: 0), to: MapPoint(x: 0.5, y: 1), radius: 0.03, aspect: square)
+        let noBridge = MapTerrainMap(drawing: drawing, aspect: square)
+        XCTAssertNil(noBridge.route(from: MapPoint(x: 0.2, y: 0.5), to: MapPoint(x: 0.8, y: 0.5), mapMiles: 100, mph: 3),
+                     "no walking across lava")
+        try drawing.place(.builtIn(.bridge, style: 0), size: .medium, at: MapPoint(x: 0.5, y: 0.9))
+        let withBridge = MapTerrainMap(drawing: drawing, aspect: square)
+        XCTAssertNotNil(withBridge.route(from: MapPoint(x: 0.2, y: 0.5), to: MapPoint(x: 0.8, y: 0.5), mapMiles: 100, mph: 3))
     }
 
     func testADiagonalRiverCantBeSlippedThrough() {
