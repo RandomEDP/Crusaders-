@@ -5,7 +5,7 @@ import CrusadersKit
 /// Lets the map screens turn sideways while the rest of the app stays upright.
 ///
 /// Info.plist lists landscape as well as portrait, and the app delegate answers "portrait only" unless a map
-/// screen is showing. When the last one closes, the window is turned back upright.
+/// screen is showing. When the last one closes, the system turns the window back upright.
 @MainActor
 enum MapOrientation {
     private(set) static var requests = LandscapeRequests()
@@ -16,14 +16,16 @@ enum MapOrientation {
 
     static func begin(_ token: UUID) {
         requests.begin(token)
-        refresh(turnUpright: false)
+        refresh()
     }
 
     static func end(_ token: UUID) {
-        if requests.end(token) { refresh(turnUpright: true) }
+        if requests.end(token) { refresh() }
     }
 
-    private static func refresh(turnUpright: Bool) {
+    /// Tells every screen the allowed directions changed. When sideways is no longer allowed, the system turns
+    /// the window back upright by itself. (Layout never reads the orientation: see scripts/check-adaptive-layout.sh.)
+    private static func refresh() {
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
             for window in scene.windows {
                 var controller = window.rootViewController
@@ -31,9 +33,6 @@ enum MapOrientation {
                     current.setNeedsUpdateOfSupportedInterfaceOrientations()
                     controller = current.presentedViewController
                 }
-            }
-            if turnUpright, scene.interfaceOrientation != .portrait {
-                scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait))
             }
         }
     }
