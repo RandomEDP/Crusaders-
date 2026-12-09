@@ -267,6 +267,13 @@ public struct MapAssetShelf: Hashable, Sendable {
         assets.removeAll { $0.id == id }
     }
 
+    /// Puts back an asset that was on a shelf before (from a saved map file), keeping its id so the maps that
+    /// place it find it. One with that id already here is left as it is.
+    mutating func restore(_ asset: MapCustomAsset) {
+        guard self.asset(id: asset.id) == nil else { return }
+        assets.append(asset)
+    }
+
     static func cleanName(_ rawName: String) throws -> String {
         let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { throw MapAssetError.emptyName }

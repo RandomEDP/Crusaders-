@@ -30,9 +30,18 @@ struct CrusadersApp: App {
                 .onReceive(NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange).receive(on: RunLoop.main)) { _ in
                     model.reloadCharacters()
                 }
-                // A PDF shared to the app (Share → Crusaders, from D&D Beyond or Files).
+                // A PDF shared to the app (Share → Crusaders, from D&D Beyond or Files), or a map saved to the phone.
                 .onOpenURL { url in
-                    if url.isFileURL { model.openSheetPDF(at: url) }
+                    guard url.isFileURL else { return }
+                    if AppModel.isMapFile(url) { model.openMapFile(at: url) } else { model.openSheetPDF(at: url) }
+                }
+                .background {
+                    Color.clear.sheet(item: $model.pendingMapFile) { pending in
+                        MapFileDestinationView(pending: pending)
+                            .dialogHost()
+                            .environment(model)
+                            .crusadersTheme()
+                    }
                 }
                 .sheet(item: $model.pendingImport) { pending in
                     ImportReviewView(result: pending.result)

@@ -156,6 +156,52 @@ final class WorldMapBuilderUITests: XCTestCase {
         XCTAssertFalse(app.buttons["map.revealAll"].exists)
     }
 
+    /// "Save to phone": the map as a picture or as a map file, then deleting it from the app to free room.
+    /// (The share sheet itself is iOS's own, so the test stops at its buttons.)
+    func testTheDMSavesAMapToThePhoneThenDeletesIt() {
+        app.launchArguments = ["-resetCharacters", "-dmTestCampaign"]
+        app.launch()
+        app.buttons["home.campaigns"].tap()
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Test Table")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+        XCTAssertTrue(app.staticTexts["campaign.code"].waitForExistence(timeout: 5))
+        let maps = app.buttons["dmLibrary.maps"]
+        scrollUntilHittable(maps)
+        maps.tap()
+        XCTAssertTrue(app.buttons["maps.openFile"].waitForExistence(timeout: 5))
+        type("Keepsake", into: "maps.newTitle")
+        app.buttons["maps.add"].tap()
+        app.buttons.matching(identifier: "maps.row").firstMatch.tap()
+
+        // Something to look at: a castle on parchment.
+        let build = app.buttons["map.build"]
+        XCTAssertTrue(build.waitForExistence(timeout: 5))
+        build.tap()
+        let canvas = app.descendants(matching: .any)["mapBuilder.canvas"].firstMatch
+        XCTAssertTrue(canvas.waitForExistence(timeout: 5))
+        app.buttons["mapBuilder.tool.assets"].tap()
+        app.buttons["mapBuilder.asset.castle"].tap()
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.4)).tap()
+        app.buttons["mapBuilder.save"].tap()
+
+        let save = app.buttons["map.save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        scrollUntilHittable(save)
+        save.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["mapSave.preview"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["mapSave.picture"].firstMatch.exists)
+        XCTAssertTrue(app.descendants(matching: .any)["mapSave.file"].firstMatch.exists)
+
+        let delete = app.buttons["mapSave.delete"]
+        scrollUntilHittable(delete)
+        delete.tap()
+        let confirm = app.buttons["mapSave.confirmDelete"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(app.staticTexts["No maps yet."].waitForExistence(timeout: 10))
+    }
+
     func testTheDMZoomsInToPlaceThingsPrecisely() {
         app.launchArguments = ["-resetCharacters", "-dmTestCampaign"]
         app.launch()
