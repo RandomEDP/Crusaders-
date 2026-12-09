@@ -21,6 +21,8 @@ final class MapTerrainTests: XCTestCase {
         XCTAssertEqual(MapTerrain.desert.speedShare, 0.5)
         XCTAssertEqual(MapTerrain.swamp.speedShare ?? 0, 1.0 / 3.0, accuracy: 0.000_001)
         XCTAssertEqual(MapTerrain.mountains.speedShare, 0.25)
+        XCTAssertEqual(MapTerrain.volcanic.speedShare, 0.5, "volcanic rock is as slow as hills")
+        XCTAssertTrue(MapTerrain.paintable.contains(.volcanic))
         XCTAssertNil(MapTerrain.water.speedShare, "water is only crossed at a bridge")
         XCTAssertFalse(MapTerrain.paintable.contains(.road), "roads come from drawn roads and bridges")
         XCTAssertEqual(MapTerrain.of(.mountainRange), .mountains)
@@ -51,6 +53,14 @@ final class MapTerrainTests: XCTestCase {
         XCTAssertFalse(grid.isEmpty)
         grid.paint(.open, at: MapPoint(x: 0.5, y: 0.5), radius: 0.2, aspect: square)
         XCTAssertEqual(grid[80, 80], .open, "painting open ground rubs terrain out")
+    }
+
+    func testBlackVolcanicGroundIsPaintedSavedAndSlowsTheParty() throws {
+        var grid = MapTerrainGrid(aspect: square)
+        grid.paint(.volcanic, at: MapPoint(x: 0.5, y: 0.5), radius: 0.05, aspect: square)
+        XCTAssertEqual(grid[80, 80], .volcanic)
+        let saved = try JSONEncoder().encode(grid)
+        XCTAssertEqual(try JSONDecoder().decode(MapTerrainGrid.self, from: saved), grid)
     }
 
     func testTerrainSavesSmallAndComesBackTheSame() throws {
