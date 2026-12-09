@@ -150,6 +150,69 @@ final class WorldMapBuilderUITests: XCTestCase {
         XCTAssertFalse(app.buttons["map.revealAll"].exists)
     }
 
+    func testTheDMZoomsInToPlaceThingsPrecisely() {
+        app.launchArguments = ["-resetCharacters", "-dmTestCampaign"]
+        app.launch()
+        app.buttons["home.campaigns"].tap()
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Test Table")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+        XCTAssertTrue(app.staticTexts["campaign.code"].waitForExistence(timeout: 5))
+        let maps = app.buttons["dmLibrary.maps"]
+        scrollUntilHittable(maps)
+        maps.tap()
+        type("Fine Work", into: "maps.newTitle")
+        app.buttons["maps.add"].tap()
+        app.buttons.matching(identifier: "maps.row").firstMatch.tap()
+        let build = app.buttons["map.build"]
+        XCTAssertTrue(build.waitForExistence(timeout: 5))
+        build.tap()
+        let canvas = app.descendants(matching: .any)["mapBuilder.canvas"].firstMatch
+        XCTAssertTrue(canvas.waitForExistence(timeout: 5))
+
+        // The whole map shows to begin with: nothing to zoom out of.
+        let level = app.buttons["mapBuilder.zoomLevel"]
+        XCTAssertTrue(level.waitForExistence(timeout: 5))
+        XCTAssertEqual(level.label, "Whole map showing")
+        XCTAssertFalse(app.buttons["mapBuilder.zoomOut"].isEnabled)
+
+        // Zoom in twice around the middle (1.5 × 1.5 = 2.25×), then place a castle a quarter of the way in.
+        app.buttons["mapBuilder.zoomIn"].tap()
+        app.buttons["mapBuilder.zoomIn"].tap()
+        XCTAssertTrue(level.label.contains("2.3×"), level.label)
+        app.buttons["mapBuilder.tool.assets"].tap()
+        app.buttons["mapBuilder.asset.castle"].tap()
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.25)).tap()
+        XCTAssertTrue(app.textFields["mapBuilder.name"].waitForExistence(timeout: 5))
+
+        // Back to the whole map: the castle sits where it was tapped on the zoomed map, which is
+        // 0.5 - 0.5 / 2.25 + 0.25 / 2.25 ≈ 0.39 of the way across and down.
+        level.tap()
+        XCTAssertEqual(level.label, "Whole map showing")
+        let castle = app.descendants(matching: .any).matching(identifier: "map.asset").firstMatch
+        XCTAssertTrue(castle.waitForExistence(timeout: 5))
+        let across = (castle.frame.midX - canvas.frame.minX) / canvas.frame.width
+        let down = (castle.frame.midY - canvas.frame.minY) / canvas.frame.height
+        XCTAssertEqual(across, 0.389, accuracy: 0.04)
+        XCTAssertEqual(down, 0.389, accuracy: 0.04)
+
+        // Pinch out: the map zooms in, and the pinch places nothing.
+        canvas.pinch(withScale: 2.5, velocity: 2)
+        let zoomed = expectation(for: NSPredicate(format: "label != %@", "Whole map showing"), evaluatedWith: level)
+        wait(for: [zoomed], timeout: 5)
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "map.asset").count, 1)
+
+        // Zooming out a step at a time comes back to the whole map.
+        let zoomOut = app.buttons["mapBuilder.zoomOut"]
+        for _ in 0..<6 {
+            guard zoomOut.isEnabled else { break }
+            zoomOut.tap()
+        }
+        XCTAssertEqual(level.label, "Whole map showing")
+        app.buttons["mapBuilder.save"].tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "map.asset").firstMatch.waitForExistence(timeout: 5))
+    }
+
     // MARK: Helpers
 
     private func type(_ text: String, into identifier: String) {

@@ -75,6 +75,15 @@ struct MapBuilderView: View {
     @State private var hideEnd: MapPoint?
     @State private var renamingAreaID: UUID?
     @State private var areaName = ""
+    /// How far in the map is zoomed, and which part shows.
+    @State private var viewport = MapViewport()
+    /// Two fingers are on the map: one-finger tools wait until every finger is lifted.
+    @State private var pinching = false
+    /// The current one-finger drag turned into a pinch, so it does nothing more when it ends.
+    @State private var dragSpoiled = false
+    @State private var dragging = false
+    /// Where the last one-finger slide of the map (Map tool) was, in canvas points.
+    @State private var lastPan: CGPoint?
 
     init(owner: MapOwner, map: WorldMap) {
         self.owner = owner
@@ -153,30 +162,43 @@ struct MapBuilderView: View {
     private var canvas: some View {
         GeometryReader { proxy in
             let size = Self.fit(aspect: mapAspect, in: CGSize(width: proxy.size.width - 16, height: proxy.size.height - 16))
-            MapArtworkView(map: map, shelf: model.mapAssetShelf, drawing: session.drawing, background: .some(background),
-                           selectedID: tool == .select || tool == .assets ? selectedID : nil, liveStroke: liveStroke,
-                           terrainOpacity: tool == .terrain ? 0.5 : MapDrawingLayer.terrainWash)
-                .frame(width: size.width, height: size.height)
-                .overlay(Rectangle().stroke(Theme.rule, lineWidth: 1))
-                .overlay(alignment: .topLeading) {
-                    if let start = hideStart, let end = hideEnd {
-                        Rectangle()
-                            .strokeBorder(Theme.crimson, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
-                            .background(Theme.crimson.opacity(0.1))
-                            .frame(width: abs(end.x - start.x) * size.width, height: abs(end.y - start.y) * size.height)
-                            .offset(x: min(start.x, end.x) * size.width, y: min(start.y, end.y) * size.height)
-                            .allowsHitTesting(false)
-                    }
+            let zoom = viewport.zoom
+            ZStack(alignment: .topLeading) {
+                // Drawn at the zoomed size (so lines and names stay sharp), slid so the part being looked at shows.
+                MapArtworkView(map: map, shelf: model.mapAssetShelf, drawing: session.drawing, background: .some(background),
+                               selectedID: tool == .select || tool == .assets ? selectedID : nil, liveStroke: liveStroke,
+                               terrainOpacity: tool == .terrain ? 0.5 : MapDrawingLayer.terrainWash)
+                    .frame(width: size.width * zoom, height: size.height * zoom)
+                    .offset(x: -viewport.originX * size.width * zoom, y: -viewport.originY * size.height * zoom)
+                    .allowsHitTesting(false)
+                if let start = hideStart, let end = hideEnd {
+                    let a = canvasPoint(start, size: size)
+                    let b = canvasPoint(end, size: size)
+                    Rectangle()
+                        .strokeBorder(Theme.crimson, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                        .background(Theme.crimson.opacity(0.1))
+                        .frame(width: abs(b.x - a.x), height: abs(b.y - a.y))
+                        .offset(x: min(a.x, b.x), y: min(a.y, b.y))
+                        .allowsHitTesting(false)
                 }
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0, coordinateSpace: .local)
-                        .onChanged { value in dragChanged(value, size: size) }
-                        .onEnded { value in dragEnded(value, size: size) }
-                )
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("mapBuilder.canvas")
-                .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
+            }
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
+            .clipped()
+            .overlay(Rectangle().stroke(Theme.rule, lineWidth: 1))
+            .contentShape(Rectangle())
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                    .onChanged { value in dragChanged(value, size: size) }
+                    .onEnded { value in dragEnded(value, size: size) }
+            )
+            .mapPinch(onBegin: pinchBegan, onChange: { step in pinchChanged(step, size: size) }, onEnd: pinchEnded)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("mapBuilder.canvas")
+            .overlay(alignment: .bottomTrailing) {
+                MapZoomControls(viewport: $viewport)
+                    .padding(8)
+            }
+            .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
         }
         .frame(maxHeight: .infinity)
     }
@@ -187,8 +209,45 @@ struct MapBuilderView: View {
         return CGSize(width: width, height: width / aspect)
     }
 
+    /// The map point under a spot on the canvas, at whatever zoom.
     private func point(_ location: CGPoint, size: CGSize) -> MapPoint {
-        MapPoint(x: size.width > 0 ? location.x / size.width : 0, y: size.height > 0 ? location.y / size.height : 0)
+        guard size.width > 0, size.height > 0 else { return MapPoint(x: 0, y: 0) }
+        return viewport.mapPoint(canvasX: location.x / size.width, canvasY: location.y / size.height)
+    }
+
+    /// Where a map point shows on the canvas, at whatever zoom.
+    private func canvasPoint(_ point: MapPoint, size: CGSize) -> CGPoint {
+        let position = viewport.canvasPosition(of: point)
+        return CGPoint(x: position.x * size.width, y: position.y * size.height)
+    }
+
+    // MARK: Zooming
+
+    /// A second finger landed: whatever the first finger started (a line, a dab of paint, a move) is taken back,
+    /// and the fingers zoom and slide the map instead.
+    private func pinchBegan() {
+        pinching = true
+        if dragging { dragSpoiled = true }
+        liveStroke = nil
+        lastPaint = nil
+        hideStart = nil
+        hideEnd = nil
+        lastPan = nil
+        session.cancelLiveChange()
+        dragTarget = nil
+        dragIsMove = false
+    }
+
+    private func pinchChanged(_ step: MapPinchStep, size: CGSize) {
+        guard size.width > 0, size.height > 0 else { return }
+        viewport.pinch(scale: step.scale,
+                       fromX: step.from.x / size.width, fromY: step.from.y / size.height,
+                       toX: step.to.x / size.width, toY: step.to.y / size.height)
+    }
+
+    private func pinchEnded() {
+        pinching = false
+        if !dragging { dragSpoiled = false }
     }
 
     private func isTap(_ value: DragGesture.Value) -> Bool {
@@ -196,6 +255,9 @@ struct MapBuilderView: View {
     }
 
     private func dragChanged(_ value: DragGesture.Value, size: CGSize) {
+        dragging = true
+        if pinching { dragSpoiled = true }
+        guard !dragSpoiled else { return }
         let here = point(value.location, size: size)
         switch tool {
         case .draw:
@@ -206,7 +268,8 @@ struct MapBuilderView: View {
         case .terrain:
             let from = lastPaint ?? point(value.startLocation, size: size)
             let aspect = mapAspect
-            session.liveChange { $0.paintTerrain(ground, from: from, to: here, radius: brush, aspect: aspect) }
+            let radius = viewport.brushRadius(brush)
+            session.liveChange { $0.paintTerrain(ground, from: from, to: here, radius: radius, aspect: aspect) }
             lastPaint = here
         case .hide:
             if !isTap(value) {
@@ -214,34 +277,55 @@ struct MapBuilderView: View {
                 hideEnd = here
             }
         case .erase:
-            session.liveChange { $0.erase(near: here, radius: 0.025) }
+            let reach = viewport.mapReach(Self.eraserReach)
+            session.liveChange { $0.erase(near: here, radius: reach) }
         case .select:
             if dragTarget == nil && !dragIsMove {
                 commitName()
-                dragTarget = session.drawing.item(near: point(value.startLocation, size: size))
+                dragTarget = session.drawing.item(near: point(value.startLocation, size: size),
+                                                  radius: viewport.mapReach(Self.pickReach))
                 dragIsMove = true
                 select(dragTarget)
             }
             if let dragTarget, !isTap(value) {
                 session.liveChange { $0.moveItem(dragTarget, to: here) }
             }
-        case .map, .assets:
+        case .map:
+            // With the Map tool one finger slides a zoomed-in map around.
+            let from = lastPan ?? value.startLocation
+            if size.width > 0, size.height > 0 {
+                viewport.pan(dx: (value.location.x - from.x) / size.width, dy: (value.location.y - from.y) / size.height)
+            }
+            lastPan = value.location
+        case .assets:
             break
         }
     }
 
+    /// The eraser's and the picker's reach, as a share of the canvas: about a fingertip.
+    static let eraserReach = 0.025
+    static let pickReach = 0.03
+
     private func dragEnded(_ value: DragGesture.Value, size: CGSize) {
+        dragging = false
+        lastPan = nil
+        guard !dragSpoiled else {
+            if !pinching { dragSpoiled = false }
+            return
+        }
         let here = point(value.location, size: size)
         switch tool {
         case .draw:
             if let stroke = liveStroke {
-                session.change { $0.addStroke(stroke) }
+                let spacing = viewport.pointSpacing
+                session.change { $0.addStroke(stroke, pointSpacing: spacing) }
             }
             liveStroke = nil
         case .terrain:
             if lastPaint == nil {
                 let aspect = mapAspect
-                session.liveChange { $0.paintTerrain(ground, from: here, to: here, radius: brush, aspect: aspect) }
+                let radius = viewport.brushRadius(brush)
+                session.liveChange { $0.paintTerrain(ground, from: here, to: here, radius: radius, aspect: aspect) }
             }
             session.endLiveChange()
             lastPaint = nil
@@ -258,7 +342,10 @@ struct MapBuilderView: View {
             hideStart = nil
             hideEnd = nil
         case .erase:
-            if isTap(value) { session.liveChange { $0.erase(near: here, radius: 0.025) } }
+            if isTap(value) {
+                let reach = viewport.mapReach(Self.eraserReach)
+                session.liveChange { $0.erase(near: here, radius: reach) }
+            }
             session.endLiveChange()
         case .select:
             session.endLiveChange()
@@ -445,6 +532,8 @@ struct MapBuilderView: View {
             Text("\(MapScale.describe(scaleMiles)) · \(assetSet.label) assets")
                 .font(.serifBold(.footnote))
                 .accessibilityIdentifier("mapBuilder.scale")
+            Text("Pinch the map to zoom in and slide it with two fingers. With this tool one finger slides it too.")
+                .font(.serif(.caption)).foregroundStyle(Theme.inkSoft)
         }
     }
 
@@ -614,7 +703,7 @@ struct MapBuilderView: View {
 
     /// Tapping a hidden asset or line shows it again; tapping a shown one hides it.
     private func toggleHidden(near point: MapPoint) {
-        guard let id = session.drawing.item(near: point) else {
+        guard let id = session.drawing.item(near: point, radius: viewport.mapReach(Self.pickReach)) else {
             errorMessage = "Tap an asset or line to hide it, or drag a box over an area."
             return
         }
