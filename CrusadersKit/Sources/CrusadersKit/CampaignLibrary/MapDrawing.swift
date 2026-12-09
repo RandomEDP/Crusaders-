@@ -310,8 +310,9 @@ public struct MapDrawing: Codable, Hashable, Sendable {
     // MARK: Changes
 
     /// Adds a finished line, thinned so it doesn't take more room than it needs. A line with no points is ignored.
-    public mutating func addStroke(_ stroke: MapStroke) {
-        let thinned = stroke.thinned()
+    /// A line drawn zoomed in passes a smaller `pointSpacing` (see `MapViewport.pointSpacing`) to keep its detail.
+    public mutating func addStroke(_ stroke: MapStroke, pointSpacing: Double = MapDrawingLimits.minimumPointSpacing) {
+        let thinned = stroke.thinned(spacing: pointSpacing)
         guard !thinned.points.isEmpty else { return }
         strokes.append(thinned)
     }
@@ -483,6 +484,14 @@ public struct MapDrawingSession: Hashable, Sendable {
         undoStack.append(start)
         if undoStack.count > Self.undoLimit { undoStack.removeFirst(undoStack.count - Self.undoLimit) }
         redoStack.removeAll()
+    }
+
+    /// Throws away a drag's change so far, leaving the drawing as it was before the drag (a second finger turned it
+    /// into a pinch to zoom). Nothing is recorded for undo.
+    public mutating func cancelLiveChange() {
+        guard let start = liveStart else { return }
+        liveStart = nil
+        drawing = start
     }
 
     public mutating func undo() {

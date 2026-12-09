@@ -84,8 +84,9 @@ public enum MapAssetKind: String, Codable, CaseIterable, Hashable, Sendable, Ide
     /// The scales this asset is offered at.
     public var sets: Set<MapAssetSet> {
         switch self {
-        case .capital, .mountainRange, .desert, .volcano, .lake, .sea: return [.world]
-        case .castle, .city, .forest: return [.world, .kingdom]
+        case .capital, .mountainRange, .desert, .lake, .sea: return [.world]
+        // A volcano stands out on a region or kingdom map as well as a continent.
+        case .castle, .city, .forest, .volcano: return [.world, .kingdom]
         case .town, .village, .fort, .tower, .ruins, .port, .cave, .bridge, .mountains, .hills, .swamp: return [.kingdom]
         case .temple: return [.kingdom, .town]
         case .house, .tavern, .blacksmith, .shop, .marketStall, .stables, .mill, .farm, .well, .townWall, .gate, .trees:

@@ -10,6 +10,10 @@ public enum MapTerrain: UInt8, Codable, CaseIterable, Hashable, Sendable, Identi
     case swamp = 5
     case mountains = 6
     case water = 7
+    /// Black volcanic rock and ash fields. (Older app versions read it as open ground.)
+    case volcanic = 8
+    /// Red lava lakes and flows: like water, only crossed at a bridge. (Older app versions read it as open ground.)
+    case lava = 9
 
     public var id: UInt8 { rawValue }
 
@@ -23,6 +27,8 @@ public enum MapTerrain: UInt8, Codable, CaseIterable, Hashable, Sendable, Identi
         case .swamp: return "Swamp"
         case .mountains: return "Mountains"
         case .water: return "Water"
+        case .volcanic: return "Volcanic"
+        case .lava: return "Lava"
         }
     }
 
@@ -32,15 +38,16 @@ public enum MapTerrain: UInt8, Codable, CaseIterable, Hashable, Sendable, Identi
         switch self {
         case .road: return 1
         case .open: return 0.75
-        case .forest, .hills, .desert: return 0.5
+        // Broken lava rock and ash: as hard going as hills.
+        case .forest, .hills, .desert, .volcanic: return 0.5
         case .swamp: return 1.0 / 3.0
         case .mountains: return 0.25
-        case .water: return nil
+        case .water, .lava: return nil
         }
     }
 
     /// The terrains the DM can paint with the terrain brush (roads come from drawn roads and bridges).
-    public static let paintable: [MapTerrain] = [.open, .forest, .hills, .desert, .swamp, .mountains, .water]
+    public static let paintable: [MapTerrain] = [.open, .forest, .hills, .desert, .swamp, .mountains, .volcanic, .lava, .water]
 
     /// The ground a built-in asset covers, if it sets any.
     public static func of(_ kind: MapAssetKind) -> MapTerrain? {

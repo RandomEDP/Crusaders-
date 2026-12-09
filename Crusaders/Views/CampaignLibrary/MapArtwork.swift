@@ -30,6 +30,8 @@ struct MapPalette {
         case .swamp: return Color(red: 0.38, green: 0.44, blue: 0.28)
         case .mountains: return Color(red: 0.48, green: 0.43, blue: 0.4)
         case .water: return Color(red: 0.33, green: 0.55, blue: 0.76)
+        case .volcanic: return Color(red: 0.08, green: 0.07, blue: 0.07)
+        case .lava: return Color(red: 0.86, green: 0.2, blue: 0.06)
         }
     }
     static let road = Color(red: 0.52, green: 0.34, blue: 0.17)
