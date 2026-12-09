@@ -193,20 +193,38 @@ extension MapTerrainGrid: Codable {
 
 /// The fastest way between two points of a map, over its terrain.
 public struct MapRoute: Hashable, Sendable {
+    /// An average medieval sailing ship (a cog), in miles per hour, wind and tide taken together.
+    public static let shipMph = 4.0
+
     /// The way taken, from start to end.
     public let points: [MapPoint]
     /// How far it is along the way.
     public let miles: Double
-    /// Hours of travel at the party's speed, before rounding.
+    /// Hours of travel at the party's speed (and the ship's at sea), before rounding.
     public let hours: Double
+    /// The stretches sailed from dock to dock, each from the dock it sets out from to the one it lands at.
+    public let seaLegs: [[MapPoint]]
+    /// How far of it is by ship.
+    public let seaMiles: Double
+
+    public init(points: [MapPoint], miles: Double, hours: Double, seaLegs: [[MapPoint]] = [], seaMiles: Double = 0) {
+        self.points = points
+        self.miles = miles
+        self.hours = hours
+        self.seaLegs = seaLegs
+        self.seaMiles = seaMiles
+    }
 
     public var travelTime: TravelTime { TravelTime(totalHours: Int(hours.rounded())) }
+    public var goesBySea: Bool { !seaLegs.isEmpty }
 }
 
 /// Works out each cell's terrain from everything on the map, then finds the fastest route across it.
 public struct MapTerrainMap: Sendable {
     public let grid: MapTerrainGrid
     let aspect: Double
+    /// The cells under a dock, where a party can board or leave a ship.
+    public let docks: Set<Int>
 
     /// Builds the terrain the route finder uses. What wins, from strongest: bridges, then water (rivers, lakes,
     /// seas, painted water), then roads and streets, then ground under assets (mountains, forests...), then
@@ -247,6 +265,17 @@ public struct MapTerrainMap: Sendable {
         }
         grid = MapTerrainGrid(columns: columns, rows: rows, cells: cells)
         self.grid = grid
+        var docks = Set<Int>()
+        for asset in drawing.assets {
+            guard case .builtIn(.dock, _) = asset.source else { continue }
+            var dab = MapTerrainGrid(columns: columns, rows: rows, cells: Array(repeating: .open, count: columns * rows))
+            dab.paint(.road, at: asset.position, radius: asset.size.stampFraction / 2, aspect: ratio)
+            // Even the smallest dock covers its own cell.
+            let (cx, cy) = grid.cell(at: asset.position)
+            docks.insert(cy * columns + cx)
+            for (index, cell) in dab.cells.enumerated() where cell == .road { docks.insert(index) }
+        }
+        self.docks = docks
     }
 
     /// Every cell a line passes through, without gaps even at corners (so a river is watertight).
@@ -291,38 +320,58 @@ public struct MapTerrainMap: Sendable {
     }
 
     /// The fastest route from `start` to `end` for a party moving at `mph` on a road, on a map `mapMiles` across.
-    /// Nil if there's no way through (water all round, with no bridge) or no usable speed.
+    /// A party can board a ship at a dock and sail over water to another dock at `MapRoute.shipMph`.
+    /// Nil if there's no way through (water all round, with no bridge or docks) or no usable speed.
     public func route(from start: MapPoint, to end: MapPoint, mapMiles: Double, mph: Double) -> MapRoute? {
         guard mph.isFinite, mph > 0 else { return nil }
         let columns = grid.columns
         let rows = grid.rows
+        let count = columns * rows
         let cellMilesX = MapScale.clamp(mapMiles) / Double(columns)
         let cellMilesY = MapScale.clamp(mapMiles) / aspect / Double(rows)
         let (sx, sy) = grid.cell(at: start)
         let (ex, ey) = grid.cell(at: end)
         let startIndex = sy * columns + sx
         let endIndex = ey * columns + ex
-        func share(_ index: Int) -> Double? { grid.cells[index].speedShare }
+        let ship = MapRoute.shipMph
+        // A dock's planks can be walked on even where it stands over the water.
+        func share(_ index: Int) -> Double? { grid.cells[index].speedShare ?? (docks.contains(index) ? 0.75 : nil) }
         // The start and end cells always count as passable, so a party standing on a riverbank can still set out.
-        func passable(_ index: Int) -> Bool { index == startIndex || index == endIndex || share(index) != nil }
+        func onFoot(_ index: Int) -> Bool { index == startIndex || index == endIndex || share(index) != nil }
+        // A ship keeps to water, and to the docks it puts in at.
+        func afloat(_ index: Int) -> Bool { grid.cells[index] == .water || docks.contains(index) }
         guard startIndex != endIndex else {
             return MapRoute(points: [start, end], miles: 0, hours: 0)
         }
 
-        var best = [Double](repeating: .infinity, count: columns * rows)
-        var from = [Int](repeating: -1, count: columns * rows)
+        // Each cell twice: states below `count` are on foot, the rest aboard a ship.
+        var best = [Double](repeating: .infinity, count: count * 2)
+        var from = [Int](repeating: -1, count: count * 2)
         var heap = MinHeap()
         best[startIndex] = 0
         heap.push(0, startIndex)
-        let fastest = mph // hours per mile on a road is 1 / mph: used to keep A* estimates honest
+        let fastest = max(mph, ship) // used to keep A* estimates honest
         func estimate(_ index: Int) -> Double {
             let dx = Double(index % columns - ex) * cellMilesX
             let dy = Double(index / columns - ey) * cellMilesY
             return (dx * dx + dy * dy).squareRoot() / fastest
         }
+        func relax(_ next: Int, _ index: Int, _ hours: Double) {
+            let total = best[index] + hours
+            if total < best[next] {
+                best[next] = total
+                from[next] = index
+                heap.push(total + estimate(next % count), next)
+            }
+        }
         let moves = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)]
-        while let (_, index) = heap.pop() {
-            if index == endIndex { break }
+        while let (_, state) = heap.pop() {
+            if state == endIndex { break }
+            let aboard = state >= count
+            let index = state % count
+            // Boarding or going ashore at a dock.
+            if docks.contains(index) { relax(aboard ? index : index + count, state, 0) }
+            let passable: (Int) -> Bool = aboard ? afloat : onFoot
             let x = index % columns, y = index / columns
             let here = share(index) ?? 0.75
             for (dx, dy) in moves {
@@ -330,34 +379,50 @@ public struct MapTerrainMap: Sendable {
                 guard nx >= 0, nx < columns, ny >= 0, ny < rows else { continue }
                 let next = ny * columns + nx
                 guard passable(next) else { continue }
-                // No slipping diagonally between two impassable cells (through a river's corner).
+                // No slipping diagonally between two impassable cells (through a river's corner, or a ship over a spit of land).
                 if dx != 0 && dy != 0 && (!passable(y * columns + nx) || !passable(ny * columns + x)) { continue }
                 let miles = ((Double(dx) * cellMilesX) * (Double(dx) * cellMilesX)
                     + (Double(dy) * cellMilesY) * (Double(dy) * cellMilesY)).squareRoot()
-                let there = share(next) ?? 0.75
-                // Half the step on each cell's ground.
-                let hours = miles / 2 / (mph * here) + miles / 2 / (mph * there)
-                let total = best[index] + hours
-                if total < best[next] {
-                    best[next] = total
-                    from[next] = index
-                    heap.push(total + estimate(next), next)
+                if aboard {
+                    relax(next + count, state, miles / ship)
+                } else {
+                    let there = share(next) ?? 0.75
+                    // Half the step on each cell's ground.
+                    relax(next, state, miles / 2 / (mph * here) + miles / 2 / (mph * there))
                 }
             }
         }
         guard best[endIndex].isFinite else { return nil }
 
-        var cellsTaken: [Int] = [endIndex]
-        while let last = cellsTaken.last, last != startIndex, from[last] >= 0 { cellsTaken.append(from[last]) }
-        cellsTaken.reverse()
+        var statesTaken: [Int] = [endIndex]
+        while let last = statesTaken.last, last != startIndex, from[last] >= 0 { statesTaken.append(from[last]) }
+        statesTaken.reverse()
         var miles = 0.0
-        for (a, b) in zip(cellsTaken, cellsTaken.dropFirst()) {
-            let dx = Double(b % columns - a % columns) * cellMilesX
-            let dy = Double(b / columns - a / columns) * cellMilesY
-            miles += (dx * dx + dy * dy).squareRoot()
+        var seaMiles = 0.0
+        var seaLegs: [[MapPoint]] = []
+        func centre(_ index: Int) -> MapPoint { grid.centre(column: index % columns, row: index / columns) }
+        for (a, b) in zip(statesTaken, statesTaken.dropFirst()) {
+            let ca = a % count, cb = b % count
+            if ca == cb {
+                // Boarding starts a new leg at sea.
+                if b >= count { seaLegs.append([centre(cb)]) }
+                continue
+            }
+            let dx = Double(cb % columns - ca % columns) * cellMilesX
+            let dy = Double(cb / columns - ca / columns) * cellMilesY
+            let step = (dx * dx + dy * dy).squareRoot()
+            miles += step
+            if b >= count {
+                seaMiles += step
+                seaLegs[seaLegs.count - 1].append(centre(cb))
+            }
         }
-        let middle = cellsTaken.dropFirst().dropLast().map { grid.centre(column: $0 % columns, row: $0 / columns) }
-        return MapRoute(points: [start] + middle + [end], miles: miles, hours: best[endIndex])
+        // The same cell can appear twice (boarding, going ashore): draw it once.
+        var cellsTaken: [Int] = []
+        for state in statesTaken where cellsTaken.last != state % count { cellsTaken.append(state % count) }
+        let middle = cellsTaken.dropFirst().dropLast().map(centre)
+        return MapRoute(points: [start] + middle + [end], miles: miles, hours: best[endIndex],
+                        seaLegs: seaLegs.filter { $0.count > 1 }, seaMiles: seaMiles)
     }
 }
 

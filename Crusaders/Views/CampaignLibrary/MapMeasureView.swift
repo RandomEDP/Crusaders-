@@ -3,7 +3,8 @@ import UIKit
 import CrusadersKit
 
 /// Tap two points on a map to see the fastest way between them over its terrain (roads, mountains, rivers
-/// crossed only at bridges...), how far it is, and how long it takes at the party's speed (12 hours of travel a day).
+/// crossed only at bridges, sailing from dock to dock...), how far it is, and how long it takes at the party's speed
+/// (12 hours of travel a day).
 struct MapMeasureView: View {
     @Environment(\.dismiss) private var dismiss
     let map: WorldMap
@@ -13,7 +14,8 @@ struct MapMeasureView: View {
     @State private var end: MapPoint?
     /// The party's speed, remembered between maps.
     @AppStorage("map.travelSpeed") private var speedText = "3"
-    /// The fastest way between the two points, worked out at 1 mph (times scale with the party's speed).
+    /// The fastest way between the two points at the party's speed (a ship's speed doesn't change with it, so
+    /// the way is worked out again when the speed changes).
     @State private var route: MapRoute?
     @State private var terrain: MapTerrainMap?
 
@@ -34,7 +36,7 @@ struct MapMeasureView: View {
         }
         let terrain = self.terrain ?? MapTerrainMap(drawing: map.drawing, aspect: aspect)
         self.terrain = terrain
-        route = terrain.route(from: start, to: end, mapMiles: scale, mph: 1)
+        route = terrain.route(from: start, to: end, mapMiles: scale, mph: TravelTime.speed(from: speedText) ?? 3)
     }
 
     var body: some View {
@@ -58,6 +60,7 @@ struct MapMeasureView: View {
                 Divider()
                 results
             }
+            .onChange(of: speedText) { findRoute() }
             .navigationTitle("Measure")
             .navigationBarTitleDisplayMode(.inline)
             .parchmentScreen()
@@ -106,6 +109,15 @@ struct MapMeasureView: View {
                 }
                 .stroke(Theme.crimson, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round, dash: [8, 5]))
                 .accessibilityHidden(true)
+                // The stretches at sea, in sea blue over the red.
+                ForEach(Array(route.seaLegs.enumerated()), id: \.offset) { _, leg in
+                    Path { path in
+                        path.move(to: position(leg[0]))
+                        for point in leg.dropFirst() { path.addLine(to: position(point)) }
+                    }
+                    .stroke(MapPalette.river, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round, dash: [8, 5]))
+                }
+                .accessibilityHidden(true)
             }
             ForEach(Array([start, end].compactMap { $0 }.enumerated()), id: \.offset) { index, point in
                 Circle()
@@ -125,7 +137,7 @@ struct MapMeasureView: View {
                 Text("No way through")
                     .font(.serifBold(.title2))
                     .accessibilityIdentifier("measure.noRoute")
-                Text("Water or lava is in the way and there's no bridge. It's \(MapDistance.format(miles)) as the crow flies.")
+                Text("Water or lava is in the way and there's no bridge, or no dock on each side to sail between. It's \(MapDistance.format(miles)) as the crow flies.")
                     .font(.serif(.footnote)).foregroundStyle(Theme.inkSoft)
             } else if let miles, let route {
                 Text(MapDistance.format(route.miles))
@@ -144,12 +156,17 @@ struct MapMeasureView: View {
                     Text("mph")
                 }
                 .font(.serif(.body))
-                if let speed = TravelTime.speed(from: speedText) {
-                    Text(TravelTime(totalHours: Int((route.hours / speed).rounded())).description)
+                if TravelTime.speed(from: speedText) != nil {
+                    Text(route.travelTime.description)
                         .font(.serifBold(.headline))
                         .accessibilityIdentifier("measure.time")
                     Text("At \(speedText.trimmingCharacters(in: .whitespaces)) mph on roads, slower over rough ground, with \(TravelTime.travelHoursPerDay) hours of travel a day.")
                         .font(.serif(.footnote)).foregroundStyle(Theme.inkSoft)
+                    if route.goesBySea {
+                        Text("Includes \(MapDistance.format(route.seaMiles)) by ship from dock to dock, at \(Int(MapRoute.shipMph)) mph (an average medieval sailing ship).")
+                            .font(.serif(.footnote)).foregroundStyle(Theme.inkSoft)
+                            .accessibilityIdentifier("measure.sea")
+                    }
                 } else {
                     Text("Type the party's speed in miles per hour (mounts and carriages are faster).")
                         .font(.serif(.footnote)).foregroundStyle(Theme.inkSoft)

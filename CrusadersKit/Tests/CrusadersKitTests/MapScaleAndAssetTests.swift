@@ -95,7 +95,10 @@ final class MapAssetTests: XCTestCase {
         let world = MapAssetKind.offered(in: .world)
         let kingdom = MapAssetKind.offered(in: .kingdom)
         let town = MapAssetKind.offered(in: .town)
-        XCTAssertEqual(Set(world), [.capital, .castle, .city, .mountainRange, .forest, .desert, .volcano, .lake, .sea])
+        XCTAssertEqual(Set(world), [.capital, .castle, .city, .mountainRange, .forest, .desert, .volcano, .swamp, .sea, .dock])
+        XCTAssertFalse(world.contains(.lake), "swamps took the lake's place on the big maps")
+        XCTAssertTrue(kingdom.contains(.swamp))
+        XCTAssertTrue(kingdom.contains(.dock) && town.contains(.dock), "docks at every scale")
         XCTAssertTrue(kingdom.contains(.castle))
         XCTAssertTrue(kingdom.contains(.bridge))
         XCTAssertTrue(kingdom.contains(.volcano), "volcanoes on kingdom and region maps too")
@@ -105,8 +108,9 @@ final class MapAssetTests: XCTestCase {
         XCTAssertFalse(town.contains(.mountainRange), "no mountain ranges in a village")
         XCTAssertTrue(town.contains(.blacksmith))
         XCTAssertTrue(town.contains(.temple))
-        // Every asset is offered somewhere.
-        XCTAssertEqual(Set(world + kingdom + town), Set(MapAssetKind.allCases))
+        // Every asset is offered somewhere, but for the retired lake (old maps still show theirs).
+        XCTAssertEqual(Set(world + kingdom + town), Set(MapAssetKind.allCases).subtracting([.lake]))
+        XCTAssertEqual(MapAssetKind.dock.label, "Dock")
         XCTAssertEqual(MapAssetKind.castle.styleCount, 3)
         XCTAssertEqual(MapAssetKind.house.styleCount, 3)
         XCTAssertEqual(MapAssetKind.mill.styleCount, 1)
