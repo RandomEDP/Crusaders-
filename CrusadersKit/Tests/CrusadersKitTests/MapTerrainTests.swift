@@ -205,12 +205,12 @@ final class MapTerrainTests: XCTestCase {
     // MARK: Sea travel
 
     /// A strait down the middle of the map (x 0.46 to 0.54), with a dock on each shore.
-    private func strait(docks: Bool = true, bridge: Bool = false) throws -> MapDrawing {
+    private func strait(docks: Bool = true, dockSize: MapItemSize = .medium, bridge: Bool = false) throws -> MapDrawing {
         var drawing = MapDrawing()
         drawing.paintTerrain(.water, from: MapPoint(x: 0.5, y: 0), to: MapPoint(x: 0.5, y: 1), radius: 0.04, aspect: square)
         if docks {
-            try drawing.place(.builtIn(.dock, style: 0), size: .medium, at: MapPoint(x: 0.44, y: 0.5))
-            try drawing.place(.builtIn(.dock, style: 0), size: .medium, at: MapPoint(x: 0.56, y: 0.5))
+            try drawing.place(.builtIn(.dock, style: 0), size: dockSize, at: MapPoint(x: 0.44, y: 0.5))
+            try drawing.place(.builtIn(.dock, style: 0), size: dockSize, at: MapPoint(x: 0.56, y: 0.5))
         }
         if bridge { try drawing.place(.builtIn(.bridge, style: 0), size: .large, at: MapPoint(x: 0.5, y: 0.9)) }
         return drawing
@@ -254,14 +254,16 @@ final class MapTerrainTests: XCTestCase {
     }
 
     func testTheShipIsTakenOnlyWhenItIsQuicker() throws {
-        let terrain = MapTerrainMap(drawing: try strait(bridge: true), aspect: square)
+        // Small docks that stop at the shore, so the whole 8 miles of water is sailed (2 hours).
+        let terrain = MapTerrainMap(drawing: try strait(dockSize: .small, bridge: true), aspect: square)
         // On foot the long walk round by the bridge is far slower than sailing across.
         let walking = try XCTUnwrap(terrain.route(from: MapPoint(x: 0.2, y: 0.5), to: MapPoint(x: 0.8, y: 0.5),
                                                   mapMiles: 100, mph: 3))
         XCTAssertTrue(walking.goesBySea)
-        // A fast rider (40 mph) gets round by the bridge sooner than a 4 mph ship gets across.
+        // A very fast flyer (60 mph) gets round by the bridge (about 100 miles, under 2 hours) sooner than
+        // riding to the docks and sailing across (about 3 hours).
         let galloping = try XCTUnwrap(terrain.route(from: MapPoint(x: 0.2, y: 0.5), to: MapPoint(x: 0.8, y: 0.5),
-                                                    mapMiles: 100, mph: 40))
+                                                    mapMiles: 100, mph: 60))
         XCTAssertFalse(galloping.goesBySea)
         XCTAssertTrue(galloping.points.contains { $0.y > 0.85 }, "by way of the bridge")
     }
