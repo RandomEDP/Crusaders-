@@ -181,6 +181,8 @@ final class WorldMapBuilderUITests: XCTestCase {
         app.buttons["mapBuilder.zoomIn"].tap()
         XCTAssertTrue(level.label.contains("2.3×"), level.label)
         app.buttons["mapBuilder.tool.assets"].tap()
+        // A new map is a kingdom map, which offers volcanoes.
+        XCTAssertTrue(app.buttons["mapBuilder.asset.volcano"].waitForExistence(timeout: 5))
         app.buttons["mapBuilder.asset.castle"].tap()
         canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.25)).tap()
         XCTAssertTrue(app.textFields["mapBuilder.name"].waitForExistence(timeout: 5))

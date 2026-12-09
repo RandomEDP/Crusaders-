@@ -98,6 +98,8 @@ final class MapAssetTests: XCTestCase {
         XCTAssertEqual(Set(world), [.capital, .castle, .city, .mountainRange, .forest, .desert, .volcano, .lake, .sea])
         XCTAssertTrue(kingdom.contains(.castle))
         XCTAssertTrue(kingdom.contains(.bridge))
+        XCTAssertTrue(kingdom.contains(.volcano), "volcanoes on kingdom and region maps too")
+        XCTAssertFalse(town.contains(.volcano))
         XCTAssertFalse(kingdom.contains(.blacksmith))
         XCTAssertFalse(world.contains(.house), "no single buildings on a continent")
         XCTAssertFalse(town.contains(.mountainRange), "no mountain ranges in a village")
