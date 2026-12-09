@@ -742,7 +742,7 @@ struct MapBuilderView: View {
         if ground == .open { return "Paint to clear terrain back to open ground (75% speed)." }
         if ground == .lava { return "Lava can't be crossed on foot, only at a bridge." }
         guard let share = ground.speedShare else {
-            return "Water can only be crossed at a bridge. Rivers you draw, lakes and seas count as water too."
+            return "Water can only be crossed at a bridge, or by ship between two docks. Rivers you draw and seas count as water too."
         }
         return "\(ground.label): \(Int((share * 100).rounded()))% of the party's speed. Mountain, forest, hill, swamp and desert assets set their ground too."
     }

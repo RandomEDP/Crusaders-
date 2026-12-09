@@ -8,6 +8,7 @@ public enum MapAssetKind: String, Codable, CaseIterable, Hashable, Sendable, Ide
     case mountainRange
     case desert
     case volcano
+    /// No longer offered (swamps took its place); kept so maps that already have one still show it.
     case lake
     case sea
     // Shared by bigger scales
@@ -23,6 +24,8 @@ public enum MapAssetKind: String, Codable, CaseIterable, Hashable, Sendable, Ide
     case ruins
     case port
     case cave
+    /// Where a party can board a ship. Offered at every scale.
+    case dock
     case bridge
     case mountains
     case hills
@@ -62,6 +65,7 @@ public enum MapAssetKind: String, Codable, CaseIterable, Hashable, Sendable, Ide
         case .ruins: return "Ruins"
         case .port: return "Port"
         case .cave: return "Cave or dungeon"
+        case .dock: return "Dock"
         case .bridge: return "Bridge"
         case .mountains: return "Mountains"
         case .hills: return "Hills"
@@ -84,10 +88,14 @@ public enum MapAssetKind: String, Codable, CaseIterable, Hashable, Sendable, Ide
     /// The scales this asset is offered at.
     public var sets: Set<MapAssetSet> {
         switch self {
-        case .capital, .mountainRange, .desert, .lake, .sea: return [.world]
+        case .capital, .mountainRange, .desert, .sea: return [.world]
+        // Retired: swamps are offered on the big maps instead.
+        case .lake: return []
+        case .swamp: return [.world, .kingdom]
+        case .dock: return [.world, .kingdom, .town]
         // A volcano stands out on a region or kingdom map as well as a continent.
         case .castle, .city, .forest, .volcano: return [.world, .kingdom]
-        case .town, .village, .fort, .tower, .ruins, .port, .cave, .bridge, .mountains, .hills, .swamp: return [.kingdom]
+        case .town, .village, .fort, .tower, .ruins, .port, .cave, .bridge, .mountains, .hills: return [.kingdom]
         case .temple: return [.kingdom, .town]
         case .house, .tavern, .blacksmith, .shop, .marketStall, .stables, .mill, .farm, .well, .townWall, .gate, .trees:
             return [.town]

@@ -202,6 +202,70 @@ final class MapTerrainTests: XCTestCase {
         XCTAssertNotNil(withBridge.route(from: MapPoint(x: 0.2, y: 0.5), to: MapPoint(x: 0.8, y: 0.5), mapMiles: 100, mph: 3))
     }
 
+    // MARK: Sea travel
+
+    /// A strait down the middle of the map (x 0.46 to 0.54), with a dock on each shore.
+    private func strait(docks: Bool = true, bridge: Bool = false) throws -> MapDrawing {
+        var drawing = MapDrawing()
+        drawing.paintTerrain(.water, from: MapPoint(x: 0.5, y: 0), to: MapPoint(x: 0.5, y: 1), radius: 0.04, aspect: square)
+        if docks {
+            try drawing.place(.builtIn(.dock, style: 0), size: .medium, at: MapPoint(x: 0.44, y: 0.5))
+            try drawing.place(.builtIn(.dock, style: 0), size: .medium, at: MapPoint(x: 0.56, y: 0.5))
+        }
+        if bridge { try drawing.place(.builtIn(.bridge, style: 0), size: .large, at: MapPoint(x: 0.5, y: 0.9)) }
+        return drawing
+    }
+
+    func testAShipSailsFromDockToDock() throws {
+        XCTAssertNil(MapTerrainMap(drawing: try strait(docks: false), aspect: square)
+            .route(from: MapPoint(x: 0.2, y: 0.5), to: MapPoint(x: 0.8, y: 0.5), mapMiles: 100, mph: 3),
+                     "no docks, no bridge: no way over")
+        let terrain = MapTerrainMap(drawing: try strait(), aspect: square)
+        XCTAssertFalse(terrain.docks.isEmpty)
+        let route = try XCTUnwrap(terrain.route(from: MapPoint(x: 0.2, y: 0.5), to: MapPoint(x: 0.8, y: 0.5),
+                                                mapMiles: 100, mph: 3))
+        XCTAssertTrue(route.goesBySea)
+        XCTAssertEqual(route.seaLegs.count, 1)
+        XCTAssertGreaterThan(route.seaMiles, 7, "at least across the water")
+        XCTAssertLessThan(route.seaMiles, route.miles)
+        XCTAssertEqual(route.points.first, MapPoint(x: 0.2, y: 0.5))
+        XCTAssertEqual(route.points.last, MapPoint(x: 0.8, y: 0.5))
+    }
+
+    func testTheShipSailsAtAMedievalShipsSpeed() throws {
+        XCTAssertEqual(MapRoute.shipMph, 4)
+        let terrain = MapTerrainMap(drawing: try strait(), aspect: square)
+        // Dock to dock, 12 miles: about 3 hours under sail whatever the party's own speed.
+        let walking = try XCTUnwrap(terrain.route(from: MapPoint(x: 0.44, y: 0.5), to: MapPoint(x: 0.56, y: 0.5),
+                                                  mapMiles: 100, mph: 3))
+        XCTAssertEqual(walking.seaMiles, 12, accuracy: 1)
+        XCTAssertEqual(walking.hours, walking.seaMiles / MapRoute.shipMph, accuracy: 0.01)
+        let riding = try XCTUnwrap(terrain.route(from: MapPoint(x: 0.44, y: 0.5), to: MapPoint(x: 0.56, y: 0.5),
+                                                 mapMiles: 100, mph: 5))
+        XCTAssertEqual(riding.hours, walking.hours, accuracy: 0.01)
+    }
+
+    func testOneDockAloneIsNoWayOver() throws {
+        var drawing = try strait(docks: false)
+        try drawing.place(.builtIn(.dock, style: 0), size: .medium, at: MapPoint(x: 0.44, y: 0.5))
+        XCTAssertNil(MapTerrainMap(drawing: drawing, aspect: square)
+            .route(from: MapPoint(x: 0.2, y: 0.5), to: MapPoint(x: 0.8, y: 0.5), mapMiles: 100, mph: 3),
+                     "a ship can only put the party ashore at another dock")
+    }
+
+    func testTheShipIsTakenOnlyWhenItIsQuicker() throws {
+        let terrain = MapTerrainMap(drawing: try strait(bridge: true), aspect: square)
+        // On foot the long walk round by the bridge is far slower than sailing across.
+        let walking = try XCTUnwrap(terrain.route(from: MapPoint(x: 0.2, y: 0.5), to: MapPoint(x: 0.8, y: 0.5),
+                                                  mapMiles: 100, mph: 3))
+        XCTAssertTrue(walking.goesBySea)
+        // A fast rider (40 mph) gets round by the bridge sooner than a 4 mph ship gets across.
+        let galloping = try XCTUnwrap(terrain.route(from: MapPoint(x: 0.2, y: 0.5), to: MapPoint(x: 0.8, y: 0.5),
+                                                    mapMiles: 100, mph: 40))
+        XCTAssertFalse(galloping.goesBySea)
+        XCTAssertTrue(galloping.points.contains { $0.y > 0.85 }, "by way of the bridge")
+    }
+
     func testADiagonalRiverCantBeSlippedThrough() {
         var drawing = MapDrawing()
         drawing.addStroke(straight(.river, from: (0, 0), to: (1, 1)))
