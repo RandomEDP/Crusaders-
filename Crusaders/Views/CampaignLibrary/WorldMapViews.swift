@@ -1,6 +1,7 @@
 import SwiftUI
 import PhotosUI
 import UIKit
+import UniformTypeIdentifiers
 import CrusadersKit
 
 /// Shrinks a map photo to a JPEG that fits `MapPictureLimits`, keeping it big enough to read place names.
@@ -48,6 +49,8 @@ struct WorldMapsView: View {
 
     @State private var newTitle = ""
     @State private var errorMessage: String?
+    @State private var isPickingFile = false
+    @State private var openedTitle: String?
 
     var body: some View {
         let maps = model.maps(of: owner).maps
@@ -64,8 +67,16 @@ struct WorldMapsView: View {
                         .disabled(newTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .accessibilityIdentifier("maps.add")
                 }
+                Button("Open a saved map file", systemImage: "folder") { isPickingFile = true }
+                    .accessibilityIdentifier("maps.openFile")
+                if let openedTitle {
+                    Label("Opened \u{201C}\(openedTitle)\u{201D}.", systemImage: "checkmark.circle")
+                        .font(.serif(.footnote))
+                        .foregroundStyle(Theme.inkSoft)
+                        .accessibilityIdentifier("maps.opened")
+                }
                 if let errorMessage {
-                    Text(errorMessage).foregroundStyle(Theme.crimson)
+                    Text(errorMessage).foregroundStyle(Theme.crimson).accessibilityIdentifier("maps.error")
                 }
             } footer: {
                 Text(footer)
@@ -99,13 +110,33 @@ struct WorldMapsView: View {
         }
         .navigationTitle("Maps")
         .parchmentScreen()
+        // A map saved to the phone with "Save to phone" comes back here, ready to edit again.
+        .fileImporter(isPresented: $isPickingFile, allowedContentTypes: [.crusadersMap]) { result in
+            switch result {
+            case .success(let url): openFile(url)
+            case .failure(let error): errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func openFile(_ url: URL) {
+        do {
+            let file = try model.readMapFile(at: url)
+            let map = try model.addSavedMap(file, to: owner)
+            openedTitle = map.title
+            errorMessage = nil
+        } catch {
+            openedTitle = nil
+            errorMessage = error.localizedDescription
+        }
     }
 
     private var footer: String {
         switch owner {
-        case .character: return "Add a photo of a map and pin the kingdoms and settlements you learn about."
+        case .character:
+            return "Add a photo of a map and pin the kingdoms and settlements you learn about. Save maps to your phone to free up room."
         case .dungeonMaster:
-            return "Build your world's maps or add a picture of one, and pin its kingdoms and settlements. Only you can see them."
+            return "Build your world's maps or add a picture of one, and pin its kingdoms and settlements. Only you can see them. Save maps to your phone to free up room."
         }
     }
 
@@ -155,6 +186,7 @@ struct MapThumbnail: View {
 /// One map: its picture with pins, and its kingdoms and settlements.
 struct WorldMapDetailView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
     let owner: MapOwner
     let mapID: UUID
 
@@ -164,6 +196,8 @@ struct WorldMapDetailView: View {
     @State private var showingFullMap = false
     @State private var showingBuilder = false
     @State private var showingMeasure = false
+    @State private var showingSave = false
+    @State private var deleteWhenSaveCloses = false
     @State private var newTitle = ""
     @State private var errorMessage: String?
     @State private var isWorking = false
@@ -221,6 +255,8 @@ struct WorldMapDetailView: View {
                         Button("Remove picture", systemImage: "trash", role: .destructive) { setPicture(nil) }
                             .accessibilityIdentifier("map.removePicture")
                     }
+                    Button("Save to phone", systemImage: "square.and.arrow.down") { showingSave = true }
+                        .accessibilityIdentifier("map.save")
                     if isWorking { ProgressView() }
                     if let errorMessage {
                         Text(errorMessage).foregroundStyle(Theme.crimson).accessibilityIdentifier("map.error")
@@ -297,6 +333,16 @@ struct WorldMapDetailView: View {
             }
             .fullScreenCover(isPresented: $showingMeasure) {
                 MapMeasureView(map: map, shelf: model.mapAssetShelf)
+            }
+            .sheet(isPresented: $showingSave, onDismiss: {
+                // "Delete it from the app" on the save sheet: delete, then back to the list of maps.
+                guard deleteWhenSaveCloses else { return }
+                deleteWhenSaveCloses = false
+                try? model.updateMaps(of: owner) { $0.deleteMap(mapID) }
+                dismiss()
+            }) {
+                MapSaveSheet(owner: owner, mapID: mapID) { deleteWhenSaveCloses = true }
+                    .dialogHost()
             }
         } else {
             ContentUnavailableView("Map not found", systemImage: "map")

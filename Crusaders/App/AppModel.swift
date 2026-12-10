@@ -54,6 +54,8 @@ final class AppModel {
     var pendingImport: PendingSheetImport?
     /// Set when a picked or shared PDF couldn't be read.
     var importProblem: String?
+    /// A saved map file opened from Files, waiting for the user to pick which library it goes in (AppModel+MapFiles).
+    var pendingMapFile: PendingMapFile?
 
     init(
         roster: CharacterRoster = CharacterRoster(),
