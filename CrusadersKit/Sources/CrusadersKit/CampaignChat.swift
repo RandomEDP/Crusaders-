@@ -131,7 +131,8 @@ extension Campaign {
     /// A player who has left still has what they said in the party chat shown to the table, so the history
     /// doesn't lose half a conversation. They can't send anything new (see `CampaignChat.send`).
     public func allows(_ message: ChatMessage) -> Bool {
-        if message.channel == .party, !message.isNarration, role(of: message.senderID) == nil,
+        // A player who left keeps their old party messages, but only plain ones: a map card is the DM's alone.
+        if message.channel == .party, !message.isNarration, message.sharedMap == nil, role(of: message.senderID) == nil,
            wasPlayer(message.senderID) { return true }
         guard canUse(message.channel, memberID: message.senderID) else { return false }
         if message.sharedMap != nil, message.senderID != dungeonMaster.id { return false }

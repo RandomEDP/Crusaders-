@@ -105,9 +105,15 @@ extension CreatureFeature {
 
 extension Creature {
     /// Everything in its stat block with limited uses: traits, actions, bonus actions, reactions, then legendary
-    /// actions.
+    /// actions. Uses are counted by name, so a name used twice (ignoring case, e.g. a "Charge" trait and a
+    /// "charge" action) is listed once, as `feature(named:)` finds it.
     public var limitedFeatures: [CreatureFeature] {
-        allFeatures.filter { $0.limitedUses != nil && !$0.name.trimmed.isEmpty }
+        var seen = Set<String>()
+        return allFeatures.compactMap { feature in
+            let key = FeatureUses.key(feature.name)
+            guard feature.limitedUses != nil, !key.isEmpty, seen.insert(key).inserted else { return nil }
+            return self.feature(named: feature.name).flatMap { $0.limitedUses == nil ? nil : $0 } ?? feature
+        }
     }
 
     /// Every part of its stat block in the order it's printed.

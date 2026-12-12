@@ -88,9 +88,16 @@ public struct SoundCue: Hashable, Sendable {
 
     /// "Damage: 7 piercing (1d8: [4] + 3)" → .piercing. With `anyWord`, the first damage type anywhere in the line.
     private static func damageType(in line: String, anyWord: Bool = false) -> DamageType? {
-        let words = line.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init)
         if anyWord {
-            return words.lazy.compactMap { DamageType(rawValue: $0) }.first { $0 != .none }
+            // A type written straight after a number or dice ("1d10 Acid", "2d6 rock") is the damage. Otherwise only
+            // the 5e types count: Crusaders' own (aqua, botanic, demonic, divine, rock, wind) are everyday words, so
+            // "calls on divine power" or "a gust of wind" mustn't pick their damage sound.
+            let tokens = line.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+            for (previous, word) in zip(tokens, tokens.dropFirst()) {
+                guard previous.first?.isNumber == true, let type = DamageType(rawValue: word), type != .none else { continue }
+                return type
+            }
+            return tokens.lazy.compactMap { DamageType(rawValue: $0) }.first { DamageType.rules.contains($0) }
         }
         // The word after the total.
         guard let colon = line.firstIndex(of: ":") else { return nil }
