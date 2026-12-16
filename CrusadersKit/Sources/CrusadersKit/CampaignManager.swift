@@ -654,9 +654,23 @@ public final class CampaignManager {
     /// Fetches the latest of one campaign, e.g. every few seconds while a fight is on. Problems are ignored:
     /// the saved copy stays and the next try may work.
     public func refresh(code: String) async {
-        guard book.contains(code: code),
-              let latest = try? await directory.campaign(forJoinCode: code) else { return }
+        guard book.contains(code: code) else { return }
+        let fetched: Campaign?
+        do {
+            fetched = try await directory.campaign(forJoinCode: code)
+        } catch {
+            return
+        }
         guard let saved = book.campaign(code: code) else { return }
+        guard let latest = fetched else {
+            // Its DM deleted it while a player had it open: it leaves this phone, as on the campaign list.
+            if role(in: saved) == .player {
+                book.leave(code: code)
+                endedCampaigns.append(saved.name)
+                persist()
+            }
+            return
+        }
         // A fetch that started before one of our own saves can land after it: keep what this phone already has,
         // and still take everything new from the other phones.
         let merged = merging(latest, into: saved)

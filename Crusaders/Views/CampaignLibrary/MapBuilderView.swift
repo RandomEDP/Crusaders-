@@ -85,20 +85,31 @@ struct MapBuilderView: View {
     /// Where the last one-finger slide of the map (Map tool) was, in canvas points.
     @State private var lastPan: CGPoint?
 
+    /// What the builder opened with, to tell whether anything changed.
+    private let start: MapBuilderSettings
+
     init(owner: MapOwner, map: WorldMap) {
         self.owner = owner
         self.map = map
-        _session = State(initialValue: MapDrawingSession(drawing: map.drawing ?? MapDrawing()))
-        _background = State(initialValue: map.background ?? (map.picture == nil ? .parchment : nil))
-        _scaleMiles = State(initialValue: map.scaleMiles ?? MapScale.defaultMiles)
+        let start = MapBuilderSettings(map: map)
+        self.start = start
+        _session = State(initialValue: MapDrawingSession(drawing: start.drawing))
+        _background = State(initialValue: start.background)
+        _scaleMiles = State(initialValue: start.scaleMiles)
     }
 
     private var assetSet: MapAssetSet { MapScale.assetSet(forMiles: scaleMiles) }
     private var mapAspect: Double {
         map.aspect(pictureAspect: map.picture.flatMap(UIImage.init(data:)).map { Double($0.size.width / max(1, $0.size.height)) })
     }
+    /// Compared with what the builder opened with (not the saved map, whose missing background and scale the
+    /// builder fills in), plus a name typed for the selected asset that isn't on it yet.
     private var hasChanges: Bool {
-        session.drawing != (map.drawing ?? MapDrawing()) || background != map.background || scaleMiles != map.scaleMiles
+        let now = MapBuilderSettings(background: background, scaleMiles: scaleMiles, drawing: session.drawing)
+        let typedName = selectedID.flatMap { session.drawing.asset(id: $0) }.map {
+            $0.name != nameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        } ?? false
+        return now != start || typedName
     }
 
     var body: some View {

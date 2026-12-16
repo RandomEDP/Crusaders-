@@ -45,3 +45,26 @@ public enum MapScreenLayout {
         return (fittedWidth, fittedWidth / aspect)
     }
 }
+
+/// What the map builder edits besides the drawing's undo history: the background, the scale and the drawing.
+/// The builder keeps the values it opened with, so Cancel only asks "Throw away your changes?" when something
+/// really changed (a new map opens on parchment at the default scale, which isn't a change).
+public struct MapBuilderSettings: Hashable, Sendable {
+    public var background: MapBackground?
+    public var scaleMiles: Double
+    public var drawing: MapDrawing
+
+    public init(background: MapBackground?, scaleMiles: Double, drawing: MapDrawing) {
+        self.background = background
+        self.scaleMiles = scaleMiles
+        self.drawing = drawing
+    }
+
+    /// What the builder shows for a map when it opens: its own background (parchment when it has neither a
+    /// background nor a picture), its scale (a kingdom when it has none) and its drawing.
+    public init(map: WorldMap) {
+        self.init(background: map.background ?? (map.picture == nil ? .parchment : nil),
+                  scaleMiles: map.scaleMiles ?? MapScale.defaultMiles,
+                  drawing: map.drawing ?? MapDrawing())
+    }
+}
