@@ -48,6 +48,15 @@ final class AppModel {
     var battleChatChannels: [String: String] = [:]
     /// The last creature roll on each campaign's battle screen, until the DM shares or clears it.
     var battleRolls: [String: String] = [:]
+    /// What the last creature roll on each campaign's battle screen did to its target, for the Deal damage button.
+    var battleRollTargets: [String: TargetedRollDamage] = [:]
+    /// Campaigns whose last creature roll was already described in the party chat (words only), so it isn't shared again.
+    var battleRollsPosted: Set<String> = []
+    /// Normal, advantage or disadvantage for each combatant's rolls (by combatant id), once the DM picks one. Until then
+    /// its rolls follow what its status effects suggest.
+    var battleRollModes: [String: RollMode] = [:]
+    /// Who each combatant last attacked (by combatant id), offered first next time.
+    var lastAttackTargets: [String: String] = [:]
     /// Fights the user has already been asked to roll initiative for, so the prompt shows once.
     var initiativePrompted: Set<UUID> = []
     /// A D&D Beyond sheet that was read and is waiting on the review screen.

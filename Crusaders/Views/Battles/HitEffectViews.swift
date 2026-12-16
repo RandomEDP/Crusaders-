@@ -149,7 +149,7 @@ struct HitEffectSheet: View {
                                                                      savePassed: passed, inCampaign: code,
                                                                      library: model.creatureLibrary.catalog,
                                                                      roller: model.diceRoller)
-                model.battleRolls[code] = [saveText, result.message].compactMap { $0 }.joined(separator: "\n")
+                model.showBattleRoll([saveText, result.message].compactMap { $0 }.joined(separator: "\n"), inCampaign: code)
                 dismiss()
             } catch {
                 errorMessage = error.localizedDescription

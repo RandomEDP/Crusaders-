@@ -1,6 +1,17 @@
 import SwiftUI
 import CrusadersKit
 
+extension RollMode {
+    /// For the Normal / Advantage / Disadvantage switch.
+    var pickerTitle: String {
+        switch self {
+        case .normal: return "Normal"
+        case .advantage: return "Advantage"
+        case .disadvantage: return "Disadvantage"
+        }
+    }
+}
+
 extension View {
     /// One row of a creature's drop-down: indented and tinted, so the rows under the creature read as one block.
     func dropDownRow() -> some View {
@@ -33,6 +44,8 @@ struct CreatureDropDown: View {
     /// False on a player's phone for an ally the DM handed them: they see its status effects but only the DM
     /// gives or removes them.
     var managesConditions = true
+    /// Opens the DM's "Modify for this fight" form for this creature. Nil hides the button.
+    var modifyCreature: ((BattleCreature) -> Void)?
 
     @Environment(AppModel.self) private var model
     @Environment(\.dialogs) private var dialogs
@@ -47,17 +60,29 @@ struct CreatureDropDown: View {
         if let lastRoll = model.battleRolls[code] {
             rollBox(lastRoll).dropDownRow()
         }
+        if let modifyCreature, combatant.mount == nil {
+            modifyRow(creature, open: modifyCreature).dropDownRow()
+        }
         if let creature {
-            let multiattacks = creature.multiattacks
-            let attacks = creature.attackOptions
+            let multiattacks = creature.multiattacks.map { battleCreature.adjusting($0) }
+            let attacks = creature.attackOptions.map { battleCreature.adjusting($0) }
             Text("Actions").font(.serifBold(.subheadline)).dropDownRow()
+            modePicker.dropDownRow()
             ForEach(multiattacks) { multiattack in
                 let limited = limitedFeature(multiattack.name, in: creature)
                 actionButton(name: multiattack.name,
                              detail: [multiattack.summary, usesText(limited)].compactMap { $0 }.joined(separator: " · "),
                              badge: "× \(multiattack.attacks.count)", identifier: "battle.multiattack.\(multiattack.name)",
                              usedUp: isUsedUp(limited)) {
-                    chooseHowToMultiattack(multiattack, spending: limited)
+                    startAttack(multiattack.attacks, multiattack: multiattack.name,
+                                modes: Array(repeating: mode, count: multiattack.attacks.count), spending: limited)
+                }
+                .contextMenu {
+                    if multiattack.attacks.count > 1 {
+                        Button("Choose a mode for each attack", systemImage: "list.number") {
+                            askEachMode(multiattack, chosen: [], spending: limited)
+                        }
+                    }
                 }
                 .dropDownRow()
             }
@@ -69,7 +94,7 @@ struct CreatureDropDown: View {
                              badge: attack.attackBonus.map(AbilityScores.signed) ?? attack.saveText ?? "",
                              identifier: "battle.attack.\(attack.name)",
                              usedUp: isUsedUp(limited)) {
-                    chooseHowToAttack(attack, spending: limited)
+                    startAttack([attack], multiattack: nil, modes: [mode], spending: limited)
                 }
                 .dropDownRow()
                 if let effect = creature.feature(named: attack.name)?.hitEffect {
@@ -90,7 +115,7 @@ struct CreatureDropDown: View {
             Text("Saving throws").font(.serifBold(.subheadline)).dropDownRow()
             SavingThrowButtons(saves: creature.savingThrowOptions, identifierPrefix: "battle.save",
                                isDisabled: combatant.isDefeated) { save in
-                chooseHowToSave(save)
+                rollSave(save)
             }
             .dropDownRow()
             DisclosureGroup("Stat block") {
@@ -106,7 +131,7 @@ struct CreatureDropDown: View {
                 .foregroundStyle(Theme.inkSoft)
                 .dropDownRow()
         }
-        Text("Rolls stay on your phone unless you share them.")
+        Text("Rolls with no target stay on your phone unless you share them. Rolls at a target are described in the party chat, in words only.")
             .font(.serif(.caption))
             .foregroundStyle(Theme.inkSoft)
             .dropDownRow()
@@ -276,16 +301,33 @@ struct CreatureDropDown: View {
             Text(lastRoll)
                 .font(.serif(.subheadline))
                 .accessibilityIdentifier("battle.lastRoll")
-            HStack {
+            if let damage = model.battleRollTargets[code], isDM {
                 Button {
-                    Task { await share(lastRoll) }
+                    Task { await deal(damage) }
                 } label: {
-                    Label("Share in party chat", systemImage: "bubble.left")
+                    Label("Deal \(damage.amount) damage to \(damage.target.name)", systemImage: "burst")
                 }
-                .disabled(isSharing)
-                .accessibilityIdentifier("battle.shareRoll")
+                .buttonStyle(.bordered)
+                .font(.serif(.subheadline))
+                .disabled(isWorking)
+                .accessibilityIdentifier("battle.dealRollDamage")
+            }
+            HStack {
+                if model.battleRollsPosted.contains(code) {
+                    Label("Described in party chat", systemImage: "checkmark.bubble")
+                        .foregroundStyle(Theme.inkSoft)
+                        .accessibilityIdentifier("battle.rollPosted")
+                } else {
+                    Button {
+                        Task { await share(lastRoll) }
+                    } label: {
+                        Label("Share in party chat", systemImage: "bubble.left")
+                    }
+                    .disabled(isSharing)
+                    .accessibilityIdentifier("battle.shareRoll")
+                }
                 Spacer()
-                Button("Clear") { model.battleRolls[code] = nil }
+                Button("Clear") { model.clearBattleRoll(inCampaign: code) }
                     .accessibilityIdentifier("battle.clearRoll")
             }
             .buttonStyle(.borderless)
@@ -303,8 +345,42 @@ struct CreatureDropDown: View {
         if let problem = outcome.problem {
             errorMessage = problem
         } else {
-            model.battleRolls[code] = nil
+            model.clearBattleRoll(inCampaign: code)
             errorMessage = nil
+        }
+    }
+
+    private func deal(_ damage: TargetedRollDamage) async {
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            try await model.dealDamage(damage, inCampaign: code)
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    // MARK: Modify for this fight
+
+    private func modifyRow(_ creature: Creature?, open: @escaping (BattleCreature) -> Void) -> some View {
+        let changes = battleCreature.changes(from: creature)
+        return HStack(alignment: .firstTextBaseline) {
+            if !changes.isEmpty {
+                Text("Changed for this fight: " + changes.joined(separator: ", "))
+                    .font(.serif(.caption))
+                    .foregroundStyle(Theme.inkSoft)
+                    .accessibilityIdentifier("battle.creatureChanges")
+            }
+            Spacer(minLength: 8)
+            Button {
+                open(battleCreature)
+            } label: {
+                Label("Modify", systemImage: "slider.horizontal.3").font(.serif(.subheadline))
+            }
+            .buttonStyle(.bordered)
+            .accessibilityHint("Change its name, AC, hit points, to-hit or damage for this fight only")
+            .accessibilityIdentifier("battle.modifyCreature")
         }
     }
 
@@ -491,105 +567,146 @@ struct CreatureDropDown: View {
         .accessibilityIdentifier(identifier)
     }
 
-    /// The modes in the order to offer them: the one its status effects suggest first.
-    private var modesSuggestedFirst: [RollMode] {
-        let suggested = combatant.attackMode
-        return [suggested] + RollMode.allCases.filter { $0 != suggested }
-    }
+    /// The mode its rolls use: the one the DM picked for it, else what its status effects suggest.
+    private var mode: RollMode { model.rollMode(for: combatant) }
 
-    /// e.g. "Poisoned: disadvantage is suggested."
-    private var suggestion: String? {
-        guard let reason = combatant.attackModeReason else { return nil }
-        return "\(reason): \(combatant.attackMode == .advantage ? "advantage" : "disadvantage") is suggested."
-    }
-
-    private func chooseHowToAttack(_ attack: AttackOption, spending limited: CreatureFeature? = nil) {
-        guard attack.attackBonus != nil else {
-            roll(attack, mode: .normal, spending: limited)
-            return
-        }
-        let suggested = combatant.attackMode
-        dialogs.present(ThemedDialog(
-            title: "\(combatant.name): \(attack.name)",
-            message: suggestion,
-            systemImage: "dice",
-            buttons: modesSuggestedFirst.map { mode in
-                DialogButton(title: mode.title, systemImage: mode.systemImage,
-                             role: mode == suggested ? .primary : .standard,
-                             identifier: "battle.attackMode.\(mode.rawValue)") {
-                    roll(attack, mode: mode, spending: limited)
+    /// Normal / Advantage / Disadvantage for its rolls. It starts on what its status effects suggest and stays where
+    /// the DM puts it for the rest of the fight, so tapping an attack rolls straight away.
+    private var modePicker: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Picker("Roll with", selection: Binding(get: { mode }, set: { model.battleRollModes[combatant.id] = $0 })) {
+                ForEach(RollMode.allCases, id: \.self) { mode in
+                    Text(mode.pickerTitle).tag(mode)
                 }
-            },
-            identifier: "battle.attackDialog"
-        ))
-    }
-
-    private func roll(_ attack: AttackOption, mode: RollMode, spending limited: CreatureFeature? = nil) {
-        let name = combatant.name
-        Task {
-            let title = mode == .normal ? "\(name): \(attack.name)" : "\(name): \(attack.name), \(mode.shortTitle)"
-            guard let choice = await dialogs.rollDice(title, dice: model.creatureAttackDice(attack, mode: mode)) else { return }
-            model.battleRolls[code] = model.rollCreatureAttack(attack, by: name, mode: mode, roller: choice.roller)
-            await spend(limited)
-        }
-    }
-
-    /// Normal, advantage or disadvantage, then the real-dice-or-app prompt, then the save's total.
-    private func chooseHowToSave(_ save: CreatureSave) {
-        let name = combatant.name
-        // Its conditions may decide the save: stunned creatures fail Dexterity saves, restrained ones roll with disadvantage.
-        let suggested = combatant.suggestedSaveMode(save.ability)
-        let label = "\(save.label)\(save.isProficient ? " (proficient)" : "")"
-        dialogs.present(ThemedDialog(
-            title: "\(name): \(save.ability.name) save",
-            message: combatant.savingThrowNote(save.ability).map { "\(label)\n\($0)" } ?? label,
-            systemImage: "shield",
-            buttons: ([suggested] + RollMode.allCases.filter { $0 != suggested }).map { mode in
-                DialogButton(title: mode.title, systemImage: mode.systemImage,
-                             role: mode == suggested ? .primary : .standard,
-                             identifier: "battle.saveMode.\(mode.rawValue)") {
-                    Task {
-                        let title = mode == .normal ? "\(name): \(save.ability.name) save"
-                            : "\(name): \(save.ability.name) save, \(mode.shortTitle)"
-                        guard let choice = await dialogs.rollDice(title, dice: model.creatureSaveDice(save, mode: mode)) else { return }
-                        model.battleRolls[code] = model.rollCreatureSave(save, by: name, mode: mode, roller: choice.roller)
-                    }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("battle.rollMode")
+            if let picked = model.battleRollModes[combatant.id], picked != combatant.attackMode {
+                Button("Back to what its status effects suggest") {
+                    model.battleRollModes[combatant.id] = nil
                 }
-            },
-            identifier: "battle.saveDialog"
-        ))
-    }
-
-    /// Advantage or disadvantage for every attack at once, or one at a time.
-    private func chooseHowToMultiattack(_ multiattack: CreatureMultiattack, spending limited: CreatureFeature? = nil) {
-        let suggested = combatant.attackMode
-        var buttons = modesSuggestedFirst.map { mode in
-            DialogButton(title: Self.allTitle(mode), systemImage: mode.systemImage,
-                         role: mode == suggested ? .primary : .standard,
-                         identifier: "battle.multiattackMode.\(mode.rawValue)") {
-                rollMultiattack(multiattack, modes: Array(repeating: mode, count: multiattack.attacks.count), spending: limited)
+                .buttonStyle(.borderless)
+                .font(.serif(.caption))
+                .accessibilityIdentifier("battle.rollModeReset")
             }
         }
-        if multiattack.attacks.count > 1 {
-            buttons.append(DialogButton(title: "Choose for each attack", systemImage: "list.number",
-                                        identifier: "battle.multiattackMode.each") {
-                askEachMode(multiattack, chosen: [], spending: limited)
-            })
+    }
+
+    /// Asks who it attacks (or no target), then rolls. Attacks that only force a saving throw have nothing to hit, so
+    /// they roll straight away with no target.
+    private func startAttack(_ attacks: [AttackOption], multiattack: String?, modes: [RollMode],
+                             spending limited: CreatureFeature?) {
+        guard attacks.contains(where: { $0.attackBonus != nil }) else {
+            roll(attacks, multiattack: multiattack, modes: modes, at: nil, spending: limited)
+            return
         }
+        let targets = model.attackTargets(for: combatant, inCampaign: code)
+        let attackName = multiattack ?? attacks.first?.name ?? "Attack"
+        var buttons = targets.enumerated().map { index, target in
+            DialogButton(title: target.name,
+                         systemImage: target.kind.isPlayer ? "person.fill" : (target.isEnemy ? "flame" : "shield"),
+                         role: index == 0 ? .primary : .standard,
+                         identifier: "battle.target.\(target.name)") {
+                model.lastAttackTargets[combatant.id] = target.id
+                roll(attacks, multiattack: multiattack, modes: modes, at: target, spending: limited)
+            }
+        }
+        buttons.append(DialogButton(title: "No target", systemImage: "scope", identifier: "battle.target.none") {
+            roll(attacks, multiattack: multiattack, modes: modes, at: nil, spending: limited)
+        })
+        let modeNote = modes.first(where: { $0 != .normal }).map { "Rolling \($0.shortTitle)." }
         dialogs.present(ThemedDialog(
-            title: "\(combatant.name): \(multiattack.name)",
-            message: [multiattack.summary, suggestion].compactMap { $0 }.joined(separator: "\n"),
-            systemImage: "dice",
+            title: "\(combatant.name): \(attackName)",
+            message: ["Who does it attack?", modeNote].compactMap { $0 }.joined(separator: " "),
+            systemImage: "scope",
             buttons: buttons,
-            identifier: "battle.multiattackDialog"
+            identifier: "battle.targetDialog"
         ))
     }
 
-    /// Asks for the next attack's mode, then the next, then rolls them all.
+    /// The real-dice-or-app prompt (unless "Always roll in the app" is on), then the roll. At a target, hit or miss
+    /// comes from its AC (the DM is asked when a player's AC isn't known), the party chat gets the words and the DM's
+    /// box the numbers.
+    private func roll(_ attacks: [AttackOption], multiattack: String?, modes: [RollMode], at target: AttackTarget?,
+                      spending limited: CreatureFeature?) {
+        let name = combatant.name
+        let modeTitle = modes.count == 1 && modes[0] != .normal ? ", \(modes[0].shortTitle)" : ""
+        let title = "\(name): \(multiattack ?? attacks.first?.name ?? "Attack")\(modeTitle)"
+        Task {
+            guard let choice = await dialogs.rollDice(title, dice: model.attacksDice(attacks, modes: modes)) else { return }
+            let atTable = choice.roller?.isAtTable ?? false
+            let results = model.rollAttacks(attacks, modes: modes, roller: choice.roller)
+            await spend(limited)
+            guard let target else {
+                model.showBattleRoll(model.untargetedText(results, by: name, multiattack: multiattack, atTable: atTable),
+                                     inCampaign: code)
+                return
+            }
+            var calls: [Bool] = []
+            if target.armorClass == nil {
+                for result in results {
+                    guard let toHit = result.toHit, !toHit.isCritical, !toHit.isFumble else {
+                        if result.toHit != nil { calls.append(result.toHit?.isCritical == true) }
+                        continue
+                    }
+                    guard let hits = await askWhetherItHits(result, target: target) else { return }
+                    calls.append(hits)
+                }
+            }
+            let report = model.describeAttacks(results, by: name, multiattack: multiattack, at: target, calledHits: calls,
+                                               atTable: atTable, showsArmorClass: isDM)
+            var posted = false
+            if let words = report.chatText {
+                let outcome = await model.shareInPartyChat(words, inCampaign: code)
+                errorMessage = outcome.problem
+                posted = outcome.problem == nil
+            }
+            model.showBattleRoll(report.text, inCampaign: code, posted: posted, damage: report.damage)
+        }
+    }
+
+    /// For a player whose phone hasn't told the app their AC: the DM says whether the roll hits.
+    private func askWhetherItHits(_ result: AttackResult, target: AttackTarget) async -> Bool? {
+        guard let toHit = result.toHit, let dialogs else { return nil }
+        return await withCheckedContinuation { continuation in
+            // Hit or Miss, nothing else: there's no Cancel, and tapping outside doesn't close it.
+            dialogs.present(ThemedDialog(
+                title: "Does it hit \(target.name)?",
+                message: "\(result.attack.name): \(toHit.total) to hit. The app doesn't know \(target.name)'s AC yet.",
+                systemImage: "shield",
+                buttons: [
+                    DialogButton(title: "Hit", systemImage: "checkmark", role: .primary, identifier: "battle.calledHit") {
+                        continuation.resume(returning: true)
+                    },
+                    DialogButton(title: "Miss", systemImage: "xmark", identifier: "battle.calledMiss") {
+                        continuation.resume(returning: false)
+                    },
+                ],
+                cancelTitle: nil,
+                identifier: "battle.hitDialog"
+            ))
+        }
+    }
+
+    /// A saving throw rolls straight away, with the mode the DM picked or what its conditions suggest.
+    private func rollSave(_ save: CreatureSave) {
+        let name = combatant.name
+        let mode = model.saveMode(for: combatant, ability: save.ability)
+        Task {
+            let title = mode == .normal ? "\(name): \(save.ability.name) save"
+                : "\(name): \(save.ability.name) save, \(mode.shortTitle)"
+            guard let choice = await dialogs.rollDice(title, dice: model.creatureSaveDice(save, mode: mode)) else { return }
+            var text = model.rollCreatureSave(save, by: name, mode: mode, roller: choice.roller)
+            if let note = combatant.savingThrowNote(save.ability) { text += "\n" + note }
+            model.showBattleRoll(text, inCampaign: code)
+        }
+    }
+
+    /// From the multiattack's long-press menu: a mode for each attack in turn, then the target.
     private func askEachMode(_ multiattack: CreatureMultiattack, chosen: [RollMode], spending limited: CreatureFeature? = nil) {
         let index = chosen.count
         guard index < multiattack.attacks.count else {
-            rollMultiattack(multiattack, modes: chosen, spending: limited)
+            startAttack(multiattack.attacks, multiattack: multiattack.name, modes: chosen, spending: limited)
             return
         }
         let attack = multiattack.attacks[index]
@@ -598,12 +715,12 @@ struct CreatureDropDown: View {
             askEachMode(multiattack, chosen: chosen + [.normal], spending: limited)
             return
         }
-        let suggested = combatant.attackMode
+        let suggested = mode
         dialogs.present(ThemedDialog(
             title: "Attack \(index + 1) of \(multiattack.attacks.count): \(attack.name)",
             message: suggestion,
             systemImage: "dice",
-            buttons: modesSuggestedFirst.map { mode in
+            buttons: ([suggested] + RollMode.allCases.filter { $0 != suggested }).map { mode in
                 DialogButton(title: mode.title, systemImage: mode.systemImage,
                              role: mode == suggested ? .primary : .standard,
                              identifier: "battle.attackMode.\(mode.rawValue)") {
@@ -614,23 +731,10 @@ struct CreatureDropDown: View {
         ))
     }
 
-    private func rollMultiattack(_ multiattack: CreatureMultiattack, modes: [RollMode], spending limited: CreatureFeature? = nil) {
-        let name = combatant.name
-        Task {
-            guard let choice = await dialogs.rollDice("\(name): \(multiattack.name)",
-                                                      dice: model.creatureMultiattackDice(multiattack, modes: modes)) else { return }
-            model.battleRolls[code] = model.rollCreatureMultiattack(multiattack, by: name, modes: modes, roller: choice.roller)
-            await spend(limited)
-        }
-    }
-
-    /// "Roll all", "All with advantage", "All with disadvantage".
-    static func allTitle(_ mode: RollMode) -> String {
-        switch mode {
-        case .normal: return "Roll all"
-        case .advantage: return "All with advantage"
-        case .disadvantage: return "All with disadvantage"
-        }
+    /// e.g. "Poisoned: disadvantage is suggested."
+    private var suggestion: String? {
+        guard let reason = combatant.attackModeReason else { return nil }
+        return "\(reason): \(combatant.attackMode == .advantage ? "advantage" : "disadvantage") is suggested."
     }
 }
 

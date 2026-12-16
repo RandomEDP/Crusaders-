@@ -179,6 +179,39 @@ extension CampaignManager {
                                              authorID: me.id, date: nextDate(campaign), note: note)], code: code)
     }
 
+    /// Changes a creature in a planned fight (its name, AC, hit points, to-hit and damage), e.g. tougher bandits
+    /// for a stronger party. It lasts for that fight each time it's run; the Library creature is never touched.
+    @discardableResult
+    public func modifyCreature(_ creature: BattleCreature, inEncounter encounterID: UUID, inFolder folderID: UUID,
+                               inCampaign code: String) async throws -> BattleFolder {
+        let checked = try creature.modified(name: creature.name, armorClass: creature.armorClass,
+                                            maxHitPoints: creature.maxHitPoints,
+                                            attackBonusChange: creature.attackBonusChange ?? 0,
+                                            damageBonusChange: creature.damageBonusChange ?? 0)
+        return try await updateBattleFolder(folderID, inCampaign: code) { folder in
+            guard let index = folder.encounters.firstIndex(where: { $0.id == encounterID }) else {
+                throw BattleError.encounterNotFound
+            }
+            try folder.encounters[index].replace(checked)
+        }
+    }
+
+    /// Changes a creature in the fight going on, from now until the fight ends. Extra max hit points are added to its
+    /// hit points too. The battle folder and the Library keep theirs.
+    @discardableResult
+    public func modifyFightCreature(_ creature: BattleCreature, inCampaign code: String) async throws -> Campaign {
+        let campaign = try requireDungeonMaster(code)
+        guard let fight = campaign.activeFight else { throw BattleError.noFight }
+        guard fight.start.creatures.contains(where: { $0.id == creature.id }) else { throw BattleError.notInFight }
+        let checked = try creature.modified(name: creature.name, armorClass: creature.armorClass,
+                                            maxHitPoints: creature.maxHitPoints,
+                                            attackBonusChange: creature.attackBonusChange ?? 0,
+                                            damageBonusChange: creature.damageBonusChange ?? 0)
+        return try await record([CombatEvent(playerID: "", kind: .creatureModified(fightID: fight.id, creature: checked),
+                                             authorID: me.id, date: nextDate(campaign),
+                                             note: "\(checked.name) was changed for this fight")], code: code)
+    }
+
     @discardableResult
     public func endFight(inCampaign code: String) async throws -> Campaign {
         let campaign = try requireDungeonMaster(code)

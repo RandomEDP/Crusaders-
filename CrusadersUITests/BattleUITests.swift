@@ -127,11 +127,12 @@ final class BattleUITests: XCTestCase {
         app.buttons["battle.nextTurn"].tap()
         waitForCorner(containing: "Goblin (now)")
 
-        // The goblin's turn: roll its scimitar in the app.
+        // The goblin's turn: one tap on its scimitar (no Normal / Advantage question), no target, rolled in the app.
         tapInMiddle(app.buttons["battle.attack.Scimitar"])
-        let normal = app.buttons["battle.attackMode.normal"]
-        XCTAssertTrue(normal.waitForExistence(timeout: 5))
-        normal.tap()
+        let noTarget = app.buttons["battle.target.none"]
+        XCTAssertTrue(noTarget.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["battle.target.Thorin"].exists, "the party is offered as targets")
+        noTarget.tap()
         let inApp = app.buttons["dice.inApp"]
         XCTAssertTrue(inApp.waitForExistence(timeout: 5))
         inApp.tap()
@@ -181,17 +182,28 @@ final class BattleUITests: XCTestCase {
         XCTAssertTrue(chip.waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["battle.attackModeNote"].exists)
 
+        // The switch above its actions follows the suggestion, so the attack rolls with disadvantage in one tap.
+        let modes = app.segmentedControls["battle.rollMode"]
+        scrollTo(modes)
+        XCTAssertTrue(modes.buttons["Disadvantage"].isSelected)
+        XCTAssertTrue(modes.buttons["Advantage"].exists, "advantage can still be picked")
+
+        // At Thorin: the app doesn't know his AC (his phone never reported it), so the DM calls it.
         tapInMiddle(app.buttons["battle.attack.Scimitar"])
-        let disadvantage = app.buttons["battle.attackMode.disadvantage"]
-        XCTAssertTrue(disadvantage.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["battle.attackMode.advantage"].exists, "advantage can still be picked")
-        disadvantage.tap()
+        let thorin = app.buttons["battle.target.Thorin"]
+        XCTAssertTrue(thorin.waitForExistence(timeout: 5))
+        thorin.tap()
         let inApp = app.buttons["dice.inApp"]
         XCTAssertTrue(inApp.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Goblin: Scimitar, with disadvantage"].exists)
         inApp.tap()
         let roll = app.staticTexts["battle.lastRoll"]
+        let calledHit = app.buttons["battle.calledHit"]
+        // A natural 20 or 1 decides it without asking.
+        if calledHit.waitForExistence(timeout: 5) { calledHit.tap() }
         XCTAssertTrue(roll.waitForExistence(timeout: 5))
         XCTAssertTrue(roll.label.contains("Goblin attacks with Scimitar"), roll.label)
+        XCTAssertTrue(roll.label.contains("Thorin"), roll.label)
 
         // Tapping the chip takes it off again.
         tapInMiddle(chip, upwards: true)
@@ -220,5 +232,82 @@ final class BattleUITests: XCTestCase {
         shortcut.tap()
         XCTAssertTrue(corner.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["battle.nextTurn"].exists)
+    }
+
+    func testTheDMModifiesAnAmbushersHitPointsForThatFightOnly() {
+        let folders = app.buttons["combat.battleFolders"]
+        scrollTo(folders)
+        folders.tap()
+        app.buttons["battles.newFolder"].tap()
+        enterName("Session 2")
+        let folder = app.buttons["battles.folder.Session 2"]
+        XCTAssertTrue(folder.waitForExistence(timeout: 5))
+        folder.tap()
+        app.buttons["battleFolder.newEncounter"].tap()
+        enterName("Bandits")
+        let add = app.buttons["battleFolder.addCreatures.Bandits"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.tap()
+        let search = app.searchField()
+        search.tap()
+        search.typeText("Goblin")
+        let goblin = app.buttons["creaturePicker.creature.goblin"]
+        XCTAssertTrue(goblin.waitForExistence(timeout: 5))
+        goblin.tap()
+        XCTAssertTrue(app.staticTexts["creaturePicker.added"].waitForExistence(timeout: 5))
+        app.buttons["creaturePicker.finish"].tap()
+
+        // The party is higher level: 10 more hit points for this goblin, in this fight only.
+        let modify = app.buttons["battleFolder.modifyCreature"]
+        XCTAssertTrue(modify.waitForExistence(timeout: 5))
+        modify.tap()
+        let plusTen = app.buttons["modifyCreature.plus10"]
+        XCTAssertTrue(plusTen.waitForExistence(timeout: 5))
+        plusTen.tap()
+        app.buttons["modifyCreature.save"].tap()
+        let creature = app.descendants(matching: .any)["battleFolder.creature"]
+        waitFor(creature, labelContaining: "17 HP")
+        XCTAssertTrue(creature.label.contains("Changed for this fight"), creature.label)
+
+        let start = app.buttons["battleFolder.start.Bandits"]
+        scrollTo(start)
+        start.tap()
+        let hp = app.staticTexts["battle.creatureHP"]
+        XCTAssertTrue(hp.waitForExistence(timeout: 8))
+        scrollTo(hp)
+        XCTAssertTrue(hp.label.contains("17 / 17 HP"), hp.label)
+
+        // And again mid-fight, from its drop-down.
+        tapInMiddle(app.buttons["battle.modifyCreature"])
+        let field = app.textFields["modifyCreature.hitPoints"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        app.buttons["modifyCreature.plus5"].tap()
+        app.buttons["modifyCreature.save"].tap()
+        waitFor(hp, labelContaining: "22 / 22 HP")
+    }
+
+    func testAlwaysRollInTheAppStopsTheDicePrompt() {
+        planAndStartAnAmbush()
+        XCTAssertTrue(corner.waitForExistence(timeout: 5))
+        waitForCorner(containing: "Goblin (now)")
+
+        tapInMiddle(app.buttons["battle.attack.Scimitar"])
+        let noTarget = app.buttons["battle.target.none"]
+        XCTAssertTrue(noTarget.waitForExistence(timeout: 5))
+        noTarget.tap()
+        let always = app.switches["dice.alwaysInApp"]
+        XCTAssertTrue(always.waitForExistence(timeout: 5))
+        app.setToggle(always, on: true)
+        app.buttons["dice.inApp"].tap()
+        let roll = app.staticTexts["battle.lastRoll"]
+        XCTAssertTrue(roll.waitForExistence(timeout: 5))
+
+        // The next roll goes straight into the box.
+        app.buttons["battle.clearRoll"].tap()
+        tapInMiddle(app.buttons["battle.attack.Scimitar"])
+        XCTAssertTrue(noTarget.waitForExistence(timeout: 5))
+        noTarget.tap()
+        XCTAssertTrue(roll.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["dice.inApp"].exists)
     }
 }

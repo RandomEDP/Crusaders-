@@ -6,6 +6,7 @@ import CrusadersKit
 /// with the section beside it. The selection lives in the model, so folding or unfolding keeps it.
 struct HomeView: View {
     @Environment(AppModel.self) private var model
+    @State private var showsSettings = false
 
     var body: some View {
         @Bindable var model = model
@@ -40,6 +41,18 @@ struct HomeView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        showsSettings = true
+                    } label: {
+                        Label("Settings", systemImage: "gearshape")
+                    }
+                    .accessibilityIdentifier("home.settings")
+                }
+            }
+            .sheet(isPresented: $showsSettings) {
+                SettingsSheet()
+                    .dialogHost()
             }
             .parchmentScreen()
         } detail: {
@@ -87,4 +100,37 @@ private struct HomeTile: View {
 
 #Preview {
     HomeView().environment(AppModel()).crusadersTheme()
+}
+
+/// The app's settings on this phone.
+struct SettingsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var settings = RollSettings.shared
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ThemedSection {
+                    Toggle(isOn: $settings.alwaysRollInApp) {
+                        Label("Always roll in the app", systemImage: "iphone")
+                    }
+                    .tint(Theme.crimson)
+                    .accessibilityIdentifier("settings.alwaysInApp")
+                } header: {
+                    Text("Dice")
+                } footer: {
+                    Text("On: every roll is made by the app straight away. Off: before each roll you're asked whether to roll in the app or with real dice.")
+                }
+            }
+            .navigationTitle("Settings")
+            .parchmentScreen()
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done", systemImage: "checkmark") { dismiss() }
+                        .accessibilityIdentifier("settings.done")
+                }
+            }
+        }
+    }
 }

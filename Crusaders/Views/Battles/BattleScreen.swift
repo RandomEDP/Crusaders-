@@ -22,6 +22,8 @@ struct BattleScreen: View {
     /// The creature the DM is picking a status effect for.
     @State private var conditionTarget: Combatant?
     @State private var hitEffect: PendingHitEffect?
+    /// The creature the DM is changing for this fight.
+    @State private var modifying: BattleCreature?
 
     /// A number the DM is about to type in.
     enum Entry: Identifiable {
@@ -75,6 +77,13 @@ struct BattleScreen: View {
         .sheet(item: $hitEffect) { pending in
             HitEffectSheet(code: code, pending: pending)
                 .dialogHost()
+        }
+        .sheet(item: $modifying) { creature in
+            ModifyCreatureSheet(creature: creature, library: model.creatureLibrary.catalog.creature(id: creature.creatureID),
+                                footer: "Only this fight changes, until it ends. Extra max hit points are added to its hit points now. The battle folder and Library > Creatures keep theirs.") { changed in
+                _ = try await model.campaigns.modifyFightCreature(changed, inCampaign: code)
+            }
+            .dialogHost()
         }
         .sheet(item: $playerAction) { action in
             CombatAmountSheet(action: action) { amount, type in
@@ -402,7 +411,7 @@ struct BattleScreen: View {
         if let creature = combatant.creature {
             CreatureDropDown(code: code, combatant: combatant, battleCreature: creature, round: fight.round,
                              entry: $entry, conditionTarget: $conditionTarget, hitEffect: $hitEffect,
-                             errorMessage: $errorMessage)
+                             errorMessage: $errorMessage, modifyCreature: { modifying = $0 })
         } else if let player = combatant.player {
             VStack(alignment: .leading, spacing: 10) {
                 Text(playerHealth(player, campaign: campaign))
