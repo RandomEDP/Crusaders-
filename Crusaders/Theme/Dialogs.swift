@@ -84,17 +84,25 @@ final class DialogPresenter {
 
     var current: Item? { items.first }
 
+    /// "Always roll in the app": when it's on, rolls skip the prompt.
+    let settings: RollSettings
+
+    init(settings: RollSettings = .shared) {
+        self.settings = settings
+    }
+
     func present(_ dialog: ThemedDialog) {
         items.append(.dialog(dialog))
     }
 
     /// Asks whether to roll in the app or with real dice, and walks through the real dice.
-    /// Returns nil when the player cancels. Actions that roll no dice return `.inApp` without asking.
+    /// Returns nil when the player cancels. Actions that roll no dice, and every roll while "Always roll in the app"
+    /// is on, return `.inApp` without asking.
     /// `dice` must only roll (it's run with stand-in numbers to find out what to ask for).
     func rollDice(_ title: String, dice: @escaping (DiceRoller) -> Void) async -> RollChoice? {
-        if TableRollSession.needsNoDice(dice) { return .inApp }
+        if settings.alwaysRollInApp || TableRollSession.needsNoDice(dice) { return .inApp }
         return await withCheckedContinuation { continuation in
-            let flow = DiceRollFlow(title: title, dice: dice)
+            let flow = DiceRollFlow(title: title, dice: dice, settings: settings)
             flow.onFinish = { [weak self, weak flow] choice in
                 if let flow { self?.items.removeAll { $0.id == flow.id } }
                 continuation.resume(returning: choice)
@@ -140,20 +148,28 @@ final class DiceRollFlow: Identifiable {
     /// What's typed in each box.
     var entries: [String] = []
 
+    /// Ticked on the prompt: rolling in the app turns on "Always roll in the app".
+    var remembersInApp = false
+
     private let dice: (DiceRoller) -> Void
     private let session: TableRollSession
+    private let settings: RollSettings?
     @ObservationIgnored var onFinish: ((RollChoice?) -> Void)?
     @ObservationIgnored private var finished = false
 
-    init(title: String, dice: @escaping (DiceRoller) -> Void) {
+    init(title: String, dice: @escaping (DiceRoller) -> Void, settings: RollSettings? = nil) {
         self.title = title
         self.dice = dice
+        self.settings = settings
         self.planned = TableRollSession.plannedRequests(for: dice)
         self.session = TableRollSession(dice)
         sync()
     }
 
-    func rollInApp() { finish(.inApp) }
+    func rollInApp() {
+        if remembersInApp { settings?.alwaysRollInApp = true }
+        finish(.inApp)
+    }
 
     func rollAtTable() {
         stage = .entering
@@ -530,6 +546,13 @@ private struct DiceRollCard: View {
                 }
                 .buttonStyle(ParchmentButtonStyle(kind: .primary))
                 .accessibilityIdentifier("dice.inApp")
+
+                Toggle(isOn: $flow.remembersInApp) {
+                    Text("Always roll in the app").font(.serif(.subheadline))
+                }
+                .tint(Theme.crimson)
+                .accessibilityHint("Stops asking before each roll. Turn it off again in Settings on the home screen.")
+                .accessibilityIdentifier("dice.alwaysInApp")
 
                 Button {
                     flow.rollAtTable()

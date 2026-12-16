@@ -280,7 +280,7 @@ extension Campaign {
              .turnPassed, .creatureHitPoints, .fightEnded,
              .creatureConditionAdded, .creatureConditionRemoved, .customConditionSaved, .customConditionDeleted,
              .mountInitiativeRolled, .ongoingDamageSaved, .ongoingDamageEnded, .allyControlGiven,
-             .creatureFeatureUsed, .creaturesRested:
+             .creatureFeatureUsed, .creaturesRested, .creatureModified:
             return true
         default:
             return false
@@ -371,6 +371,22 @@ extension Campaign {
                 conditions[creatureID, default: []].append(applied)
             case .creatureConditionRemoved(let id, let creatureID, let appliedID) where id == start?.fightID:
                 conditions[creatureID]?.removeAll { $0.id == appliedID }
+            case .creatureModified(let id, let changed) where id == start?.fightID:
+                guard var started = start, let index = started.creatures.firstIndex(where: { $0.id == changed.id }) else { break }
+                let old = started.creatures[index]
+                var updated = changed
+                updated.creatureID = old.creatureID
+                updated.creatureName = old.creatureName
+                updated.ally = old.ally
+                updated.maxHitPoints = Swift.max(1, changed.maxHitPoints)
+                started.creatures[index] = updated
+                start = started
+                // Extra max hit points are extra hit points now; fewer only bring it down to the new max.
+                // A defeated creature stays down.
+                if let now = hitPoints[changed.id], now > 0 {
+                    let extra = updated.maxHitPoints - old.maxHitPoints
+                    hitPoints[changed.id] = Swift.min(updated.maxHitPoints, extra > 0 ? now + extra : now)
+                }
             default:
                 break
             }

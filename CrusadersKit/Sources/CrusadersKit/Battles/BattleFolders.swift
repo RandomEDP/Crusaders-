@@ -23,6 +23,10 @@ public struct BattleCreature: Identifiable, Codable, Hashable, Sendable {
     /// True when it fights on the players' side (an NPC ally the DM brought along). Nil for the enemies, so
     /// folders saved before allies existed read as they were.
     public var ally: Bool?
+    /// Added to its attack rolls in this fight only, e.g. +2 for bandits facing a stronger party. Nil: as in the Library.
+    public var attackBonusChange: Int?
+    /// Added to the damage of its attacks in this fight only. Nil: as in the Library.
+    public var damageBonusChange: Int?
 
     public init(id: UUID = UUID(), creatureID: String, creatureName: String, name: String,
                 armorClass: Int, maxHitPoints: Int, initiativeBonus: Int, isAlly: Bool = false) {
@@ -44,6 +48,64 @@ public struct BattleCreature: Identifiable, Codable, Hashable, Sendable {
 
     /// Whether it fights on the players' side.
     public var isAlly: Bool { ally == true }
+}
+
+// MARK: - Changing a creature for one fight
+
+extension BattleCreature {
+    /// The armor classes, hit points and bonus changes the app accepts.
+    public static let armorClassRange = 1...40
+    public static let hitPointsRange = 1...9_999
+    public static let bonusChangeRange = -20...20
+
+    /// A copy with the DM's changes for this fight, e.g. more hit points for an ambush. The Library creature is
+    /// never touched. A zero change is stored as none.
+    public func modified(name: String, armorClass: Int, maxHitPoints: Int, attackBonusChange: Int,
+                         damageBonusChange: Int) throws -> BattleCreature {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw BattleError.emptyName }
+        guard Self.armorClassRange.contains(armorClass), Self.hitPointsRange.contains(maxHitPoints),
+              Self.bonusChangeRange.contains(attackBonusChange), Self.bonusChangeRange.contains(damageBonusChange) else {
+            throw BattleError.invalidCreatureChange
+        }
+        var copy = self
+        copy.name = trimmed
+        copy.armorClass = armorClass
+        copy.maxHitPoints = maxHitPoints
+        copy.attackBonusChange = attackBonusChange == 0 ? nil : attackBonusChange
+        copy.damageBonusChange = damageBonusChange == 0 ? nil : damageBonusChange
+        return copy
+    }
+
+    /// One of its attacks with this fight's to-hit and damage changes added.
+    public func adjusting(_ attack: AttackOption) -> AttackOption {
+        let toHit = attackBonusChange ?? 0
+        let damage = damageBonusChange ?? 0
+        guard toHit != 0 || damage != 0 else { return attack }
+        return AttackOption(id: attack.id, name: attack.name, attackBonus: attack.attackBonus.map { $0 + toHit },
+                            saveText: attack.saveText, damage: attack.damage.map { $0.addingBonus(damage) },
+                            damageType: attack.damageType, ammunition: attack.ammunition, notes: attack.notes,
+                            effect: attack.effect)
+    }
+
+    /// A multiattack with this fight's changes added to every attack in it.
+    public func adjusting(_ multiattack: CreatureMultiattack) -> CreatureMultiattack {
+        CreatureMultiattack(id: multiattack.id, name: multiattack.name, attacks: multiattack.attacks.map(adjusting))
+    }
+
+    /// What's different from the Library creature, e.g. ["AC 15 (was 13)", "30 HP (was 11)", "+2 to hit"].
+    /// Empty when nothing is. Without the Library creature, only the to-hit and damage changes.
+    public func changes(from library: Creature?) -> [String] {
+        var lines: [String] = []
+        if let library {
+            if name != creatureName && !Encounter.isAutoName(name, base: library.name) { lines.append("Renamed") }
+            if armorClass != library.armorClass { lines.append("AC \(armorClass) (was \(library.armorClass))") }
+            if maxHitPoints != max(1, library.hitPoints) { lines.append("\(maxHitPoints) HP (was \(library.hitPoints))") }
+        }
+        if let change = attackBonusChange { lines.append("\(AbilityScores.signed(change)) to hit") }
+        if let change = damageBonusChange { lines.append("\(AbilityScores.signed(change)) damage") }
+        return lines
+    }
 }
 
 /// One fight the DM has planned, e.g. "Goblin ambush" with 4 goblins and a wolf.
@@ -90,6 +152,22 @@ public struct Encounter: Identifiable, Codable, Hashable, Sendable {
 
     public mutating func remove(_ creatureID: UUID) {
         creatures.removeAll { $0.id == creatureID }
+    }
+
+    /// A creature with the DM's changes for this fight (see `BattleCreature.modified`). The Library is never touched.
+    public mutating func replace(_ creature: BattleCreature) throws {
+        guard let index = creatures.firstIndex(where: { $0.id == creature.id }) else { throw BattleError.notInFight }
+        var updated = creature
+        // Which Library creature it is and which side it's on don't change.
+        updated.creatureID = creatures[index].creatureID
+        updated.creatureName = creatures[index].creatureName
+        updated.ally = creatures[index].ally
+        creatures[index] = updated
+    }
+
+    /// Whether `name` is the Library name or one the app made from it, e.g. "Goblin 2".
+    static func isAutoName(_ name: String, base: String) -> Bool {
+        name == base || number(in: name, base: base) != nil
     }
 
     /// The number at the end of an auto-made name, e.g. 2 for "Goblin 2".
@@ -179,6 +257,8 @@ public enum BattleError: Error, Equatable, Sendable {
     case conditionNotFound
     /// An AC change from a condition is between -10 and +10.
     case invalidArmorClassChange
+    /// A creature changed for a fight needs AC 1 to 40, 1 to 9,999 hit points and bonus changes of −20 to +20.
+    case invalidCreatureChange
 }
 
 extension BattleError: LocalizedError {
@@ -197,6 +277,7 @@ extension BattleError: LocalizedError {
         case .conditionNameTaken: return "There's already a condition with that name."
         case .conditionNotFound: return "That condition no longer exists."
         case .invalidArmorClassChange: return "The AC change must be between −10 and +10."
+        case .invalidCreatureChange: return "AC must be 1 to 40, hit points 1 to 9,999, and to-hit and damage changes −20 to +20."
         }
     }
 }

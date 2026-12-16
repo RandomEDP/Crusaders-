@@ -121,6 +121,7 @@ struct BattleFolderView: View {
     @Environment(\.dialogs) private var dialogs
     @State private var naming: Naming?
     @State private var addingTo: AddingCreatures?
+    @State private var modifying: ModifyingCreature?
     @State private var showsFight = false
     @State private var isWorking = false
     @State private var errorMessage: String?
@@ -130,6 +131,13 @@ struct BattleFolderView: View {
         let encounter: Encounter
         let asAlly: Bool
         var id: String { "\(encounter.id.uuidString)-\(asAlly)" }
+    }
+
+    /// A creature in a planned fight the DM is changing.
+    struct ModifyingCreature: Identifiable {
+        let creature: BattleCreature
+        let encounterID: UUID
+        var id: UUID { creature.id }
     }
 
     enum Naming: Identifiable {
@@ -194,6 +202,15 @@ struct BattleFolderView: View {
                 CreaturePickerSheet(encounterName: adding.encounter.name, asAlly: adding.asAlly) { creature, count in
                     _ = try await model.campaigns.addCreature(creature, count: count, asAlly: adding.asAlly,
                                                           toEncounter: adding.encounter.id, inFolder: folderID, inCampaign: code)
+                }
+                .dialogHost()
+            }
+            .sheet(item: $modifying) { modifying in
+                ModifyCreatureSheet(creature: modifying.creature,
+                                    library: model.creatureLibrary.catalog.creature(id: modifying.creature.creatureID),
+                                    footer: "Only this fight changes, every time you run it. Library > Creatures keeps the creature as it is.") { changed in
+                    _ = try await model.campaigns.modifyCreature(changed, inEncounter: modifying.encounterID,
+                                                                 inFolder: folderID, inCampaign: code)
                 }
                 .dialogHost()
             }
@@ -265,18 +282,32 @@ struct BattleFolderView: View {
         }
     }
 
-    /// One creature in a fight, with a button to take it out.
+    /// One creature in a fight, with buttons to change it for this fight and to take it out.
     private func creatureRow(_ creature: BattleCreature, encounter: Encounter, folder: BattleFolder) -> some View {
-        HStack {
+        let changes = creature.changes(from: model.creatureLibrary.catalog.creature(id: creature.creatureID))
+        return HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(creature.name)
                 Text("AC \(creature.armorClass) · \(creature.maxHitPoints) HP · Initiative \(AbilityScores.signed(creature.initiativeBonus))")
                     .font(.serif(.caption))
                     .foregroundStyle(Theme.inkSoft)
+                if !changes.isEmpty {
+                    Text("Changed for this fight: " + changes.joined(separator: ", "))
+                        .font(.serifItalic(.caption))
+                        .foregroundStyle(Theme.crimson)
+                }
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier(creature.isAlly ? "battleFolder.ally" : "battleFolder.creature")
             Spacer()
+            Button {
+                modifying = ModifyingCreature(creature: creature, encounterID: encounter.id)
+            } label: {
+                Image(systemName: "slider.horizontal.3")
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Modify \(creature.name)")
+            .accessibilityIdentifier(creature.isAlly ? "battleFolder.modifyAlly" : "battleFolder.modifyCreature")
             Button {
                 Task {
                     await change(folder) { folder in
@@ -595,6 +626,148 @@ struct NumberEntrySheet: View {
         }
         do {
             try await save(value)
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+/// The DM changes a creature for one fight: its name, AC, max hit points, and what it adds to hit and to damage. e.g.
+/// bandits with more hit points to ambush a stronger party. The Library creature is never changed.
+struct ModifyCreatureSheet: View {
+    let creature: BattleCreature
+    /// The Library creature, for "was" values and going back to them. Nil when it's gone from the Library.
+    let library: Creature?
+    let footer: String
+    let save: (BattleCreature) async throws -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var armorClass = 10
+    @State private var hitPointsText = ""
+    @State private var toHit = 0
+    @State private var damage = 0
+    @State private var errorMessage: String?
+    @State private var isSaving = false
+    @State private var loaded = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let errorMessage {
+                    Text(errorMessage)
+                        .foregroundStyle(Theme.crimson)
+                        .accessibilityIdentifier("modifyCreature.error")
+                        .parchmentRow()
+                }
+                ThemedSection {
+                    TextField("Name", text: $name)
+                        .accessibilityIdentifier("modifyCreature.name")
+                } header: {
+                    Text("Name")
+                }
+                ThemedSection {
+                    HStack {
+                        Text("Max hit points")
+                        Spacer()
+                        TextField("HP", text: $hitPointsText)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .font(.serifBold(.title3).monospacedDigit())
+                            .frame(maxWidth: 110)
+                            .accessibilityIdentifier("modifyCreature.hitPoints")
+                    }
+                    HStack(spacing: 8) {
+                        quickHitPoints("+5", identifier: "plus5") { $0 + 5 }
+                        quickHitPoints("+10", identifier: "plus10") { $0 + 10 }
+                        quickHitPoints("+50%", identifier: "plus50") { $0 + max(1, $0 / 2) }
+                        quickHitPoints("× 2", identifier: "double") { $0 * 2 }
+                    }
+                    Stepper(value: $armorClass, in: BattleCreature.armorClassRange) {
+                        Text("AC \(armorClass)").monospacedDigit()
+                    }
+                    .accessibilityIdentifier("modifyCreature.armorClass")
+                } header: {
+                    Text("Toughness")
+                } footer: {
+                    if let library { Text("Library: AC \(library.armorClass), \(library.hitPoints) HP.") }
+                }
+                ThemedSection {
+                    Stepper(value: $toHit, in: BattleCreature.bonusChangeRange) {
+                        Text("To hit \(AbilityScores.signed(toHit))").monospacedDigit()
+                    }
+                    .accessibilityIdentifier("modifyCreature.toHit")
+                    Stepper(value: $damage, in: BattleCreature.bonusChangeRange) {
+                        Text("Damage \(AbilityScores.signed(damage))").monospacedDigit()
+                    }
+                    .accessibilityIdentifier("modifyCreature.damage")
+                } header: {
+                    Text("Attacks")
+                } footer: {
+                    Text("Added to every attack it makes, on top of its stat block.")
+                }
+                ThemedSection {
+                    if let library {
+                        Button("Back to the Library's numbers", systemImage: "arrow.uturn.backward") {
+                            armorClass = library.armorClass
+                            hitPointsText = String(max(1, library.hitPoints))
+                            toHit = 0
+                            damage = 0
+                        }
+                        .accessibilityIdentifier("modifyCreature.reset")
+                    }
+                } footer: {
+                    Text(footer)
+                }
+            }
+            .navigationTitle("Modify \(creature.name)")
+            .parchmentScreen()
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", systemImage: "xmark") { dismiss() }
+                }
+                ToolbarItem(placement: .pinnedConfirmation) {
+                    Button("Save", systemImage: "checkmark") { Task { await submit() } }
+                        .disabled(isSaving)
+                        .accessibilityIdentifier("modifyCreature.save")
+                }
+            }
+            .onAppear {
+                guard !loaded else { return }
+                loaded = true
+                name = creature.name
+                armorClass = creature.armorClass
+                hitPointsText = String(creature.maxHitPoints)
+                toHit = creature.attackBonusChange ?? 0
+                damage = creature.damageBonusChange ?? 0
+            }
+        }
+        .centredSheet()
+    }
+
+    private func quickHitPoints(_ title: String, identifier: String, _ change: @escaping (Int) -> Int) -> some View {
+        Button(title) {
+            let now = Int(hitPointsText.trimmingCharacters(in: .whitespaces)) ?? creature.maxHitPoints
+            hitPointsText = String(min(BattleCreature.hitPointsRange.upperBound, change(now)))
+        }
+        .buttonStyle(.bordered)
+        .font(.serifBold(.subheadline))
+        .accessibilityIdentifier("modifyCreature.\(identifier)")
+    }
+
+    private func submit() async {
+        guard let hitPoints = Int(hitPointsText.trimmingCharacters(in: .whitespaces)) else {
+            errorMessage = "Enter the max hit points as a whole number."
+            return
+        }
+        isSaving = true
+        defer { isSaving = false }
+        do {
+            let changed = try creature.modified(name: name, armorClass: armorClass, maxHitPoints: hitPoints,
+                                                attackBonusChange: toHit, damageBonusChange: damage)
+            try await save(changed)
             dismiss()
         } catch {
             errorMessage = error.localizedDescription

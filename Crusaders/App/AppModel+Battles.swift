@@ -95,6 +95,140 @@ extension AppModel {
         return roller.isAtTable ? text + "\n🎲 Rolled at the table" : text
     }
 
+    // MARK: Attacking a target
+
+    /// Everyone in the fight a combatant could attack: the other side first (the party and its allies and mounts for
+    /// an enemy, the enemies for an ally or mount), then its own side. Not itself, and not creatures already down.
+    func attackTargets(for attacker: Combatant, inCampaign code: String) -> [AttackTarget] {
+        guard let campaign = campaigns.campaign(code: code), let fight = campaign.activeFight else { return [] }
+        let attackerIsEnemy = Self.isEnemy(attacker)
+        var opponents: [AttackTarget] = []
+        var friends: [AttackTarget] = []
+        for combatant in fight.combatants where combatant.id != attacker.id && !combatant.isDefeated {
+            guard let target = attackTarget(combatant, in: campaign) else { continue }
+            if Self.isEnemy(combatant) != attackerIsEnemy { opponents.append(target) } else { friends.append(target) }
+        }
+        let all = opponents + friends
+        // Whoever it attacked last comes first.
+        if let last = lastAttackTargets[attacker.id], let index = all.firstIndex(where: { $0.id == last }) {
+            return [all[index]] + all.enumerated().filter { $0.offset != index }.map(\.element)
+        }
+        return all
+    }
+
+    /// The creatures the party fights (not allies or the party's mounts).
+    static func isEnemy(_ combatant: Combatant) -> Bool {
+        combatant.isCreature && !combatant.isAlly && !combatant.isMount
+    }
+
+    private func attackTarget(_ combatant: Combatant, in campaign: Campaign) -> AttackTarget? {
+        if let player = combatant.player {
+            // A player's AC and hit points come from their phone's last report.
+            let state = campaign.combatState(of: player.id)
+            let report = state.lastReport
+            return AttackTarget(id: combatant.id, name: combatant.name, kind: .player(player.id),
+                                armorClass: report?.armorClass,
+                                hitPoints: report.map { state.health(maxHitPoints: $0.maxHitPoints).current },
+                                isEnemy: false)
+        }
+        guard let id = UUID(uuidString: combatant.id), combatant.isCreature else { return nil }
+        return AttackTarget(id: combatant.id, name: combatant.name, kind: .creature(id), armorClass: combatant.armorClass,
+                            hitPoints: combatant.hitPoints, isEnemy: Self.isEnemy(combatant))
+    }
+
+    /// Rolls each attack with its own mode. The same dice, in the same order, as `attacksDice`.
+    func rollAttacks(_ attacks: [AttackOption], modes: [RollMode], roller: DiceRoller? = nil) -> [AttackResult] {
+        let roller = roller ?? diceRoller
+        return attacks.enumerated().map { index, attack in
+            attack.roll(mode: modes.indices.contains(index) ? modes[index] : .normal, using: roller)
+        }
+    }
+
+    /// The dice `rollAttacks` rolls, for the dice prompt. Changes nothing.
+    func attacksDice(_ attacks: [AttackOption], modes: [RollMode]) -> (DiceRoller) -> Void {
+        { roller in
+            for (index, attack) in attacks.enumerated() {
+                _ = attack.roll(mode: modes.indices.contains(index) ? modes[index] : .normal, using: roller)
+            }
+        }
+    }
+
+    /// The DM's text (every number, as before) for rolls made with no target.
+    func untargetedText(_ results: [AttackResult], by name: String, multiattack: String?, atTable: Bool) -> String {
+        let text = multiattack.map { CreatureMultiattack.chatText(results, characterName: name, name: $0) }
+            ?? results.map { $0.chatText(characterName: name) }.joined(separator: "\n\n")
+        return atTable ? text + "\n🎲 Rolled at the table" : text
+    }
+
+    /// Hit or miss against the target for each attack, the words for the party chat (no numbers), and the numbers for
+    /// the roller's own screen. `calledHits` are the DM's answers when the target's AC isn't known. `showsArmorClass`
+    /// is false on a player's phone (an ally they run), so they don't learn the enemies' AC.
+    func describeAttacks(_ results: [AttackResult], by name: String, multiattack: String?, at target: AttackTarget,
+                         calledHits: [Bool] = [], atTable: Bool = false, showsArmorClass: Bool = true,
+                         pick: (Int) -> Int = { Int.random(in: 0..<max(1, $0)) }) -> TargetedRollReport {
+        let described = AttackFlavour.describe(results, attacker: name, target: target.name, armorClass: target.armorClass,
+                                               hitPoints: target.hitPoints, calledHits: calledHits, pick: pick)
+        var parts: [String] = []
+        if let multiattack { parts.append("⚔️ \(name) uses \(multiattack) on \(target.name)") }
+        for attack in described {
+            var lines = [attack.result.chatText(characterName: name)]
+            if let line = AttackFlavour.dungeonMasterLine(attack, target: target.name,
+                                                          armorClass: showsArmorClass ? target.armorClass : nil) {
+                lines.append(line)
+            }
+            parts.append(lines.joined(separator: "\n"))
+        }
+        var text = parts.joined(separator: "\n\n")
+        if atTable { text += "\n🎲 Rolled at the table" }
+        let flavour = described.compactMap(\.flavour)
+        let damage = AttackFlavour.totalDamage(described)
+        let type = described.first { $0.outcome?.isHit == true }?.result.attack.damageType
+        return TargetedRollReport(text: text, chatText: flavour.isEmpty ? nil : flavour.joined(separator: "\n"),
+                                  damage: damage > 0 ? TargetedRollDamage(target: target, amount: damage, damageType: type) : nil)
+    }
+
+    /// Deals a targeted roll's damage: to a creature or mount in the fight, or to a player's character.
+    func dealDamage(_ damage: TargetedRollDamage, inCampaign code: String) async throws {
+        switch damage.target.kind {
+        case .creature(let id):
+            _ = try await campaigns.changeCreatureHitPoints(id, by: -damage.amount, inCampaign: code)
+        case .player(let id):
+            let type = damage.damageType.flatMap { DamageTypeChoice.type(in: Self.firstDamageType($0)) } ?? DamageType.none
+            _ = try await campaigns.dealDamage(damage.amount, type: type, to: id, inCampaign: code)
+        }
+        if battleRollTargets[code] == damage { battleRollTargets[code] = nil }
+    }
+
+    /// "piercing + poison" → "piercing".
+    static func firstDamageType(_ text: String) -> String {
+        String(text.split(whereSeparator: { "+,/".contains($0) }).first ?? "").trimmingCharacters(in: .whitespaces)
+    }
+
+    /// Shows a creature roll in the box on the battle screen, replacing the last one. `posted` says it was already
+    /// described in the party chat; `damage` is what the DM can deal with one tap.
+    func showBattleRoll(_ text: String, inCampaign code: String, posted: Bool = false, damage: TargetedRollDamage? = nil) {
+        battleRolls[code] = text
+        battleRollTargets[code] = damage
+        if posted { battleRollsPosted.insert(code) } else { battleRollsPosted.remove(code) }
+    }
+
+    /// Empties the roll box.
+    func clearBattleRoll(inCampaign code: String) {
+        battleRolls[code] = nil
+        battleRollTargets[code] = nil
+        battleRollsPosted.remove(code)
+    }
+
+    /// The mode a combatant's attack rolls use: the one the DM picked for it, else what its status effects suggest.
+    func rollMode(for combatant: Combatant) -> RollMode {
+        battleRollModes[combatant.id] ?? combatant.attackMode
+    }
+
+    /// The mode a combatant's saving throw uses: the one the DM picked for it, else what its conditions suggest.
+    func saveMode(for combatant: Combatant, ability: Ability) -> RollMode {
+        battleRollModes[combatant.id] ?? combatant.suggestedSaveMode(ability)
+    }
+
     /// The drop-down open on a campaign's battle screen: the one the DM picked, else whoever's turn it is.
     /// Nil when the DM closed it.
     func openCombatant(in fight: Fight, campaign code: String) -> Combatant? {
@@ -245,3 +379,45 @@ extension AppModel {
     }
 }
 
+
+/// Someone in the fight a creature's attack can be aimed at.
+struct AttackTarget: Identifiable, Hashable {
+    enum Kind: Hashable {
+        /// A creature, ally or mount in the fight (its id).
+        case creature(UUID)
+        /// A player's character (the player's id).
+        case player(String)
+
+        var isPlayer: Bool {
+            if case .player = self { return true }
+            return false
+        }
+    }
+
+    let id: String
+    let name: String
+    let kind: Kind
+    /// Nil for a player whose phone hasn't reported their AC yet: the DM is asked whether it hits.
+    let armorClass: Int?
+    let hitPoints: Int?
+    /// One of the creatures the party fights.
+    let isEnemy: Bool
+}
+
+/// The damage a targeted roll did, until the DM deals it or clears the roll.
+struct TargetedRollDamage: Hashable {
+    let target: AttackTarget
+    let amount: Int
+    /// e.g. "slashing"
+    let damageType: String?
+}
+
+/// A creature's attack (or multiattack) against a target.
+struct TargetedRollReport: Hashable {
+    /// For the roller's own screen: every number, and hit or miss against the target.
+    let text: String
+    /// For the party chat: words only, no numbers. Nil when there's nothing to describe (a saving-throw attack).
+    let chatText: String?
+    /// Nil when nothing hit (or the hits did no damage).
+    let damage: TargetedRollDamage?
+}

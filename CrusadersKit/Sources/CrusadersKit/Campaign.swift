@@ -252,7 +252,7 @@ public struct Campaign: Identifiable, Hashable, Codable, Sendable {
         case .sessionStarted: return false
         case .mountSaved, .mountReleased, .mountHitPoints, .mountInitiativeRolled, .mountExperience: return false
         // A player controlling an ally may change its hit points: `activeFight` checks that itself.
-        case .allyControlGiven: return false
+        case .allyControlGiven, .creatureModified: return false
         case .useGivenBack: return false
         default: return event.authorID == event.playerID && !event.playerID.isEmpty
         }

@@ -171,6 +171,13 @@ public struct CombatEvent: Identifiable, Codable, Hashable, Sendable {
         /// The DM handed control of an ally in the fight to playerID, or took it back (playerID is empty).
         case allyControlGiven(fightID: UUID, creatureID: UUID)
 
+        // Creatures changed for one fight (see Battles/BattleFolders.swift). The DM's (playerID is empty).
+        // Older app versions skip it.
+
+        /// The DM changed a creature in the fight going on, e.g. more hit points for an ambush: its new name, AC,
+        /// max hit points and to-hit and damage changes. Only this fight; the Library and the battle folder keep theirs.
+        case creatureModified(fightID: UUID, creature: BattleCreature)
+
         // Limited uses of creatures and NPCs (see Creatures/LimitedUses.swift). Older app versions skip them.
 
         /// `count` uses of a creature's or NPC's limited feature, e.g. its Shield Bash (1/Short Rest), were spent:
