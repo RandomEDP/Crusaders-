@@ -55,6 +55,21 @@ struct CrusadersApp: App {
                 )) {
                     .notice("Couldn't import", message: model.importProblem, systemImage: "doc.badge.exclamationmark")
                 }
+                // Changes are saved to iCloud in the background; say so if one couldn't be (it was undone).
+                .themedDialog(isPresented: Binding(
+                    get: { model.campaigns.saveProblem != nil },
+                    set: { if !$0 { model.campaigns.saveProblem = nil } }
+                )) {
+                    .notice("Not saved", message: model.campaigns.saveProblem, systemImage: "exclamationmark.icloud",
+                            identifier: "campaigns.saveProblem")
+                }
+                .themedDialog(isPresented: Binding(
+                    get: { model.chatProblem != nil },
+                    set: { if !$0 { model.chatProblem = nil } }
+                )) {
+                    .notice("Not posted", message: model.chatProblem, systemImage: "bubble.left.and.exclamationmark.bubble.right",
+                            identifier: "chat.postProblem")
+                }
                 // Parchment dialogs and the dice prompt show above everything in the window.
                 .dialogHost()
                 .environment(model)
