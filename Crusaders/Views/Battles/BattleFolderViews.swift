@@ -455,15 +455,18 @@ struct CreaturePickerSheet: View {
                          ? "Tap an NPC to add them to \(encounterName) on the players' side. They roll initiative with the creatures and you run them, or hand one to a player during the fight."
                          : "Tap an NPC or a creature to add it to \(encounterName) against the party. Add as many kinds as you like, then tap Done.")
                 }
-                // NPCs first on both sides: on the players' side as allies, here as enemies the DM runs.
-                ThemedSection {
-                    if npcs.isEmpty {
-                        Text(query.isEmpty ? "No NPCs yet. Make them in Library > Custom creatures > NPCs." : "No NPCs match.")
-                            .foregroundStyle(Theme.inkSoft)
+                // NPCs first on both sides: on the players' side as allies, here as enemies the DM runs. While
+                // searching, the section goes when no NPC matches, so the matching creatures sit near the top.
+                if !npcs.isEmpty || query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    ThemedSection {
+                        if npcs.isEmpty {
+                            Text("No NPCs yet. Make them in Library > Custom creatures > NPCs.")
+                                .foregroundStyle(Theme.inkSoft)
+                        }
+                        ForEach(npcs) { creature in pickButton(creature) }
+                    } header: {
+                        Text("NPCs")
                     }
-                    ForEach(npcs) { creature in pickButton(creature) }
-                } header: {
-                    Text("NPCs")
                 }
                 ThemedSection {
                     if creatures.isEmpty {
