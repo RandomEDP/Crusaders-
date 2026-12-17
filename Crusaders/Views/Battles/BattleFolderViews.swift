@@ -235,7 +235,7 @@ struct BattleFolderView: View {
             Button {
                 addingTo = AddingCreatures(encounter: encounter, asAlly: false)
             } label: {
-                Label("Add creatures", systemImage: "plus")
+                Label("Add creatures or NPCs", systemImage: "plus")
             }
             .accessibilityIdentifier("battleFolder.addCreatures.\(encounter.name)")
 
@@ -409,8 +409,8 @@ struct BattleFolderView: View {
     }
 }
 
-/// Picks creatures from Library > Creatures to add to a fight: as enemies, or (`asAlly`) on the players' side,
-/// where NPCs are listed first.
+/// Picks creatures from Library > Creatures to add to a fight: as enemies, or (`asAlly`) on the players' side.
+/// The creator's NPCs are listed first on both sides.
 struct CreaturePickerSheet: View {
     let encounterName: String
     var asAlly = false
@@ -425,10 +425,7 @@ struct CreaturePickerSheet: View {
 
     var body: some View {
         let catalog = model.creatureLibrary.catalog
-        let npcs = asAlly ? catalog.customNPCs(matching: query) : []
-        let creatures = catalog.sections(matching: query).flatMap(\.creatures)
-            .filter { creature in !npcs.contains { $0.id == creature.id } }
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let (npcs, creatures) = catalog.fightPicker(matching: query)
         NavigationStack {
             List {
                 ThemedSection {
@@ -458,10 +455,13 @@ struct CreaturePickerSheet: View {
                          ? "Tap an NPC to add them to \(encounterName) on the players' side. They roll initiative with the creatures and you run them, or hand one to a player during the fight."
                          : "Tap a creature to add it to \(encounterName). Add as many kinds as you like, then tap Done.")
                 }
-                if asAlly {
+                // NPCs first on both sides: on the players' side as allies, here as enemies the DM runs. While
+                // searching, the section goes when no NPC matches, so the matching creatures sit near the top.
+                let showsNPCs = !npcs.isEmpty || query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                if showsNPCs {
                     ThemedSection {
                         if npcs.isEmpty {
-                            Text(query.isEmpty ? "No NPCs yet. Make them in Library > Custom creatures > NPCs." : "No NPCs match.")
+                            Text("No NPCs yet. Make them in Library > Custom creatures > NPCs.")
                                 .foregroundStyle(Theme.inkSoft)
                         }
                         ForEach(npcs) { creature in pickButton(creature) }
@@ -475,11 +475,13 @@ struct CreaturePickerSheet: View {
                     }
                     ForEach(creatures) { creature in pickButton(creature) }
                 } header: {
-                    if asAlly { Text("Other creatures") }
+                    // Only with the NPCs above it: a search that matches no NPC lists the creatures as before,
+                    // as near the top as possible, so they stay above the keyboard.
+                    if showsNPCs { Text("Other creatures") }
                 }
             }
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: asAlly ? "Search NPCs and creatures" : "Search creatures")
-            .navigationTitle(asAlly ? "Add NPC allies" : "Add creatures")
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search NPCs and creatures")
+            .navigationTitle(asAlly ? "Add NPC allies" : "Add enemies")
             .parchmentScreen()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

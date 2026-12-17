@@ -274,7 +274,7 @@ extension CustomCreaturesView {
         } header: {
             Text("NPCs")
         } footer: {
-            Text("Named people for your stories. In a battle folder the DM can add them to a fight on the players' side.")
+            Text("Named people for your stories. In a battle folder the DM can add them to a fight on either side.")
         }
     }
 

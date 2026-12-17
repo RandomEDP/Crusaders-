@@ -75,6 +75,81 @@ final class NPCCreatureTests: XCTestCase {
         // Fights and the campaign library still find them.
         XCTAssertTrue(catalog.sections(matching: "mira").flatMap(\.creatures).contains { $0.name == "Mira" })
     }
+
+    func testTheFightPickerListsNPCsFirstAndOnlyOnce() {
+        var raptor = Creature.newCustom(id: "custom-raptor", category: "Dinosaurs")
+        raptor.name = "Raptor"
+        let catalog = CreatureCatalog(baseCreatures: [goblin], entries: [npc("Sir Bram"), npc("Mira"), raptor])
+        let all = catalog.fightPicker()
+        XCTAssertEqual(all.npcs.map(\.name), ["Mira", "Sir Bram"])
+        XCTAssertEqual(all.others.map(\.name), ["Goblin", "Raptor"], "NPCs aren't listed again with the creatures")
+        let searched = catalog.fightPicker(matching: "bram")
+        XCTAssertEqual(searched.npcs.map(\.name), ["Sir Bram"])
+        XCTAssertEqual(searched.others, [])
+        XCTAssertEqual(catalog.fightPicker(matching: "gob").npcs, [])
+    }
+}
+
+/// NPCs as enemies: against the party, run by the DM, counted toward winning and XP like any creature.
+@MainActor
+final class NPCEnemyTests: XCTestCase {
+    func testAnNPCCanBeAddedAgainstTheParty() {
+        var encounter = Encounter(name: "Betrayal")
+        encounter.add(npc("Sir Bram"))
+        encounter.add(npc("Mira"), count: 2)
+        XCTAssertEqual(encounter.enemies.map(\.name), ["Sir Bram", "Mira 1", "Mira 2"])
+        XCTAssertEqual(encounter.allies, [])
+        XCTAssertFalse(encounter.enemies.contains(where: \.isAlly))
+    }
+
+    func testAnEnemyNPCCountsTowardWinningAndExperience() {
+        var encounter = Encounter(name: "Betrayal")
+        encounter.add(npc("Sir Bram"))
+        let start = FightStart.rolling(encounter, folderID: UUID(), playerIDs: [], roller: .sequence([10]))
+        let standing = Combatant(id: "b", name: "Sir Bram", creature: start.creatures[0], initiative: 12, hitPoints: 5)
+        XCTAssertFalse(Fight(start: start, combatants: [standing]).allCreaturesDefeated, "Sir Bram is still up")
+        let down = Combatant(id: "b", name: "Sir Bram", creature: start.creatures[0], initiative: 12, hitPoints: 0)
+        let fight = Fight(start: start, combatants: [down])
+        XCTAssertTrue(fight.allCreaturesDefeated)
+        let catalog = CreatureCatalog(baseCreatures: [goblin], entries: [npc("Sir Bram")])
+        XCTAssertEqual(fight.experience(catalog: catalog), 450, "a CR 2 NPC's XP")
+    }
+
+    func testAFightWithOnlyAnEnemyNPCStartsAndOnlyTheDMRunsThem() async throws {
+        let table = AllyTable()
+        try await table.setUp()
+        let folder = try await table.dm.createBattleFolder(named: "Session 1", inCampaign: table.code)
+        let encounter = try await table.dm.addEncounter(named: "Betrayal", toFolder: folder.id, inCampaign: table.code)
+        try await table.dm.addCreature(npc("Sir Bram"), toEncounter: encounter, inFolder: folder.id, inCampaign: table.code)
+        try await table.dm.startFight(encounter, inFolder: folder.id, inCampaign: table.code, roller: .sequence([10]))
+        let fight = try XCTUnwrap(table.dmCampaign.activeFight)
+        let bram = try XCTUnwrap(fight.combatants.first { $0.name == "Sir Bram" })
+        XCTAssertFalse(bram.isAlly)
+        XCTAssertEqual(fight.allies, [])
+        let bramID = try XCTUnwrap(bram.creature?.id)
+
+        await table.player1.refresh()
+        await assertThrows(BattleError.onlyDungeonMaster) {
+            try await table.player1.changeCreatureHitPoints(bramID, by: -3, inCampaign: table.code)
+        }
+        await assertThrows(BattleError.notInFight) {
+            try await table.dm.giveAllyControl(bramID, to: "p1", inCampaign: table.code)
+        }
+    }
+
+    private func assertThrows<E: Error & Equatable>(
+        _ expected: E,
+        file: StaticString = #filePath,
+        line: UInt = #line,
+        _ body: () async throws -> Any
+    ) async {
+        do {
+            _ = try await body()
+            XCTFail("expected \(expected)", file: file, line: line)
+        } catch {
+            XCTAssertEqual(error as? E, expected, file: file, line: line)
+        }
+    }
 }
 
 /// NPC allies in battle folders: on the players' side, not counted as enemies.
