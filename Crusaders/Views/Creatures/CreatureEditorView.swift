@@ -295,7 +295,7 @@ struct CreatureEditorView: View {
         } header: {
             Text("NPC")
         } footer: {
-            Text("NPCs have their own section in Custom creatures. The DM can bring them into a fight on the players' side or against them.")
+            Text("NPCs have their own section in Custom creatures. The DM can bring them into a fight on either side.")
         }
     }
 
