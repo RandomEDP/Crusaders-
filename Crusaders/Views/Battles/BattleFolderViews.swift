@@ -453,11 +453,12 @@ struct CreaturePickerSheet: View {
                 } footer: {
                     Text(asAlly
                          ? "Tap an NPC to add them to \(encounterName) on the players' side. They roll initiative with the creatures and you run them, or hand one to a player during the fight."
-                         : "Tap an NPC or a creature to add it to \(encounterName) against the party. Add as many kinds as you like, then tap Done.")
+                         : "Tap a creature to add it to \(encounterName). Add as many kinds as you like, then tap Done.")
                 }
                 // NPCs first on both sides: on the players' side as allies, here as enemies the DM runs. While
                 // searching, the section goes when no NPC matches, so the matching creatures sit near the top.
-                if !npcs.isEmpty || query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let showsNPCs = !npcs.isEmpty || query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                if showsNPCs {
                     ThemedSection {
                         if npcs.isEmpty {
                             Text("No NPCs yet. Make them in Library > Custom creatures > NPCs.")
@@ -474,7 +475,9 @@ struct CreaturePickerSheet: View {
                     }
                     ForEach(creatures) { creature in pickButton(creature) }
                 } header: {
-                    Text("Other creatures")
+                    // Only with the NPCs above it: a search that matches no NPC lists the creatures as before,
+                    // as near the top as possible, so they stay above the keyboard.
+                    if showsNPCs { Text("Other creatures") }
                 }
             }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search NPCs and creatures")
