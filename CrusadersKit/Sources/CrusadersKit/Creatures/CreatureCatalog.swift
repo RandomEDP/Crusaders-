@@ -127,6 +127,16 @@ public struct CreatureCatalog: Sendable, Equatable {
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
+    /// What the battle folder's creature picker lists for a search: the creator's NPCs first (for either side of a
+    /// fight), then every other creature, alphabetical, with the NPCs left out so none shows twice.
+    public func fightPicker(matching query: String = "") -> (npcs: [Creature], others: [Creature]) {
+        let npcs = customNPCs(matching: query)
+        let others = sections(matching: query).flatMap(\.creatures)
+            .filter { !$0.isNPC }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        return (npcs, others)
+    }
+
     /// The creator's creatures in a category (nil for Uncategorised). Mounts and NPCs are listed on their own.
     public func customCreatures(in category: String?) -> [Creature] {
         customCreatures.filter { creature in

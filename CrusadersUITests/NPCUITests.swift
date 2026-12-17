@@ -81,6 +81,49 @@ final class NPCUITests: XCTestCase {
         XCTAssertTrue(controller.label.contains("Thorin runs"), controller.label)
     }
 
+    func testTheDMBringsAnNPCIntoAFightAgainstTheParty() {
+        makeNPCInLibrary("Black Knight")
+
+        openTestTable()
+        app.buttons["Combat"].tap()
+        let folders = app.buttons["combat.battleFolders"]
+        scrollTo(folders)
+        folders.tap()
+        app.buttons["battles.newFolder"].tap()
+        enterName("Session 1")
+        let folder = app.buttons["battles.folder.Session 1"]
+        XCTAssertTrue(folder.waitForExistence(timeout: 5))
+        folder.tap()
+        app.buttons["battleFolder.newEncounter"].tap()
+        enterName("Duel")
+
+        // Add creatures or NPCs: the NPCs are listed first, so the Black Knight is there without searching.
+        let addCreatures = app.buttons["battleFolder.addCreatures.Duel"]
+        XCTAssertTrue(addCreatures.waitForExistence(timeout: 5))
+        addCreatures.tap()
+        XCTAssertTrue(app.staticTexts["NPCs"].waitForExistence(timeout: 5))
+        let knight = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@",
+                                                      "creaturePicker.creature.custom-", "Black Knight")).firstMatch
+        XCTAssertTrue(knight.waitForExistence(timeout: 5))
+        knight.tap()
+        XCTAssertTrue(app.staticTexts["creaturePicker.added"].waitForExistence(timeout: 5))
+        app.buttons["creaturePicker.finish"].tap()
+
+        // He's on the enemies' side, not the players'.
+        let enemy = app.descendants(matching: .any)["battleFolder.creature"]
+        XCTAssertTrue(enemy.waitForExistence(timeout: 5))
+        XCTAssertTrue(enemy.label.contains("Black Knight"), enemy.label)
+        XCTAssertFalse(app.descendants(matching: .any)["battleFolder.ally"].exists)
+
+        // With only him to fight, the fight starts and the DM runs him (no hand-over to a player).
+        let start = app.buttons["battleFolder.start.Duel"]
+        scrollTo(start)
+        start.tap()
+        XCTAssertTrue(app.buttons["initiative.corner"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["battle.order.Black Knight"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["battle.allyController"].exists)
+    }
+
     func testTheDMWritesAnNPCOnTheNarrativePage() {
         openTestTable()
         XCTAssertTrue(app.staticTexts["campaign.code"].waitForExistence(timeout: 5))
