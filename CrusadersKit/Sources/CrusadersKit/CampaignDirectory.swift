@@ -33,9 +33,44 @@ public protocol CampaignDirectory: Sendable {
     func removePlayer(_ memberID: String, fromCampaignWithCode code: String) async throws
     /// Deletes the campaign so nobody can join it or load it again (the DM ended it).
     func deleteCampaign(code: String) async throws
+
+    // Just saving, without fetching the campaign back. Used when the phone already shows the change
+    // (`CampaignManager.savesInBackground`): fetching a whole campaign back takes several trips to iCloud.
+    // Each one defaults to the matching `record` with its answer ignored.
+
+    func save(_ change: InventoryChange, inCampaignWithCode code: String) async throws
+    func save(_ change: LoadoutChange, inCampaignWithCode code: String) async throws
+    func save(_ events: [CombatEvent], inCampaignWithCode code: String) async throws
+    func save(_ change: CoinChange, inCampaignWithCode code: String) async throws
+    func save(_ change: CustomItemChange, inCampaignWithCode code: String) async throws
+    func save(_ change: PortraitChange, inCampaignWithCode code: String) async throws
 }
 
 extension CampaignDirectory {
+    public func save(_ change: InventoryChange, inCampaignWithCode code: String) async throws {
+        _ = try await record(change, inCampaignWithCode: code)
+    }
+
+    public func save(_ change: LoadoutChange, inCampaignWithCode code: String) async throws {
+        _ = try await record(change, inCampaignWithCode: code)
+    }
+
+    public func save(_ events: [CombatEvent], inCampaignWithCode code: String) async throws {
+        _ = try await record(events, inCampaignWithCode: code)
+    }
+
+    public func save(_ change: CoinChange, inCampaignWithCode code: String) async throws {
+        _ = try await record(change, inCampaignWithCode: code)
+    }
+
+    public func save(_ change: CustomItemChange, inCampaignWithCode code: String) async throws {
+        _ = try await record(change, inCampaignWithCode: code)
+    }
+
+    public func save(_ change: PortraitChange, inCampaignWithCode code: String) async throws {
+        _ = try await record(change, inCampaignWithCode: code)
+    }
+
     public func removePlayer(_ memberID: String, fromCampaignWithCode code: String) async throws {
         throw CampaignError.directoryUnavailable
     }
