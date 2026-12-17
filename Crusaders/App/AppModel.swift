@@ -63,6 +63,8 @@ final class AppModel {
     var pendingImport: PendingSheetImport?
     /// Set when a picked or shared PDF couldn't be read.
     var importProblem: String?
+    /// Set when a roll or attack posted in the background couldn't reach the party chat. Cleared once shown.
+    var chatProblem: String?
     /// A saved map file opened from Files, waiting for the user to pick which library it goes in (AppModel+MapFiles).
     var pendingMapFile: PendingMapFile?
 
@@ -576,6 +578,19 @@ extension AppModel {
         let text = atTable ? text + "\n🎲 Rolled at the table" : text
         guard let code = campaign?.joinCode, let latest = campaigns.campaign(code: code) else {
             return ActionOutcome(text: text, postedTo: nil, problem: nil)
+        }
+        if campaigns.savesInBackground {
+            // The roll shows straight away; the chat message goes to iCloud in the background.
+            let me = campaigns.me
+            Task { [weak self] in
+                guard let self else { return }
+                do {
+                    try await self.chat.send(text, in: .party, campaign: latest, as: me)
+                } catch {
+                    self.chatProblem = "Couldn't post this in the party chat: \(error.localizedDescription)\n\n\(text)"
+                }
+            }
+            return ActionOutcome(text: text, postedTo: latest.name, problem: nil)
         }
         do {
             try await chat.send(text, in: .party, campaign: latest, as: campaigns.me)

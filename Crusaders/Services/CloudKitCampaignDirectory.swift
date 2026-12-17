@@ -64,100 +64,125 @@ struct CloudKitCampaignDirectory: CampaignDirectory {
     }
 
     func campaign(forJoinCode code: String) async throws -> Campaign? {
-        let record: CKRecord
-        do {
-            record = try await database.record(for: Self.campaignID(code: code))
-        } catch let error as CKError where error.code == .unknownItem {
-            return nil
-        }
-        guard var campaign = Self.campaign(from: record) else { return nil }
-        for player in try await players(code: code) {
+        // Every part is asked for at the same time: one after another took several seconds on a long campaign.
+        async let campaignRecord = optionalRecord(Self.campaignID(code: code))
+        async let playerList = players(code: code)
+        async let inventoryRecords = records(type: Self.inventoryType, code: code)
+        // Equipment, combat and coins are optional: if a record type isn't set up yet, campaigns still load.
+        async let loadoutRecords = optionalRecords(type: Self.loadoutType, code: code)
+        async let combatRecords = optionalRecords(type: Self.combatType, code: code)
+        async let coinRecords = optionalRecords(type: Self.coinType, code: code)
+
+        guard let record = try await campaignRecord, var campaign = Self.campaign(from: record) else { return nil }
+        for player in try await playerList {
             campaign.addPlayer(player)
         }
-        let inventory = try await records(type: Self.inventoryType, code: code).compactMap(Self.inventoryChange(from:))
-        // Equipment is optional: if the LoadoutChange record type isn't set up yet, campaigns still load.
-        let loadoutRecords = (try? await records(type: Self.loadoutType, code: code)) ?? []
-        let combat = ((try? await records(type: Self.combatType, code: code)) ?? []).compactMap(Self.combatEvent(from:))
-        let coins = ((try? await records(type: Self.coinType, code: code)) ?? []).compactMap(Self.coinChange(from:))
+        let inventory = try await inventoryRecords.compactMap(Self.inventoryChange(from:))
+        let loadouts = await loadoutRecords
+        let combat = await combatRecords.compactMap(Self.combatEvent(from:))
+        let coins = await coinRecords.compactMap(Self.coinChange(from:))
         // All the records go in at once and each log is sorted once, so a long campaign still loads quickly.
         let logs = Campaign(name: campaign.name, joinCode: code, dungeonMaster: campaign.dungeonMaster,
                             inventoryChanges: inventory,
-                            loadoutChanges: loadoutRecords.compactMap(Self.loadoutChange(from:)),
+                            loadoutChanges: loadouts.compactMap(Self.loadoutChange(from:)),
                             combatEvents: combat,
                             coinChanges: coins,
-                            customItemChanges: loadoutRecords.compactMap(Self.customItemChange(from:)),
-                            portraitChanges: loadoutRecords.compactMap(Self.portraitChange(from:)))
+                            customItemChanges: loadouts.compactMap(Self.customItemChange(from:)),
+                            portraitChanges: loadouts.compactMap(Self.portraitChange(from:)))
         campaign.mergeLogs(from: logs)
         return campaign
     }
 
-    func record(_ change: CustomItemChange, inCampaignWithCode code: String) async throws -> Campaign {
-        let record = Self.customItemRecord(change, code: code)
-        let result = try await database.modifyRecords(saving: [record], deleting: [], savePolicy: .allKeys)
-        if let saveResult = result.saveResults[record.recordID] {
-            _ = try saveResult.get()
+    /// The record, or nil if there isn't one.
+    private func optionalRecord(_ id: CKRecord.ID) async throws -> CKRecord? {
+        do {
+            return try await database.record(for: id)
+        } catch let error as CKError where error.code == .unknownItem {
+            return nil
         }
-        guard var updated = try await campaign(forJoinCode: code) else { throw CampaignError.campaignNotFound }
-        updated.apply(change)
-        return updated
     }
 
-    func record(_ change: PortraitChange, inCampaignWithCode code: String) async throws -> Campaign {
-        let record = Self.portraitRecord(change, code: code)
-        let result = try await database.modifyRecords(saving: [record], deleting: [], savePolicy: .allKeys)
-        if let saveResult = result.saveResults[record.recordID] {
-            _ = try saveResult.get()
-        }
-        guard var updated = try await campaign(forJoinCode: code) else { throw CampaignError.campaignNotFound }
-        updated.apply(change)
-        return updated
+    /// All records of a type for the campaign, or none if that type can't be read.
+    private func optionalRecords(type: String, code: String) async -> [CKRecord] {
+        (try? await records(type: type, code: code)) ?? []
     }
 
-    func record(_ change: CoinChange, inCampaignWithCode code: String) async throws -> Campaign {
-        let record = Self.coinRecord(change, code: code)
-        let result = try await database.modifyRecords(saving: [record], deleting: [], savePolicy: .allKeys)
-        if let saveResult = result.saveResults[record.recordID] {
-            _ = try saveResult.get()
-        }
-        guard var updated = try await campaign(forJoinCode: code) else { throw CampaignError.campaignNotFound }
-        updated.apply(change)
-        return updated
-    }
+    // MARK: Saving log entries
+    //
+    // `save` sends one record (one trip to iCloud). `record` also fetches the campaign back with the change
+    // applied; the app only uses that path when it isn't saving in the background.
 
-    func record(_ events: [CombatEvent], inCampaignWithCode code: String) async throws -> Campaign {
-        let records = events.map { Self.combatRecord($0, code: code) }
+    private func saveRecords(_ records: [CKRecord]) async throws {
         let result = try await database.modifyRecords(saving: records, deleting: [], savePolicy: .allKeys)
         for record in records {
             if let saveResult = result.saveResults[record.recordID] {
                 _ = try saveResult.get()
             }
         }
+    }
+
+    /// The campaign fetched straight after a save. A query can lag just behind a save, so `apply` makes sure
+    /// our own change is in.
+    private func fetched(_ code: String, apply: (inout Campaign) -> Void) async throws -> Campaign {
         guard var updated = try await campaign(forJoinCode: code) else { throw CampaignError.campaignNotFound }
-        for event in events { updated.apply(event) }
+        apply(&updated)
         return updated
+    }
+
+    func save(_ change: CustomItemChange, inCampaignWithCode code: String) async throws {
+        try await saveRecords([Self.customItemRecord(change, code: code)])
+    }
+
+    func record(_ change: CustomItemChange, inCampaignWithCode code: String) async throws -> Campaign {
+        try await save(change, inCampaignWithCode: code)
+        return try await fetched(code) { $0.apply(change) }
+    }
+
+    func save(_ change: PortraitChange, inCampaignWithCode code: String) async throws {
+        try await saveRecords([Self.portraitRecord(change, code: code)])
+    }
+
+    func record(_ change: PortraitChange, inCampaignWithCode code: String) async throws -> Campaign {
+        try await save(change, inCampaignWithCode: code)
+        return try await fetched(code) { $0.apply(change) }
+    }
+
+    func save(_ change: CoinChange, inCampaignWithCode code: String) async throws {
+        try await saveRecords([Self.coinRecord(change, code: code)])
+    }
+
+    func record(_ change: CoinChange, inCampaignWithCode code: String) async throws -> Campaign {
+        try await save(change, inCampaignWithCode: code)
+        return try await fetched(code) { $0.apply(change) }
+    }
+
+    func save(_ events: [CombatEvent], inCampaignWithCode code: String) async throws {
+        try await saveRecords(events.map { Self.combatRecord($0, code: code) })
+    }
+
+    func record(_ events: [CombatEvent], inCampaignWithCode code: String) async throws -> Campaign {
+        try await save(events, inCampaignWithCode: code)
+        return try await fetched(code) { campaign in
+            for event in events { campaign.apply(event) }
+        }
+    }
+
+    func save(_ change: LoadoutChange, inCampaignWithCode code: String) async throws {
+        try await saveRecords([Self.loadoutRecord(change, code: code)])
     }
 
     func record(_ change: LoadoutChange, inCampaignWithCode code: String) async throws -> Campaign {
-        let record = Self.loadoutRecord(change, code: code)
-        let result = try await database.modifyRecords(saving: [record], deleting: [], savePolicy: .allKeys)
-        if let saveResult = result.saveResults[record.recordID] {
-            _ = try saveResult.get()
-        }
-        guard var updated = try await campaign(forJoinCode: code) else { throw CampaignError.campaignNotFound }
-        updated.apply(change)
-        return updated
+        try await save(change, inCampaignWithCode: code)
+        return try await fetched(code) { $0.apply(change) }
+    }
+
+    func save(_ change: InventoryChange, inCampaignWithCode code: String) async throws {
+        try await saveRecords([Self.inventoryRecord(change, code: code)])
     }
 
     func record(_ change: InventoryChange, inCampaignWithCode code: String) async throws -> Campaign {
-        let record = Self.inventoryRecord(change, code: code)
-        let result = try await database.modifyRecords(saving: [record], deleting: [], savePolicy: .allKeys)
-        if let saveResult = result.saveResults[record.recordID] {
-            _ = try saveResult.get()
-        }
-        guard var updated = try await campaign(forJoinCode: code) else { throw CampaignError.campaignNotFound }
-        // A query can lag just behind a save, so make sure our own change is in.
-        updated.apply(change)
-        return updated
+        try await save(change, inCampaignWithCode: code)
+        return try await fetched(code) { $0.apply(change) }
     }
 
     private func records(type: String, code: String) async throws -> [CKRecord] {
@@ -479,7 +504,8 @@ extension CampaignManager {
             persistence = FileCampaignPersistence.applicationSupport()
         }
         if cloudKitEnabled && (!isDebug || arguments.contains("-useCloudKit")) {
-            return CampaignManager(directory: CloudKitCampaignDirectory(), persistence: persistence, isShared: true)
+            return CampaignManager(directory: CloudKitCampaignDirectory(), persistence: persistence, isShared: true,
+                                   savesInBackground: true)
         }
         // Re-list campaigns saved on this phone so joining them on this phone still works after a relaunch.
         let saved = persistence.load()?.book.campaigns ?? []

@@ -83,6 +83,17 @@ public final class CampaignManager {
     /// Whether other phones can see campaigns made here (true once iCloud is on).
     public let isShared: Bool
 
+    /// When true (the app with iCloud on), a change shows on this phone the moment it's made and is saved to iCloud
+    /// in the background, so buttons answer at once instead of waiting for iCloud. Saves go one at a time, in the
+    /// order they were made. A save that fails is taken back off this phone and `saveProblem` says so.
+    /// When false (tests, previews, iCloud off), every change waits for its save, as before.
+    public let savesInBackground: Bool
+    /// Set when a background save failed and its change was undone, for a notice. Cleared once shown.
+    public var saveProblem: String?
+    /// How many background saves haven't finished yet.
+    public private(set) var pendingSaveCount = 0
+    @ObservationIgnored private var lastSave: Task<Void, Never>?
+
     private let directory: CampaignDirectory
     private let persistence: CampaignPersistence
     private let makeCode: () -> String
@@ -91,6 +102,7 @@ public final class CampaignManager {
         directory: CampaignDirectory,
         persistence: CampaignPersistence,
         isShared: Bool = false,
+        savesInBackground: Bool = false,
         makeCode: @escaping () -> String = { JoinCode.generate() },
         newMemberID: () -> String = { UUID().uuidString }
     ) {
@@ -100,6 +112,7 @@ public final class CampaignManager {
         self.directory = directory
         self.persistence = persistence
         self.isShared = isShared
+        self.savesInBackground = savesInBackground
         self.makeCode = makeCode
         if saved == nil { persist() }
     }
@@ -262,17 +275,7 @@ public final class CampaignManager {
         try change(&loadout, inventory, catalog)
         let record = LoadoutChange(playerID: playerID, loadout: loadout, authorID: me.id,
                                    date: max(Date(), (campaign.loadoutChanges.last?.date ?? .distantPast).addingTimeInterval(0.001)))
-        let updated: Campaign
-        do {
-            updated = try await directory.record(record, inCampaignWithCode: code)
-        } catch let error as CampaignError {
-            throw error
-        } catch {
-            throw CampaignError.directoryUnavailable
-        }
-        keep(updated)
-        persist()
-        return updated
+        return try await commit(.loadout(record), code: code)
     }
 
     // MARK: The campaign's own items
@@ -312,17 +315,7 @@ public final class CampaignManager {
         guard PictureLimits.accepts(picture) else { throw PictureError.tooLarge }
         let date = max(Date(), (campaign.portraitChanges.last?.date ?? .distantPast).addingTimeInterval(0.001))
         let change = PortraitChange(playerID: me.id, characterID: characterID, picture: picture, authorID: me.id, date: date)
-        let updated: Campaign
-        do {
-            updated = try await directory.record(change, inCampaignWithCode: code)
-        } catch let error as CampaignError {
-            throw error
-        } catch {
-            throw CampaignError.directoryUnavailable
-        }
-        keep(updated)
-        persist()
-        return updated
+        return try await commit(.portrait(change), code: code)
     }
 
     /// Now, but always after the campaign's last item version, so the newest save wins.
@@ -332,17 +325,7 @@ public final class CampaignManager {
 
     @discardableResult
     private func record(_ change: CustomItemChange, code: String) async throws -> Campaign {
-        let updated: Campaign
-        do {
-            updated = try await directory.record(change, inCampaignWithCode: code)
-        } catch let error as CampaignError {
-            throw error
-        } catch {
-            throw CampaignError.directoryUnavailable
-        }
-        keep(updated)
-        persist()
-        return updated
+        try await commit(.customItem(change), code: code)
     }
 
     // MARK: Coins
@@ -385,17 +368,7 @@ public final class CampaignManager {
     }
 
     private func record(_ change: CoinChange, code: String) async throws -> Campaign {
-        let updated: Campaign
-        do {
-            updated = try await directory.record(change, inCampaignWithCode: code)
-        } catch let error as CampaignError {
-            throw error
-        } catch {
-            throw CampaignError.directoryUnavailable
-        }
-        keep(updated)
-        persist()
-        return updated
+        try await commit(.coins(change), code: code)
     }
 
     // MARK: Combat
@@ -540,17 +513,7 @@ public final class CampaignManager {
     }
 
     func record(_ events: [CombatEvent], code: String) async throws -> Campaign {
-        let updated: Campaign
-        do {
-            updated = try await directory.record(events, inCampaignWithCode: code)
-        } catch let error as CampaignError {
-            throw error
-        } catch {
-            throw CampaignError.directoryUnavailable
-        }
-        keep(updated)
-        persist()
-        return updated
+        try await commit(.combat(events), code: code)
     }
 
     func requireCampaign(_ code: String) throws -> Campaign {
@@ -559,17 +522,7 @@ public final class CampaignManager {
     }
 
     func send(_ change: InventoryChange, code: String) async throws -> Campaign {
-        let updated: Campaign
-        do {
-            updated = try await directory.record(change, inCampaignWithCode: code)
-        } catch let error as CampaignError {
-            throw error
-        } catch {
-            throw CampaignError.directoryUnavailable
-        }
-        keep(updated)
-        persist()
-        return updated
+        try await commit(.inventory(change), code: code)
     }
 
     /// Fetches the latest player list for every campaign. A campaign its DM deleted leaves this phone too,
@@ -703,6 +656,59 @@ public final class CampaignManager {
     public func leave(code: String) {
         book.leave(code: code)
         persist()
+    }
+
+    // MARK: Saving
+
+    /// Saves a change to the campaign's logs. See `savesInBackground`.
+    private func commit(_ change: CampaignLogChange, code: String) async throws -> Campaign {
+        guard savesInBackground else {
+            let updated: Campaign
+            do {
+                updated = try await change.record(in: directory, code: code)
+            } catch let error as CampaignError {
+                throw error
+            } catch {
+                throw CampaignError.directoryUnavailable
+            }
+            keep(updated)
+            persist()
+            return updated
+        }
+        guard var campaign = book.campaign(code: code) else { throw CampaignError.campaignNotFound }
+        change.apply(to: &campaign)
+        book.upsert(campaign)
+        persist()
+        let directory = self.directory
+        let previous = lastSave
+        pendingSaveCount += 1
+        lastSave = Task { [weak self] in
+            await previous?.value
+            do {
+                try await change.save(in: directory, code: code)
+            } catch {
+                self?.undo(change, code: code, because: error)
+            }
+            self?.pendingSaveCount -= 1
+        }
+        return campaign
+    }
+
+    /// A background save failed: its change comes back off this phone, so it doesn't look saved when it isn't.
+    private func undo(_ change: CampaignLogChange, code: String, because error: Error) {
+        if var campaign = book.campaign(code: code) {
+            campaign.removeLogEntries(change.ids)
+            book.upsert(campaign)
+            persist()
+        }
+        let reason = (error as? CampaignError)?.localizedDescription ?? "iCloud couldn't be reached."
+        saveProblem = "A change couldn't be saved to iCloud, so it was undone on this phone. \(reason) "
+            + "Check the internet connection and try it again."
+    }
+
+    /// Waits until every background save so far has finished (or failed and been undone).
+    public func waitForSaves() async {
+        await lastSave?.value
     }
 
     private func persist() {
